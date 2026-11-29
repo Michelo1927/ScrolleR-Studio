@@ -512,6 +512,59 @@ void main() {
     expect(b.snapshot.canvas.layoutMode, LayoutModes.grid);
   });
 
+  testWidgets('Disposizione: Albero aureo e copertina, un solo passo', (
+    tester,
+  ) async {
+    final b = _Banco(tester);
+    await b.apri(foto: 6, pagine: 2);
+    await tester.tap(find.text('Impagina'));
+    await tester.pumpAndSettle();
+    // Lo stile dell'albero compare solo con la disposizione Albero
+    expect(find.byKey(const ValueKey('disp-scheda-albero')), findsNothing);
+    await toccaNelPannello(
+      tester,
+      find.byKey(const ValueKey('disp-scheda-disposizione')),
+      settle: false,
+    );
+    await toccaNelPannello(tester, find.text('Albero'), settle: false);
+    expect(b.snapshot.canvas.layoutMode, LayoutModes.tree);
+    await toccaNelPannello(
+      tester,
+      find.byKey(const ValueKey('disp-scheda-albero')),
+      settle: false,
+    );
+    await toccaNelPannello(tester, find.text('Aureo'), settle: false);
+    expect(b.snapshot.canvas.treeStyle, TreeStyles.golden);
+    await tester.tap(find.byKey(const ValueKey('disp-copertina')));
+    await tester.pump();
+    expect(b.snapshot.canvas.coverPage, isTrue);
+    final prima = b.snapshot.items.first;
+    expect((prima.x, prima.y, prima.w, prima.h), (0.0, 0.0, 1080.0, 1440.0));
+    expect(b.passi, 1, reason: 'solo anteprima');
+    await tester.tap(find.byIcon(Icons.check_rounded));
+    await tester.pumpAndSettle();
+    expect(b.passi, 2);
+    final stati = b.stato.cronologia.states;
+    expect(describeChange(stati[0], stati[1]).layoutMode, LayoutModes.tree);
+
+    // Solo la copertina: il passo si chiama «Copertina spenta»
+    await tester.tap(find.text('Impagina'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('disp-copertina')));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.check_rounded));
+    await tester.pumpAndSettle();
+    expect(b.passi, 3);
+    expect(b.snapshot.canvas.coverPage, isFalse);
+    expect(
+      describeChange(stati[1], b.stato.cronologia.states[2]).kind,
+      ChangeKind.coverOff,
+    );
+    b.controllo.annulla();
+    await tester.pump();
+    expect(b.snapshot.canvas.coverPage, isTrue);
+  });
+
   testWidgets('Disposizione: pagine e spaziatura con anteprima dal vivo', (
     tester,
   ) async {

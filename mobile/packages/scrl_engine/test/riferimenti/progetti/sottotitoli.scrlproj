@@ -19,6 +19,8 @@
   "layout_mode": "grid",
   "mosaic_style": "auto",
   "film_style": "auto",
+  "tree_style": "balanced",
+  "cover_page": false,
   "polaroid_shadow": 0,
   "polaroid_depth": 0,
   "layout_seed": 12345,
@@ -41,7 +43,7 @@
  "library": [],
  "items": [
   {
-   "uid": 27,
+   "uid": 22454,
    "path": "foto_01.png",
    "x": 24.0,
    "y": 24.0,
@@ -96,7 +98,7 @@
    "rel": "foto_01.png"
   },
   {
-   "uid": 28,
+   "uid": 22455,
    "path": "foto_02.png",
    "x": 1104.0,
    "y": 24.0,
@@ -151,7 +153,7 @@
    "rel": "foto_02.png"
   },
   {
-   "uid": 29,
+   "uid": 22456,
    "path": "video_prova.mp4",
    "x": 1350.0,
    "y": 300.0,
@@ -215,7 +217,7 @@
  "shapes": [],
  "captions": [
   {
-   "uid": 10,
+   "uid": 834,
    "text": "",
    "x": 1163.6,
    "y": 1013.52,
@@ -239,7 +241,7 @@
    "page_locked": false,
    "group": 0,
    "kind": "caption",
-   "video_uid": 29,
+   "video_uid": 22456,
    "lang": "it",
    "tr_lang": "en",
    "wrap_w": 864.0,

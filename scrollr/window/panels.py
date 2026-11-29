@@ -171,6 +171,23 @@ class PanelsMixin:
         self.film_style_box.setVisible(False)
         lay.addWidget(self.film_style_box)
 
+        # Albero: equilibrato o a spirale aurea
+        self.tree_style_box = QWidget()
+        ts = QHBoxLayout(self.tree_style_box)
+        ts.setContentsMargins(0, 2, 0, 0)
+        ts.setSpacing(8)
+        ts.addWidget(self._label("Stile albero", "FieldLabel"))
+        self.combo_tree = QComboBox()
+        self.combo_tree.setIconSize(QSize(18, 18))
+        for key, text, tip in self.TREE_STYLES:
+            self.combo_tree.addItem(make_icon("tree_" + key, THEME["text"], 18), text, key)
+            self.combo_tree.setItemData(self.combo_tree.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
+        self.combo_tree.setToolTip("Come si divide la pagina")
+        self.combo_tree.currentIndexChanged.connect(self._on_tree_style_changed)
+        ts.addWidget(self.combo_tree, 1)
+        self.tree_style_box.setVisible(False)
+        lay.addWidget(self.tree_style_box)
+
         # Polaroid: ombra sullo sfondo e rilievo 3D dei cartoncini
         self.polaroid_box = QWidget()
         pl = QVBoxLayout(self.polaroid_box)
@@ -186,12 +203,20 @@ class PanelsMixin:
         self.polaroid_box.setVisible(False)
         lay.addWidget(self.polaroid_box)
 
+        self.chk_cover = ToggleSwitch("Copertina a tutta pagina")
+        self.chk_cover.setToolTip(
+            "La prima foto da sola nella pagina 1, a tutta pagina e senza margini:\n"
+            "è la slide che fa fermare chi scorre. Le altre foto vanno nelle pagine dopo."
+        )
+        self.chk_cover.toggled.connect(self._on_cover_toggled)
+        lay.addWidget(self.chk_cover)
+
         self.chk_per_frame = ToggleSwitch("Una disposizione per ogni pagina")
         self.chk_per_frame.setChecked(True)
         self.chk_per_frame.setToolTip(
             "Con più pagine, distribuisce le foto tra le pagine senza tagliarle sulle giunzioni.\n"
             "Spegni per disporre le foto su tutta la tela continua.\n"
-            "(Il layout A cavallo usa sempre la tela continua.)"
+            "(A cavallo e Scala usano sempre la tela continua.)"
         )
         self.chk_per_frame.toggled.connect(self._relayout_keep)
         lay.addWidget(self.chk_per_frame)

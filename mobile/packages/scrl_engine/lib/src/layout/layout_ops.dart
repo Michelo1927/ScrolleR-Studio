@@ -56,6 +56,31 @@ EngineResult setFilmStyle(Snapshot s, String style, EngineContext ctx) {
   return EngineResult.done(sc);
 }
 
+/// `_on_tree_style_changed`: stile dell'«Albero» (equilibrato o aureo), ridispone se la disposizione è Albero.
+EngineResult setTreeStyle(Snapshot s, String style, EngineContext ctx) {
+  final sc = Scene(s, ctx);
+  sc.treeStyle = TreeStyles.normalize(style);
+  if (sc.layoutMode == LayoutModes.tree) relayoutKeep(sc);
+  return EngineResult.done(sc);
+}
+
+/// `_on_cover_toggled`: «Copertina a tutta pagina». La prima pagina tiene la prima foto da sola, a tutta pagina
+/// e senza margini; servono almeno 2 pagine (con una sola, ne aggiunge una).
+EngineResult setCoverPage(Snapshot s, bool on, EngineContext ctx) {
+  final sc = Scene(s, ctx);
+  sc.coverPage = on;
+  if (on && sc.numFrames < 2 && !sc.isReel) {
+    sc.setFramesSilently(2);
+    sc.notice(NoticeKind.coverAddedPage);
+  } else if (on && sc.pageLocked(0)) {
+    sc.notice(NoticeKind.coverPageLocked);
+  } else if (on && sc.joined(0)) {
+    sc.notice(NoticeKind.coverPageJoined);
+  }
+  if (sc.photos.isNotEmpty) applyAutoLayoutIn(sc, sc.layoutMode);
+  return EngineResult.done(sc);
+}
+
 /// `_on_polaroid_look_changed`: ombra e rilievo dei cartoncini Polaroid (0–100). Cambia solo il disegno:
 /// le foto restano dove sono.
 EngineResult setPolaroidLook(
@@ -188,7 +213,9 @@ Map<int, int> photoPages(Scene sc) {
 
 /// Le foto si dividono per pagina (`_pages_split`).
 bool pagesSplit(Scene sc) =>
-    sc.perFrame && sc.layoutMode != LayoutModes.seam && sc.numFrames > 1;
+    sc.perFrame &&
+    !LayoutModes.crossPage.contains(sc.layoutMode) &&
+    sc.numFrames > 1;
 
 /// `_move_photos_to_page`: mette le foto in fondo alla pagina [target]; le pagine toccate fissano il loro
 /// nuovo numero di foto, così il prossimo ridisegno non le riporta dov'erano.

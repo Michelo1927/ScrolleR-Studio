@@ -1,6 +1,7 @@
 """Algoritmi di disposizione automatica, mescola e scambia."""
 import math
 import random
+from functools import lru_cache
 from typing import List, Optional, Tuple
 
 from PyQt6.QtCore import QRectF, QPointF
@@ -10,10 +11,51 @@ from scrollr.canvas.photo_item import FILM_BAND, FILM_SIDE, POLAROID_RATIO, Phot
 from scrollr.keys import kb
 
 
+@lru_cache(maxsize=64)
+def _best_tree(aspects: Tuple[float, ...], target: float):
+    """
+    Albero di divisioni per le foto (in ordine) con proporzioni `aspects` (larghezza/altezza), per
+    un'area di proporzioni `target`. Foglia = indice della foto; nodo = (verso, sinistra, destra,
+    proporzioni sinistra, proporzioni destra), verso "h" = affiancate, "v" = una sopra l'altra.
+    Per ogni tratto di foto tiene, per ogni gruppo di proporzioni, l'albero coi riquadri più simili
+    (misure in proporzione al numero di foto); alla fine sceglie il più vicino alla forma dell'area.
+    """
+    n = len(aspects)
+    step = 3.0 if n <= 16 else (2.0 if n <= 24 else 1.5)  # Finezza dei gruppi di proporzioni
+    cand = {(i, i + 1): [(0.0, a, i)] for i, a in enumerate(aspects)}
+    for length in range(2, n + 1):
+        for i in range(n - length + 1):
+            j = i + length
+            best = {}
+            for k in range(i + 1, j):
+                want = math.log((k - i) / (j - k))
+                for cl, al, tl in cand[(i, k)]:
+                    for cr, ar, tr in cand[(k, j)]:
+                        for side in ("h", "v"):
+                            if side == "h":
+                                a, share = al + ar, math.log(al / ar)
+                            else:
+                                a, share = al * ar / (al + ar), math.log(ar / al)
+                            if not 0.125 < a < 8.0:
+                                continue
+                            cost = cl + cr + abs(share - want)
+                            key = round(math.log(a) * step)
+                            if key not in best or cost < best[key][0]:
+                                best[key] = (cost, a, (side, tl, tr, al, ar))
+            cand[(i, j)] = list(best.values())
+    if not cand[(0, n)]:
+        return None
+    root = min(cand[(0, n)], key=lambda c: 2.0 * abs(math.log(c[1] / target)) + 0.35 * c[0])
+    return root[2]
+
+
 class LayoutMixin:
     """Algoritmi di disposizione automatica, mescola e scambia."""
 
     SEAM_KEEP = 0.15  # «A cavallo»: parte minima di pagina che una foto occupa da ogni lato della giunzione
+    CROSS_PAGE_MODES = ("scrl_seam", "stair")  # Disposizioni che usano sempre la tela continua
+    GOLDEN = 0.618  # Albero aureo: parte dello spazio rimasto presa da ogni foto
+    TREE_MAX = 20  # Albero: foto massime in una ricerca (oltre, l'area si divide prima a metà)
 
     # ================= ALGORITMI DI LAYOUT E RIORGANIZZAZIONE =================
     def _on_layout_button(self, mode: str):
@@ -30,8 +72,15 @@ class LayoutMixin:
             tile.setChecked(True)
         self.mosaic_style_box.setVisible(self.current_layout_mode == "mosaic")
         self.film_style_box.setVisible(self.current_layout_mode == "film")
+        self.tree_style_box.setVisible(self.current_layout_mode == "tree")
         self.polaroid_box.setVisible(self.current_layout_mode == "scatter")
-        for combo, value in ((self.combo_mosaic, self.mosaic_style), (self.combo_film, self.film_style)):
+        if self.chk_cover.isChecked() != self.cover_page:
+            self.chk_cover.blockSignals(True)
+            self.chk_cover.setChecked(self.cover_page)
+            self.chk_cover.blockSignals(False)
+            self.chk_cover.update()
+        for combo, value in ((self.combo_mosaic, self.mosaic_style), (self.combo_film, self.film_style),
+                             (self.combo_tree, self.tree_style)):
             idx = combo.findData(value)
             if idx >= 0 and idx != combo.currentIndex():
                 combo.blockSignals(True)
@@ -53,6 +102,41 @@ class LayoutMixin:
         self.film_style = self.combo_film.itemData(index) or "auto"
         if self.current_layout_mode == "film":
             self._relayout_keep()
+
+    def _on_tree_style_changed(self, index: int):
+        self.tree_style = self.combo_tree.itemData(index) or "balanced"
+        if self.current_layout_mode == "tree":
+            self._relayout_keep()
+
+    def _on_cover_toggled(self, on: bool):
+        """Copertina: la prima pagina tiene la prima foto da sola, a tutta pagina (servono almeno 2 pagine)."""
+        self.cover_page = bool(on)
+        if self._restoring:
+            return
+        if on and self.scene.num_frames < 2 and self.project_type != "reel":
+            self._set_frames_silently(2)
+            self.statusBar().showMessage("La copertina ha bisogno di almeno 2 pagine: ne ho aggiunta una", 6000)
+        elif on and self.scene.page_locked(0):
+            self.statusBar().showMessage("La pagina 1 è bloccata: la copertina vale quando la sblocchi", 6000)
+        elif on and self.scene.joined(0):
+            self.statusBar().showMessage("La pagina 1 è «a cavallo» con la 2: la copertina vale quando le separi",
+                                         6000)
+        if self.get_canvas_photos():
+            self.apply_auto_layout(self.current_layout_mode)
+        self._schedule_commit()
+
+    def _cover_active(self) -> bool:
+        """La copertina vale con almeno 2 pagine, se la pagina 1 non è bloccata né «a cavallo»."""
+        return (self.cover_page and self.project_type != "reel" and self.scene.num_frames >= 2
+                and not self.scene.page_locked(0) and not self.scene.joined(0))
+
+    def _page_reserved(self, k: int) -> bool:
+        """Pagina che la disposizione non riempie: bloccata, o la copertina (che ha la sua foto)."""
+        return self.scene.page_locked(k) or (k == 0 and self._cover_active())
+
+    def _place_cover(self, p: PhotoItem):
+        """La foto di copertina: tutta la pagina 1, senza margini."""
+        self._place(p, 0.0, 0.0, float(self.scene.frame_w), float(self.scene.frame_h))
 
     def _on_polaroid_look_changed(self, *_):
         """Ombra e rilievo delle Polaroid: cambia solo il disegno, le foto restano dove sono."""
@@ -96,10 +180,11 @@ class LayoutMixin:
                 p.update()
 
         if mode == "scrl_seam":
-            if self.scene.num_frames < 2 and self.project_type != "reel":
+            need = 3 if self.cover_page else 2  # Con la copertina, la pagina 1 non conta
+            if self.scene.num_frames < need and self.project_type != "reel":
                 # "A cavallo" richiede almeno 2 pagine: le aggiunge e ricorda quante ce n'erano prima
                 # (non in un reel, che ha una pagina sola)
-                frames = max(2, math.ceil(len(photos) / 4))
+                frames = max(2, math.ceil(len(photos) / 4)) + need - 2
                 self._seam_added_frames = (self.scene.num_frames, frames)
                 self._set_frames_silently(frames)
                 self.statusBar().showMessage(
@@ -115,11 +200,18 @@ class LayoutMixin:
                 self.statusBar().showMessage(f"Formato ripristinato: {before} pagina" if before == 1
                                              else f"Formato ripristinato: {before} pagine", 5000)
         fw = self.scene.frame_w
-        if mode == "scrl_seam":
-            # Tutta la tela «a cavallo», saltando le pagine bloccate
+        if mode in self.CROSS_PAGE_MODES:
+            # Tutta la tela continua («A cavallo» o «Scala»), saltando le pagine bloccate e la copertina
+            if self._cover_active():
+                self._place_cover(photos[0])
+                photos = photos[1:]
             for (a, b), chunk in self._free_stretches(photos):
                 area = self._safe_rect(self._pages_rect(a, b).adjusted(margin, margin, -margin, -margin))
-                self._layout_seam(chunk, area, gap, [k * fw for k in range(a + 1, b + 1)])
+                seams = [k * fw for k in range(a + 1, b + 1)]
+                if mode == "stair":
+                    self._layout_stair(chunk, area, seams)
+                else:
+                    self._layout_seam(chunk, area, gap, seams)
         else:
             per_page = self.spin_per_page.value()
             if self.chk_per_frame.isChecked() and per_page > 0:
@@ -143,9 +235,14 @@ class LayoutMixin:
                 for count in counts:
                     chunks.append(photos[start:start + count])
                     start += count
+                cover = self._cover_active()
                 for first, last in self.scene.seam_groups():
                     chunk = [p for f in range(first, min(last + 1, len(chunks))) for p in chunks[f]]
                     if not chunk:
+                        continue
+                    if cover and first == 0:
+                        for p in chunk:  # Una foto sola (la pagina 1 ne riceve una)
+                            self._place_cover(p)
                         continue
                     frame_rect = QRectF(first * fw, 0, (last - first + 1) * fw, self.scene.frame_h)
                     area = self._safe_rect(frame_rect.adjusted(margin, margin, -margin, -margin))
@@ -160,7 +257,10 @@ class LayoutMixin:
                     else:
                         self._layout_in_rect(mode, chunk, area, gap, rng)
             else:
-                # Tela continua, saltando le pagine bloccate
+                # Tela continua, saltando le pagine bloccate e la copertina
+                if self._cover_active():
+                    self._place_cover(photos[0])
+                    photos = photos[1:]
                 for (a, b), chunk in self._free_stretches(photos):
                     area = self._safe_rect(self._pages_rect(a, b).adjusted(margin, margin, -margin, -margin))
                     self._layout_in_rect(mode, chunk, area, gap, rng)
@@ -180,7 +280,7 @@ class LayoutMixin:
         n = self.scene.num_frames
         runs, start = [], None
         for k in range(n + 1):
-            free = k < n and not self.scene.page_locked(k)
+            free = k < n and not self._page_reserved(k)
             if free and start is None:
                 start = k
             elif not free and start is not None:
@@ -204,19 +304,22 @@ class LayoutMixin:
         """
         Quante foto vanno in ogni pagina, nell'ordine delle pagine. Le pagine con un numero fissato
         (clic destro → Foto in questa pagina) lo rispettano; le altre prendono "Foto per pagina"
-        oppure, su Auto, si dividono in parti uguali le foto rimaste.
+        oppure, su Auto, si dividono in parti uguali le foto rimaste. La copertina ne ha una.
         """
         fixed = self.scene.page_counts
         per_page = self.spin_per_page.value()
+        cover = self._cover_active()
 
         def fixed_at(i: int) -> Optional[int]:
             if self.scene.page_locked(i):
                 return 0  # Pagina bloccata: le sue foto restano com'erano, non ne riceve altre
+            if i == 0 and cover:
+                return 1
             return fixed[i] if i < len(fixed) else None
 
         def put_extra(counts: List[int], extra: int):
             # Le foto in più vanno nell'ultima pagina non bloccata, altrimenti in una pagina nuova
-            free = [i for i in range(len(counts)) if not self.scene.page_locked(i)]
+            free = [i for i in range(len(counts)) if not self._page_reserved(i)]
             if free:
                 counts[free[-1]] += extra
             else:
@@ -282,9 +385,19 @@ class LayoutMixin:
 
     def _layout_in_rect(self, mode: str, photos: List[PhotoItem], area: QRectF, gap: float, rng: random.Random,
                         style: Optional[str] = None):
-        """`style`: stile della disposizione propria di una pagina (mosaico o verso della pellicola)."""
+        """`style`: stile della disposizione propria di una pagina (mosaico, verso della pellicola, albero)."""
+        if not photos:
+            return
         if mode == "mosaic":
             self._layout_mosaic(photos, area, gap, style or self.mosaic_style)
+        elif mode == "justified":
+            self._layout_seam(photos, area, gap, [])  # Le righe di «A cavallo», senza giunzioni da attraversare
+        elif mode == "tree":
+            self._layout_tree(photos, area, gap, style or self.tree_style)
+        elif mode == "bento":
+            self._layout_bento(photos, area, gap, rng)
+        elif mode == "stair":
+            self._layout_stair(photos, area, [])
         elif mode == "strips_h":
             self._layout_strips(photos, area, gap, horizontal=True)
         elif mode == "strips_v":
@@ -574,6 +687,200 @@ class LayoutMixin:
             i = j
         return bounds[::-1]
 
+    # ---------- Albero ----------
+    def _layout_tree(self, photos: List[PhotoItem], area: QRectF, gap: float, style: str = "balanced"):
+        """
+        «Albero»: la pagina si divide in due (affiancate o una sopra l'altra), ogni parte ancora in due,
+        fino a una foto per riquadro. Tra le divisioni che tengono l'ordine delle foto sceglie quella
+        con la forma più vicina all'area e i riquadri di misure più simili: ogni foto resta quasi alle
+        sue proporzioni. `style` "golden" = spirale aurea.
+        """
+        if style == "golden":
+            self._layout_golden(photos, area, gap)
+            return
+        n = len(photos)
+        if n > self.TREE_MAX:
+            # Troppe foto per cercare tra tutte le divisioni: l'area si taglia a metà sul lato lungo,
+            # in proporzione al numero di foto, finché ogni parte ne ha al massimo TREE_MAX
+            k = n // 2
+            x, y, w, h = area.x(), area.y(), area.width(), area.height()
+            if w >= h:
+                lw = (w - gap) * k / n
+                self._layout_tree(photos[:k], QRectF(x, y, lw, h), gap)
+                self._layout_tree(photos[k:], QRectF(x + lw + gap, y, w - lw - gap, h), gap)
+            else:
+                lh = (h - gap) * k / n
+                self._layout_tree(photos[:k], QRectF(x, y, w, lh), gap)
+                self._layout_tree(photos[k:], QRectF(x, y + lh + gap, w, h - lh - gap), gap)
+            return
+        aspects = tuple(round(min(2.2, max(0.5, p.source_ratio())), 3) for p in photos)
+        tree = _best_tree(aspects, round(area.width() / area.height(), 3))
+        if tree is None:
+            self._layout_grid(photos, area, gap)
+            return
+        self._place_tree(photos, tree, area.x(), area.y(), area.width(), area.height(), gap)
+
+    def _place_tree(self, photos: List[PhotoItem], t, x: float, y: float, w: float, h: float, gap: float):
+        if isinstance(t, int):
+            self._place(photos[t], x, y, w, h)
+            return
+        side, left, right, al, ar = t
+        if side == "h":
+            lw = (w - gap) * al / (al + ar)
+            self._place_tree(photos, left, x, y, lw, h, gap)
+            self._place_tree(photos, right, x + lw + gap, y, w - lw - gap, h, gap)
+        else:
+            lh = (h - gap) * ar / (al + ar)  # Altezze in proporzione a 1/a
+            self._place_tree(photos, left, x, y, w, lh, gap)
+            self._place_tree(photos, right, x, y + lh + gap, w, h - lh - gap, gap)
+
+    def _layout_golden(self, photos: List[PhotoItem], area: QRectF, gap: float):
+        """
+        Albero aureo: ogni foto prende il 61,8% dello spazio rimasto, girando a spirale (in alto, a destra,
+        in basso, a sinistra; sulle pagine orizzontali si parte da sinistra). Con molte foto la spirale
+        si ferma prima e le ultime si dividono lo spazio rimasto con l'albero equilibrato.
+        """
+        n = len(photos)
+        x, y, w, h = area.x(), area.y(), area.width(), area.height()
+        steps = n - 1 if n <= 5 else (2 if n <= 7 else 1)
+        sides = ("top", "right", "bottom", "left") if h >= w else ("left", "top", "right", "bottom")
+        for i in range(steps):
+            side = sides[i % 4]
+            if side in ("top", "bottom"):
+                ph = (h - gap) * self.GOLDEN
+                self._place(photos[i], x, y if side == "top" else y + h - ph, w, ph)
+                if side == "top":
+                    y += ph + gap
+                h -= ph + gap
+            else:
+                pw = (w - gap) * self.GOLDEN
+                self._place(photos[i], x if side == "left" else x + w - pw, y, pw, h)
+                if side == "left":
+                    x += pw + gap
+                w -= pw + gap
+        rest = photos[steps:]
+        if len(rest) == 1:
+            self._place(rest[0], x, y, w, h)
+        else:
+            self._layout_tree(rest, QRectF(x, y, max(1.0, w), max(1.0, h)), gap, "balanced")
+
+    # ---------- Bento ----------
+    def _layout_bento(self, photos: List[PhotoItem], area: QRectF, gap: float, rng: random.Random):
+        """
+        «Bento»: una griglia di celle quasi quadrate, circa 1,6 celle per foto. La prima foto prende 2×2
+        celle, le orizzontali 2×1, le verticali 1×2 e le altre 1×1 (a caso col seed, finché le celle
+        bastano); le celle rimaste vuote allargano i riquadri vicini.
+        """
+        n = len(photos)
+        if n == 1:
+            self._place(photos[0], area.x(), area.y(), area.width(), area.height())
+            return
+        ratio = area.width() / area.height()
+        best = None
+        for cols in range(2, 41):
+            rows = max(1, round(cols / ratio))
+            cells = cols * rows
+            if cells < n:
+                continue
+            score = abs(cells - 1.6 * n)
+            if best is None or score < best[0]:
+                best = (score, cols, rows)
+        if best is None:
+            self._layout_grid(photos, area, gap)
+            return
+        _, cols, rows = best
+        grid = [[None] * cols for _ in range(rows)]
+        tiles: List[List[int]] = []  # [colonna, riga, larghezza, altezza] in celle
+        extra = cols * rows - n      # Celle in più da dare ai riquadri grandi
+
+        def fits(c: int, r: int, tw: int, th: int) -> bool:
+            return (c + tw <= cols and r + th <= rows
+                    and all(grid[rr][cc] is None for rr in range(r, r + th) for cc in range(c, c + tw)))
+
+        def mark(i: int, c: int, r: int, tw: int, th: int):
+            for rr in range(r, r + th):
+                for cc in range(c, c + tw):
+                    grid[rr][cc] = i
+
+        for i, p in enumerate(photos):
+            r, c = next((rr, cc) for rr in range(rows) for cc in range(cols) if grid[rr][cc] is None)
+            a = p.source_ratio()
+            options = []
+            if i == 0:
+                options.append((2, 2))
+            # Le celle in più si spendono lungo tutta la pagina, non solo in cima
+            if rng.random() < min(1.0, 1.6 * extra / max(1, n - i)):
+                if a >= 1.15:
+                    options.append((2, 1))
+                elif a <= 0.87:
+                    options.append((1, 2))
+                else:
+                    options += rng.sample([(2, 1), (1, 2)], 2)
+            options.append((1, 1))
+            for tw, th in options:
+                if tw * th - 1 <= extra and fits(c, r, tw, th):
+                    break
+            mark(i, c, r, tw, th)
+            tiles.append([c, r, tw, th])
+            extra -= tw * th - 1
+
+        # Celle rimaste vuote: allarga un riquadro vicino che ci entra senza scavalcarne altri
+        holes = [(c, r) for r in range(rows) for c in range(cols) if grid[r][c] is None]
+        while holes:
+            progress = False
+            for c, r in holes:
+                for i, (tc, tr, tw, th) in enumerate(tiles):
+                    grow = None
+                    if tc + tw == c and tr <= r < tr + th and fits(c, tr, 1, th):
+                        grow = (tc, tr, tw + 1, th, c, tr, 1, th)       # Verso destra
+                    elif tr + th == r and tc <= c < tc + tw and fits(tc, r, tw, 1):
+                        grow = (tc, tr, tw, th + 1, tc, r, tw, 1)       # Verso il basso
+                    elif tc == c + 1 and tr <= r < tr + th and fits(c, tr, 1, th):
+                        grow = (c, tr, tw + 1, th, c, tr, 1, th)        # Verso sinistra
+                    elif tr == r + 1 and tc <= c < tc + tw and fits(tc, r, tw, 1):
+                        grow = (tc, r, tw, th + 1, tc, r, tw, 1)        # Verso l'alto
+                    if grow:
+                        tiles[i] = list(grow[:4])
+                        mark(i, *grow[4:])
+                        progress = True
+                        break
+                if progress:
+                    break
+            holes = [(c, r) for r in range(rows) for c in range(cols) if grid[r][c] is None]
+            if not progress:
+                self._layout_grid(photos, area, gap)  # Non dovrebbe capitare: meglio una griglia che dei buchi
+                return
+
+        cw = (area.width() - gap * (cols - 1)) / cols
+        ch = (area.height() - gap * (rows - 1)) / rows
+        for p, (c, r, tw, th) in zip(photos, tiles):
+            self._place(p, area.x() + c * (cw + gap), area.y() + r * (ch + gap),
+                        tw * cw + (tw - 1) * gap, th * ch + (th - 1) * gap)
+
+    # ---------- Scala ----------
+    def _layout_stair(self, photos: List[PhotoItem], area: QRectF, seams: List[float]):
+        """
+        «Scala»: foto accavallate di un terzo che scendono in diagonale. Su più pagine ogni pagina ha la
+        sua discesa e l'ultima foto di ogni pagina passa nella successiva; su una pagina sola la discesa
+        va dall'angolo in alto a sinistra a quello in basso a destra. Le foto dopo stanno sopra.
+        """
+        n = len(photos)
+        x, y, w, h = area.x(), area.y(), area.width(), area.height()
+        if n == 1:
+            pw, ph = w * 0.7, h * 0.7
+            self._place(photos[0], x + (w - pw) / 2.0, y + (h - ph) / 2.0, pw, ph)
+            return
+        per = max(2, math.ceil(n / (len(seams) + 1)))  # Gradini di ogni discesa
+        dx = w / (n + 0.5)
+        pw = 1.5 * dx
+        for i, p in enumerate(photos):
+            ph = min(h * 0.7, pw / min(1.7, max(0.6, p.source_ratio())))
+            step = (i % per) / (per - 1)
+            self._place(p, x + i * dx, y + (h - ph) * step, pw, ph)
+        # Le foto dopo coprono quelle prima: si riusano i loro piani, in ordine
+        for p, z in zip(photos, sorted(p.zValue() for p in photos)):
+            p.setZValue(z)
+
     @staticmethod
     def _slot(p: PhotoItem) -> tuple:
         return (QPointF(p.pos()), p.cell_w, p.cell_h, p.rotation(), p.zValue(), p.layout_index)
@@ -614,7 +921,7 @@ class LayoutMixin:
 
     def _pages_split(self) -> bool:
         """Le foto si dividono per pagina (altrimenti non ha senso spostarle da una pagina all'altra)."""
-        return (self.chk_per_frame.isChecked() and self.current_layout_mode != "scrl_seam"
+        return (self.chk_per_frame.isChecked() and self.current_layout_mode not in self.CROSS_PAGE_MODES
                 and self.scene.num_frames > 1)
 
     def _move_photos_to_page(self, photos: List[PhotoItem], target: int):

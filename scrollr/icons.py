@@ -119,6 +119,35 @@ def icon_pixmap(name: str, color: str, size: int) -> QPixmap:
         p.setPen(pen)
         clear(7, 8.5, 10, 7)
         rr(7, 8.5, 10, 7, 1.2, brush=tint)
+    elif name == "justified":
+        # Righe a tutta larghezza con foto di larghezze diverse
+        rr(4, 4, 9.5, 7, 1.2, brush=tint)
+        rr(15, 4, 5, 7, 1.2)
+        rr(4, 13, 5, 7, 1.2)
+        rr(10.5, 13, 9.5, 7, 1.2)
+    elif name in ("tree", "tree_balanced"):
+        # Pagina divisa in due, e ogni metà ancora
+        rr(4, 4, 8, 16, 1.2, brush=tint)
+        rr(14, 4, 6, 7, 1.2)
+        rr(14, 13, 2.5, 7, 1.0)
+        rr(17.5, 13, 2.5, 7, 1.0)
+    elif name == "tree_golden":
+        # Spirale aurea: ogni riquadro il 61,8% di quello che resta
+        rr(4, 4, 16, 9, 1.2, brush=tint)
+        rr(13.5, 14.5, 6.5, 5.5, 1.0)
+        rr(4, 14.5, 8, 5.5, 1.0)
+    elif name == "bento":
+        rr(4, 4, 9.5, 9.5, 1.8, brush=tint)
+        rr(15, 4, 5, 9.5, 1.6)
+        rr(4, 15, 4, 5, 1.4)
+        rr(9.5, 15, 10.5, 5, 1.6)
+    elif name == "stair":
+        # Foto accavallate che scendono in diagonale
+        rr(3, 3.5, 8, 6.5, 1.2)
+        clear(8, 9, 8, 6.5)
+        rr(8, 9, 8, 6.5, 1.2)
+        clear(13, 14.5, 8, 6.5)
+        rr(13, 14.5, 8, 6.5, 1.2, brush=tint)
     elif name == "plus":
         line(12, 5, 12, 19)
         line(5, 12, 19, 12)

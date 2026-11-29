@@ -144,6 +144,30 @@ class PyRandom {
     return r;
   }
 
+  /// `random.sample(popolazione, k)` per popolazioni piccole (al più 21 elementi, come il ramo `pool` di
+  /// CPython, l'unico che serve al motore): `_randbelow(n - i)` e il posto liberato riempito dall'ultimo.
+  List<T> sample<T>(List<T> popolazione, int k) {
+    final n = popolazione.length;
+    if (k < 0 || k > n) {
+      throw ArgumentError.value(
+        k,
+        'k',
+        'campione più grande della popolazione',
+      );
+    }
+    if (n > 21) {
+      throw UnsupportedError('sample: popolazione oltre 21 elementi');
+    }
+    final pool = List<T>.of(popolazione);
+    final out = <T>[];
+    for (var i = 0; i < k; i++) {
+      final j = randrange(n - i);
+      out.add(pool[j]);
+      pool[j] = pool[n - i - 1];
+    }
+    return out;
+  }
+
   /// `random.shuffle(lista)` (Fisher–Yates dall'ultimo elemento, come Python).
   void shuffle<T>(List<T> lista) {
     for (var i = lista.length - 1; i > 0; i--) {

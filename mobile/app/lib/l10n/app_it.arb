@@ -478,6 +478,10 @@
   "@parStrisce": {
     "description": "Parametro: verso delle strisce della disposizione Pellicola"
   },
+  "parAlbero": "Albero",
+  "@parAlbero": {
+    "description": "Parametro: stile della disposizione Albero"
+  },
   "parOmbraPolaroid": "Ombra",
   "@parOmbraPolaroid": {
     "description": "Parametro: ombra dei cartoncini della disposizione Polaroid sullo sfondo"
@@ -497,6 +501,14 @@
   "strisceVerticali": "Verticali",
   "@strisceVerticali": {
     "description": "Strisce di pellicola verticali"
+  },
+  "alberoEquilibrato": "Equilibrato",
+  "@alberoEquilibrato": {
+    "description": "Stile dell'Albero (come TREE_STYLES del desktop): riquadri di misure simili"
+  },
+  "alberoAureo": "Aureo",
+  "@alberoAureo": {
+    "description": "Stile dell'Albero (come TREE_STYLES del desktop): spirale aurea"
   },
   "parPagine": "Pagine",
   "@parPagine": {
@@ -525,6 +537,10 @@
   "unaPerPagina": "Una per pagina",
   "@unaPerPagina": {
     "description": "Interruttore: una disposizione per ogni pagina"
+  },
+  "copertina": "Copertina",
+  "@copertina": {
+    "description": "Interruttore «Copertina a tutta pagina»: la prima foto da sola nella pagina 1, senza margini"
   },
   "rimescola": "Rimescola",
   "@rimescola": {
@@ -591,6 +607,22 @@
   "dispACavallo": "A cavallo",
   "@dispACavallo": {
     "description": "Nome di una disposizione (come LAYOUTS del desktop)"
+  },
+  "dispGiustificate": "Giustificate",
+  "@dispGiustificate": {
+    "description": "Nome di una disposizione (come LAYOUTS del desktop): righe a tutta larghezza con le proporzioni vere"
+  },
+  "dispAlbero": "Albero",
+  "@dispAlbero": {
+    "description": "Nome di una disposizione (come LAYOUTS del desktop): la pagina divisa a metà, e ogni metà ancora"
+  },
+  "dispBento": "Bento",
+  "@dispBento": {
+    "description": "Nome di una disposizione (come LAYOUTS del desktop): riquadri di misure diverse su una griglia"
+  },
+  "dispScala": "Scala",
+  "@dispScala": {
+    "description": "Nome di una disposizione (come LAYOUTS del desktop): foto accavallate in diagonale"
   },
   "stileAutomatico": "Automatico",
   "@stileAutomatico": {
@@ -908,6 +940,22 @@
   },
   "noticeVideoKeptInPage": "I video non possono stare a cavallo di due pagine",
   "@noticeVideoKeptInPage": {
+    "description": "Avviso del motore"
+  },
+  "noticeStairIgnoresPageSettings": "Con «Scala» le scelte per singola pagina non valgono",
+  "@noticeStairIgnoresPageSettings": {
+    "description": "Avviso del motore"
+  },
+  "noticeCoverAddedPage": "La copertina ha bisogno di almeno 2 pagine: ne ho aggiunta una",
+  "@noticeCoverAddedPage": {
+    "description": "Avviso del motore"
+  },
+  "noticeCoverPageLocked": "La pagina 1 è bloccata: la copertina vale quando la sblocchi",
+  "@noticeCoverPageLocked": {
+    "description": "Avviso del motore"
+  },
+  "noticeCoverPageJoined": "La pagina 1 è «a cavallo» con la 2: la copertina vale quando le separi",
+  "@noticeCoverPageJoined": {
     "description": "Avviso del motore"
   },
   "noticeSwapNeedsTwo": "Per scambiare servono esattamente 2 foto",
@@ -1972,6 +2020,18 @@
   },
   "cambStileMosaico": "Stile mosaico",
   "@cambStileMosaico": {
+    "description": "Nome di un passaggio"
+  },
+  "cambStileAlbero": "Stile albero",
+  "@cambStileAlbero": {
+    "description": "Nome di un passaggio"
+  },
+  "cambCopertinaAccesa": "Copertina accesa",
+  "@cambCopertinaAccesa": {
+    "description": "Nome di un passaggio"
+  },
+  "cambCopertinaSpenta": "Copertina spenta",
+  "@cambCopertinaSpenta": {
     "description": "Nome di un passaggio"
   },
   "cambVersoPellicola": "Verso della pellicola",

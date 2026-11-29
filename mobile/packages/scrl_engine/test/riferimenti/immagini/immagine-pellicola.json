@@ -21,6 +21,8 @@
     "layout_mode": "film",
     "mosaic_style": "auto",
     "film_style": "auto",
+    "tree_style": "balanced",
+    "cover_page": false,
     "polaroid_shadow": 0,
     "polaroid_depth": 0,
     "layout_seed": 12345,
@@ -41,7 +43,7 @@
    },
    "items": [
     {
-     "uid": 10715,
+     "uid": 18172,
      "rel": "foto_01.png",
      "x": 0.0,
      "y": 0.0,
@@ -69,7 +71,7 @@
      "ratio": 0.75
     },
     {
-     "uid": 10716,
+     "uid": 18173,
      "rel": "foto_02.png",
      "x": 0.0,
      "y": 0.0,
@@ -97,7 +99,7 @@
      "ratio": 1.333333
     },
     {
-     "uid": 10717,
+     "uid": 18174,
      "rel": "foto_03.png",
      "x": 0.0,
      "y": 0.0,
@@ -125,7 +127,7 @@
      "ratio": 1.0
     },
     {
-     "uid": 10718,
+     "uid": 18175,
      "rel": "foto_04.png",
      "x": 0.0,
      "y": 0.0,
@@ -153,7 +155,7 @@
      "ratio": 1.777778
     },
     {
-     "uid": 10719,
+     "uid": 18176,
      "rel": "foto_05.png",
      "x": 0.0,
      "y": 0.0,
@@ -181,7 +183,7 @@
      "ratio": 0.5625
     },
     {
-     "uid": 10720,
+     "uid": 18177,
      "rel": "foto_06.png",
      "x": 0.0,
      "y": 0.0,
@@ -209,7 +211,7 @@
      "ratio": 0.666667
     },
     {
-     "uid": 10721,
+     "uid": 18178,
      "rel": "foto_07.png",
      "x": 0.0,
      "y": 0.0,
@@ -247,11 +249,13 @@
     "page_layouts": [],
     "page_seams": [],
     "page_locks": [],
-    "layout_mode": "film"
+    "layout_mode": "film",
+    "tree_style": "balanced",
+    "cover_page": false
    },
    "items": [
     {
-     "uid": 10715,
+     "uid": 18172,
      "x": 24.0,
      "y": 101.490986,
      "w": 516.0,
@@ -262,7 +266,7 @@
      "frame": "film"
     },
     {
-     "uid": 10716,
+     "uid": 18173,
      "x": 540.0,
      "y": 101.490986,
      "w": 516.0,
@@ -273,7 +277,7 @@
      "frame": "film"
     },
     {
-     "uid": 10717,
+     "uid": 18174,
      "x": 24.0,
      "y": 728.0,
      "w": 516.0,
@@ -284,7 +288,7 @@
      "frame": "film"
     },
     {
-     "uid": 10718,
+     "uid": 18175,
      "x": 540.0,
      "y": 728.0,
      "w": 516.0,
@@ -295,7 +299,7 @@
      "frame": "film"
     },
     {
-     "uid": 10719,
+     "uid": 18176,
      "x": 1104.0,
      "y": 24.0,
      "w": 516.0,
@@ -306,7 +310,7 @@
      "frame": "film"
     },
     {
-     "uid": 10720,
+     "uid": 18177,
      "x": 1620.0,
      "y": 24.0,
      "w": 516.0,
@@ -317,7 +321,7 @@
      "frame": "film"
     },
     {
-     "uid": 10721,
+     "uid": 18178,
      "x": 1362.0,
      "y": 728.0,
      "w": 516.0,
@@ -350,6 +354,8 @@
    "layout_mode": "film",
    "mosaic_style": "auto",
    "film_style": "auto",
+   "tree_style": "balanced",
+   "cover_page": false,
    "polaroid_shadow": 0,
    "polaroid_depth": 0,
    "layout_seed": 12345,
@@ -371,7 +377,7 @@
   },
   "items": [
    {
-    "uid": 10715,
+    "uid": 18172,
     "path": "foto_01.png",
     "x": 24.0,
     "y": 101.491,
@@ -426,7 +432,7 @@
     "rel": "foto_01.png"
    },
    {
-    "uid": 10716,
+    "uid": 18173,
     "path": "foto_02.png",
     "x": 540.0,
     "y": 101.491,
@@ -481,7 +487,7 @@
     "rel": "foto_02.png"
    },
    {
-    "uid": 10717,
+    "uid": 18174,
     "path": "foto_03.png",
     "x": 24.0,
     "y": 728.0,
@@ -536,7 +542,7 @@
     "rel": "foto_03.png"
    },
    {
-    "uid": 10718,
+    "uid": 18175,
     "path": "foto_04.png",
     "x": 540.0,
     "y": 728.0,
@@ -591,7 +597,7 @@
     "rel": "foto_04.png"
    },
    {
-    "uid": 10719,
+    "uid": 18176,
     "path": "foto_05.png",
     "x": 1104.0,
     "y": 24.0,
@@ -646,7 +652,7 @@
     "rel": "foto_05.png"
    },
    {
-    "uid": 10720,
+    "uid": 18177,
     "path": "foto_06.png",
     "x": 1620.0,
     "y": 24.0,
@@ -701,7 +707,7 @@
     "rel": "foto_06.png"
    },
    {
-    "uid": 10721,
+    "uid": 18178,
     "path": "foto_07.png",
     "x": 1362.0,
     "y": 728.0,

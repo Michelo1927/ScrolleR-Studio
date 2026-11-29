@@ -40,6 +40,8 @@ class HistoryMixin:
                 "layout_mode": self.current_layout_mode,
                 "mosaic_style": self.mosaic_style,
                 "film_style": self.film_style,
+                "tree_style": self.tree_style,
+                "cover_page": self.cover_page,
                 "polaroid_shadow": self.scene.polaroid_shadow,
                 "polaroid_depth": self.scene.polaroid_depth,
                 "layout_seed": self._layout_seed,
@@ -124,6 +126,8 @@ class HistoryMixin:
             self.mosaic_style = c.get("mosaic_style", "auto")
             film_style = c.get("film_style", "auto")
             self.film_style = film_style if film_style in ("auto", "horizontal", "vertical") else "auto"
+            self.tree_style = "golden" if c.get("tree_style") == "golden" else "balanced"
+            self.cover_page = bool(c.get("cover_page", False))
             self.scene.polaroid_shadow = max(0, min(100, int(c.get("polaroid_shadow", 0) or 0)))
             self.scene.polaroid_depth = max(0, min(100, int(c.get("polaroid_depth", 0) or 0)))
             self._layout_seed = c["layout_seed"]
@@ -288,6 +292,8 @@ class HistoryMixin:
             ({"layout_mode"}, f"Disposizione: {self.scene.layout_names.get(cb['layout_mode'], cb['layout_mode'])}"),
             ({"mosaic_style"}, "Stile mosaico"),
             ({"film_style"}, "Verso della pellicola"),
+            ({"tree_style"}, "Stile albero"),
+            ({"cover_page"}, "Copertina accesa" if cb.get("cover_page") else "Copertina spenta"),
             ({"polaroid_shadow"}, "Ombra delle Polaroid"),
             ({"polaroid_depth"}, "Rilievo delle Polaroid"),
             ({"layout_seed"}, "Foto rimescolate"),

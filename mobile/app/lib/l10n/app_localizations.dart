@@ -643,6 +643,12 @@ abstract class Testi {
   /// **'Strisce'**
   String get parStrisce;
 
+  /// Parametro: stile della disposizione Albero
+  ///
+  /// In it, this message translates to:
+  /// **'Albero'**
+  String get parAlbero;
+
   /// Parametro: ombra dei cartoncini della disposizione Polaroid sullo sfondo
   ///
   /// In it, this message translates to:
@@ -672,6 +678,18 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Verticali'**
   String get strisceVerticali;
+
+  /// Stile dell'Albero (come TREE_STYLES del desktop): riquadri di misure simili
+  ///
+  /// In it, this message translates to:
+  /// **'Equilibrato'**
+  String get alberoEquilibrato;
+
+  /// Stile dell'Albero (come TREE_STYLES del desktop): spirale aurea
+  ///
+  /// In it, this message translates to:
+  /// **'Aureo'**
+  String get alberoAureo;
 
   /// Parametro: numero di pagine
   ///
@@ -714,6 +732,12 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Una per pagina'**
   String get unaPerPagina;
+
+  /// Interruttore «Copertina a tutta pagina»: la prima foto da sola nella pagina 1, senza margini
+  ///
+  /// In it, this message translates to:
+  /// **'Copertina'**
+  String get copertina;
 
   /// Rimescola l'ordine delle foto
   ///
@@ -804,6 +828,30 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'A cavallo'**
   String get dispACavallo;
+
+  /// Nome di una disposizione (come LAYOUTS del desktop): righe a tutta larghezza con le proporzioni vere
+  ///
+  /// In it, this message translates to:
+  /// **'Giustificate'**
+  String get dispGiustificate;
+
+  /// Nome di una disposizione (come LAYOUTS del desktop): la pagina divisa a metà, e ogni metà ancora
+  ///
+  /// In it, this message translates to:
+  /// **'Albero'**
+  String get dispAlbero;
+
+  /// Nome di una disposizione (come LAYOUTS del desktop): riquadri di misure diverse su una griglia
+  ///
+  /// In it, this message translates to:
+  /// **'Bento'**
+  String get dispBento;
+
+  /// Nome di una disposizione (come LAYOUTS del desktop): foto accavallate in diagonale
+  ///
+  /// In it, this message translates to:
+  /// **'Scala'**
+  String get dispScala;
 
   /// Stile del mosaico (come MOSAIC_STYLES del desktop)
   ///
@@ -1122,6 +1170,30 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'I video non possono stare a cavallo di due pagine'**
   String get noticeVideoKeptInPage;
+
+  /// Avviso del motore
+  ///
+  /// In it, this message translates to:
+  /// **'Con «Scala» le scelte per singola pagina non valgono'**
+  String get noticeStairIgnoresPageSettings;
+
+  /// Avviso del motore
+  ///
+  /// In it, this message translates to:
+  /// **'La copertina ha bisogno di almeno 2 pagine: ne ho aggiunta una'**
+  String get noticeCoverAddedPage;
+
+  /// Avviso del motore
+  ///
+  /// In it, this message translates to:
+  /// **'La pagina 1 è bloccata: la copertina vale quando la sblocchi'**
+  String get noticeCoverPageLocked;
+
+  /// Avviso del motore
+  ///
+  /// In it, this message translates to:
+  /// **'La pagina 1 è «a cavallo» con la 2: la copertina vale quando le separi'**
+  String get noticeCoverPageJoined;
 
   /// Avviso del motore
   ///
@@ -2526,6 +2598,24 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Stile mosaico'**
   String get cambStileMosaico;
+
+  /// Nome di un passaggio
+  ///
+  /// In it, this message translates to:
+  /// **'Stile albero'**
+  String get cambStileAlbero;
+
+  /// Nome di un passaggio
+  ///
+  /// In it, this message translates to:
+  /// **'Copertina accesa'**
+  String get cambCopertinaAccesa;
+
+  /// Nome di un passaggio
+  ///
+  /// In it, this message translates to:
+  /// **'Copertina spenta'**
+  String get cambCopertinaSpenta;
 
   /// Nome di un passaggio
   ///

@@ -3,6 +3,7 @@
 /// («Foto spostata», «3 forme eliminate»…) lo compone l'app dai file `.arb`.
 library;
 
+import '../model/json_read.dart';
 import '../model/snapshot.dart';
 import '../util/py.dart';
 
@@ -30,6 +31,13 @@ enum ChangeKind {
   layout,
   mosaicStyle,
   filmStyle,
+
+  /// Stile dell'«Albero» (`Stile albero`).
+  treeStyle,
+
+  /// «Copertina a tutta pagina» accesa o spenta.
+  coverOn,
+  coverOff,
   polaroidShadow,
   polaroidDepth,
   photosShuffled,
@@ -213,6 +221,11 @@ ChangeLabel describeChange(Snapshot sa, Snapshot sb) {
     ({'layout_mode'}, ChangeKind.layout),
     ({'mosaic_style'}, ChangeKind.mosaicStyle),
     ({'film_style'}, ChangeKind.filmStyle),
+    ({'tree_style'}, ChangeKind.treeStyle),
+    (
+      {'cover_page'},
+      truthy(cb['cover_page']) ? ChangeKind.coverOn : ChangeKind.coverOff,
+    ),
     ({'polaroid_shadow'}, ChangeKind.polaroidShadow),
     ({'polaroid_depth'}, ChangeKind.polaroidDepth),
     ({'layout_seed'}, ChangeKind.photosShuffled),

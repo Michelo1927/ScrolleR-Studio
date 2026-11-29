@@ -50,12 +50,22 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
     LAYOUTS = [
         ("grid", "Griglia", "Righe e colonne adattate al formato della pagina"),
         ("mosaic", "Mosaico", "Una foto grande in evidenza e le altre in griglia"),
+        ("justified", "Giustificate", "Righe a tutta larghezza con le proporzioni vere delle foto: quasi niente tagli"),
+        ("tree", "Albero", "La pagina divisa a metà, e ogni metà ancora, finché ogni foto ha un riquadro\n"
+                           "vicino alle sue proporzioni"),
+        ("bento", "Bento", "Riquadri di misure diverse su una griglia: grandi, larghi, alti e piccoli"),
         ("strips_h", "Righe", "Una foto per riga, a tutta larghezza"),
         ("strips_v", "Colonne", "Una foto per colonna, a tutta altezza"),
         ("scatter", "Polaroid", "Foto sparse e leggermente inclinate, nel cartoncino bianco delle Polaroid"),
         ("film", "Pellicola", "Fotogrammi su strisce di pellicola fotografica, con le perforazioni"),
         ("scrl_seam", "A cavallo", "Righe continue su tutto il carosello: ogni giunzione tra le pagine\n"
                                     "è attraversata da una foto, così scorrendo le pagine restano legate"),
+        ("stair", "Scala", "Foto accavallate in diagonale che scendono pagina dopo pagina:\n"
+                           "l'ultima di ogni pagina passa nella successiva e invita a scorrere"),
+    ]
+    TREE_STYLES = [
+        ("balanced", "Equilibrato", "Riquadri di misure simili, ognuno vicino alle proporzioni della sua foto"),
+        ("golden", "Aureo", "La prima foto prende il 61,8% della pagina, le altre girano a spirale"),
     ]
     MOSAIC_STYLES = [
         ("auto", "Automatico", "Grande in alto sulle pagine verticali, a sinistra su quelle orizzontali"),
@@ -82,9 +92,11 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         self.setWindowIcon(app_icon())
 
         self.loaded_library: List[str] = []
-        self.current_layout_mode = "grid"  # "grid", "mosaic", "strips_h", "strips_v", "scatter", "film", "scrl_seam"
+        self.current_layout_mode = "grid"  # una chiave di LAYOUTS
         self.mosaic_style = "auto"  # chiave di MOSAIC_STYLES
         self.film_style = "auto"  # chiave di FILM_STYLES
+        self.tree_style = "balanced"  # chiave di TREE_STYLES
+        self.cover_page = False  # Copertina: la prima pagina ha una foto sola, a tutta pagina
         self._layout_seed = random.randrange(1 << 30)
         # Pagine aggiunte in automatico da "A cavallo": (pagine di prima, pagine impostate dal layout)
         self._seam_added_frames: Optional[Tuple[int, int]] = None

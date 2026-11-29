@@ -32,6 +32,8 @@
   "layout_mode": "mosaic",
   "mosaic_style": "two",
   "film_style": "auto",
+  "tree_style": "balanced",
+  "cover_page": false,
   "polaroid_shadow": 0,
   "polaroid_depth": 0,
   "layout_seed": 12345,
@@ -71,7 +73,7 @@
  ],
  "items": [
   {
-   "uid": 14941,
+   "uid": 22398,
    "path": "foto_01.png",
    "x": 24.0,
    "y": 464.143,
@@ -126,7 +128,7 @@
    "rel": "foto_01.png"
   },
   {
-   "uid": 14942,
+   "uid": 22399,
    "path": "foto_02.png",
    "x": 286.0,
    "y": 24.0,
@@ -181,7 +183,7 @@
    "rel": "foto_02.png"
   },
   {
-   "uid": 14943,
+   "uid": 22400,
    "path": "foto_03.png",
    "x": 548.0,
    "y": 24.0,
@@ -236,7 +238,7 @@
    "rel": "foto_03.png"
   },
   {
-   "uid": 14944,
+   "uid": 22401,
    "path": "foto_04.png",
    "x": 810.0,
    "y": 24.0,
@@ -291,7 +293,7 @@
    "rel": "foto_04.png"
   },
   {
-   "uid": 14945,
+   "uid": 22402,
    "path": "foto_05.png",
    "x": 1104.0,
    "y": 24.0,
@@ -346,7 +348,7 @@
    "rel": "foto_05.png"
   },
   {
-   "uid": 14946,
+   "uid": 22403,
    "path": "foto_06.png",
    "x": 507.0,
    "y": 300.0,
@@ -401,7 +403,7 @@
    "rel": "foto_06.png"
   },
   {
-   "uid": 14947,
+   "uid": 22404,
    "path": "foto_07.png",
    "x": 1394.487,
    "y": 66.178,
@@ -465,7 +467,7 @@
    "rel": "foto_07.png"
   },
   {
-   "uid": 14948,
+   "uid": 22405,
    "path": "foto_08.png",
    "x": 2006.0,
    "y": 64.16,
@@ -577,7 +579,7 @@
    "rel": "foto_08.png"
   },
   {
-   "uid": 14949,
+   "uid": 22406,
    "path": "foto_09.png",
    "x": 1104.0,
    "y": 521.365,
@@ -632,7 +634,7 @@
    "rel": "foto_09.png"
   },
   {
-   "uid": 14950,
+   "uid": 22407,
    "path": "foto_10.png",
    "x": 1527.843,
    "y": 521.365,
@@ -687,7 +689,7 @@
    "rel": "foto_10.png"
   },
   {
-   "uid": 14951,
+   "uid": 22408,
    "path": "foto_11.png",
    "x": 2563.451,
    "y": 521.365,
@@ -742,7 +744,7 @@
    "rel": "foto_11.png"
   },
   {
-   "uid": 14952,
+   "uid": 22409,
    "path": "foto_12.png",
    "x": 3264.0,
    "y": 24.0,
@@ -797,7 +799,7 @@
    "rel": "foto_12.png"
   },
   {
-   "uid": 14953,
+   "uid": 22410,
    "path": "foto_13.png",
    "x": 3788.0,
    "y": 24.0,
@@ -852,7 +854,7 @@
    "rel": "foto_13.png"
   },
   {
-   "uid": 14954,
+   "uid": 22411,
    "path": "foto_14.png",
    "x": 3264.0,
    "y": 747.3,

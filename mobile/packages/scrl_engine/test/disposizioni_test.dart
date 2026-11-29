@@ -71,6 +71,14 @@ void main() {
           reason: '$id: uid ${p.uid} bordo automatico',
         );
         expect(p.frame, atteso['frame'], reason: '$id: uid ${p.uid} cornice');
+        // «Scala» riassegna i piani: i casi registrano anche z
+        if (atteso.containsKey('z')) {
+          expect(
+            p.z,
+            closeTo((atteso['z']! as num).toDouble(), tolleranza),
+            reason: '$id: uid ${p.uid} piano',
+          );
+        }
       }
       expect(risultato.items.map((p) => p.uid).toSet(), perUid.keys.toSet());
     });

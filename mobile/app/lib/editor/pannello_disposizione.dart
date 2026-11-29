@@ -1,6 +1,6 @@
-/// Pannello «Disposizione» (piano §4.3 e §4.4): si apre sulle 7 disposizioni (con l'ambito «Tutto il carosello /
+/// Pannello «Disposizione» (piano §4.3 e §4.4): si apre sulle 11 disposizioni (con l'ambito «Tutto il carosello /
 /// Solo questa pagina» sopra); ‹ porta alla griglia di tutte le impostazioni col loro valore: stile del mosaico,
-/// pagine, foto per pagina, foto in questa pagina, spaziatura e margine. L'effetto si vede subito sulla pagina (bozza);
+/// verso della pellicola o stile dell'albero, pagine, foto per pagina, foto in questa pagina, spaziatura e margine. L'effetto si vede subito sulla pagina (bozza);
 /// ✓ lo conferma come un solo passo di cronologia, ✕ torna com'era.
 library;
 
@@ -24,12 +24,19 @@ const int _margineIniziale = 24;
 String nomeDisposizione(Testi t, String modo) => switch (modo) {
   LayoutModes.grid => t.dispGriglia,
   LayoutModes.mosaic => t.dispMosaico,
+  LayoutModes.justified => t.dispGiustificate,
+  LayoutModes.tree => t.dispAlbero,
+  LayoutModes.bento => t.dispBento,
   LayoutModes.stripsH => t.dispRighe,
   LayoutModes.stripsV => t.dispColonne,
   LayoutModes.scatter => t.dispPolaroid,
   LayoutModes.film => t.dispPellicola,
+  LayoutModes.stair => t.dispScala,
   _ => t.dispACavallo,
 };
+
+String _nomeAlbero(Testi t, String stile) =>
+    stile == TreeStyles.golden ? t.alberoAureo : t.alberoEquilibrato;
 
 String _nomeStrisce(Testi t, String verso) => switch (verso) {
   'horizontal' => t.strisceOrizzontali,
@@ -100,6 +107,15 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
               ? c.filmStyle
               : propria.style!)
         : c.filmStyle;
+    // Stile dell'albero: quello della pagina se ha un suo Albero, altrimenti quello di tutta la tela
+    final alberoProprio =
+        _soloPagina && propria != null && propria.mode == LayoutModes.tree;
+    final stileAlbero = alberoProprio
+        ? (propria.style == null || propria.style!.isEmpty
+              ? c.treeStyle
+              : TreeStyles.normalize(propria.style))
+        : c.treeStyle;
+    final reel = c.projectType == 'reel';
     final totale = stato.snapshot.items.length;
     return Intelaiatura(
       nome: t.strumentoDisposizione,
@@ -114,6 +130,17 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
           onTap: () =>
               _modifica((s, ctx) => setPerFrame(s, !s.canvas.perFrame, ctx)),
         ),
+        // Un reel ha una pagina sola: niente copertina
+        if (!reel)
+          AzioneStrumento(
+            chiave: const ValueKey('disp-copertina'),
+            icona: Icons.crop_portrait_rounded,
+            etichetta: t.copertina,
+            attiva: c.coverPage,
+            onTap: () => _modifica(
+              (s, ctx) => setCoverPage(s, !s.canvas.coverPage, ctx),
+            ),
+          ),
         AzioneStrumento(
           chiave: const ValueKey('disp-rimescola'),
           icona: Icons.shuffle_rounded,
@@ -148,15 +175,17 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
             padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
             children: [
               for (final m in LayoutModes.all)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: TesseraScelta(
-                    disegno: IconaDisposizione(m, colore: ColoriScrl.testo),
-                    etichetta: nomeDisposizione(t, m),
-                    scelta: attuale == m,
-                    onTap: () => _scegliDisposizione(m),
+                // «A cavallo» e «Scala» attraversano le pagine: valgono solo per tutta la tela
+                if (!_soloPagina || !LayoutModes.crossPage.contains(m))
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: TesseraScelta(
+                      disegno: IconaDisposizione(m, colore: ColoriScrl.testo),
+                      etichetta: nomeDisposizione(t, m),
+                      scelta: attuale == m,
+                      onTap: () => _scegliDisposizione(m),
+                    ),
                   ),
-                ),
             ],
           ),
         ),
@@ -208,6 +237,36 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
                       etichetta: _nomeStrisce(t, v),
                       scelta: versoStrisce == v,
                       onTap: () => _scegliStrisce(v),
+                      larghezza: 96,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (attuale == LayoutModes.tree)
+          SchedaStrumento(
+            etichetta: t.parAlbero,
+            chiave: const ValueKey('disp-scheda-albero'),
+            valore: _nomeAlbero(t, stileAlbero),
+            modificata: stileAlbero != TreeStyles.balanced,
+            altezza: 88,
+            contenuto: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(
+                horizontal: MisureScrl.spazio,
+              ),
+              children: [
+                for (final v in TreeStyles.all)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: TesseraScelta(
+                      disegno: IconaDisposizione(
+                        'tree_$v',
+                        colore: ColoriScrl.testo,
+                      ),
+                      etichetta: _nomeAlbero(t, v),
+                      scelta: stileAlbero == v,
+                      onTap: () => _scegliStileAlbero(v),
                       larghezza: 96,
                     ),
                   ),
@@ -400,6 +459,18 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
       _modifica((s, ctx) => setPageLayout(s, k, LayoutModes.film, ctx, verso));
     } else {
       _modifica((s, ctx) => setFilmStyle(s, verso, ctx));
+    }
+  }
+
+  void _scegliStileAlbero(String stile) {
+    final stato = ref.read(editorProvider);
+    final k = stato.pagina;
+    final pl = stato.snapshot.canvas.pageLayouts;
+    final propria = pl.length > k ? pl[k] : null;
+    if (_soloPagina && propria != null && propria.mode == LayoutModes.tree) {
+      _modifica((s, ctx) => setPageLayout(s, k, LayoutModes.tree, ctx, stile));
+    } else {
+      _modifica((s, ctx) => setTreeStyle(s, stile, ctx));
     }
   }
 

@@ -38,8 +38,9 @@ _celleMosaico = {
   ],
 };
 
-/// Icona di una disposizione (`grid`, `mosaic`, `strips_h`, `strips_v`, `scatter`, `film`, `scrl_seam`) o di uno
-/// stile del mosaico (`auto`, `top`, … `masonry`).
+/// Icona di una disposizione (`grid`, `mosaic`, `justified`, `tree`, `bento`, `strips_h`, `strips_v`, `scatter`,
+/// `film`, `scrl_seam`, `stair`), di uno stile del mosaico (`auto`, `top`, … `masonry`) o dell'albero
+/// (`tree_balanced`, `tree_golden`).
 class IconaDisposizione extends StatelessWidget {
   const IconaDisposizione(
     this.nome, {
@@ -168,6 +169,35 @@ class _Pittura extends CustomPainter {
         }
         cancella(7, 8.5, 10, 7);
         rr(7, 8.5, 10, 7, r: 1.2, pieno: true);
+      case 'justified':
+        // Righe a tutta larghezza con foto di larghezze diverse
+        rr(4, 4, 9.5, 7, r: 1.2, pieno: true);
+        rr(15, 4, 5, 7, r: 1.2);
+        rr(4, 13, 5, 7, r: 1.2);
+        rr(10.5, 13, 9.5, 7, r: 1.2);
+      case 'tree' || 'tree_balanced':
+        // Pagina divisa in due, e ogni metà ancora
+        rr(4, 4, 8, 16, r: 1.2, pieno: true);
+        rr(14, 4, 6, 7, r: 1.2);
+        rr(14, 13, 2.5, 7, r: 1.0);
+        rr(17.5, 13, 2.5, 7, r: 1.0);
+      case 'tree_golden':
+        // Spirale aurea: ogni riquadro il 61,8% di quello che resta
+        rr(4, 4, 16, 9, r: 1.2, pieno: true);
+        rr(13.5, 14.5, 6.5, 5.5, r: 1.0);
+        rr(4, 14.5, 8, 5.5, r: 1.0);
+      case 'bento':
+        rr(4, 4, 9.5, 9.5, r: 1.8, pieno: true);
+        rr(15, 4, 5, 9.5);
+        rr(4, 15, 4, 5, r: 1.4);
+        rr(9.5, 15, 10.5, 5);
+      case 'stair':
+        // Foto accavallate che scendono in diagonale
+        rr(3, 3.5, 8, 6.5, r: 1.2);
+        cancella(8, 9, 8, 6.5);
+        rr(8, 9, 8, 6.5, r: 1.2);
+        cancella(13, 14.5, 8, 6.5);
+        rr(13, 14.5, 8, 6.5, r: 1.2, pieno: true);
       default:
         final celle = _celleMosaico[nome];
         if (celle != null) {

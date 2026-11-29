@@ -353,6 +353,9 @@ class TestiIt extends Testi {
   String get parStrisce => 'Strisce';
 
   @override
+  String get parAlbero => 'Albero';
+
+  @override
   String get parOmbraPolaroid => 'Ombra';
 
   @override
@@ -366,6 +369,12 @@ class TestiIt extends Testi {
 
   @override
   String get strisceVerticali => 'Verticali';
+
+  @override
+  String get alberoEquilibrato => 'Equilibrato';
+
+  @override
+  String get alberoAureo => 'Aureo';
 
   @override
   String get parPagine => 'Pagine';
@@ -387,6 +396,9 @@ class TestiIt extends Testi {
 
   @override
   String get unaPerPagina => 'Una per pagina';
+
+  @override
+  String get copertina => 'Copertina';
 
   @override
   String get rimescola => 'Rimescola';
@@ -440,6 +452,18 @@ class TestiIt extends Testi {
 
   @override
   String get dispACavallo => 'A cavallo';
+
+  @override
+  String get dispGiustificate => 'Giustificate';
+
+  @override
+  String get dispAlbero => 'Albero';
+
+  @override
+  String get dispBento => 'Bento';
+
+  @override
+  String get dispScala => 'Scala';
 
   @override
   String get stileAutomatico => 'Automatico';
@@ -675,6 +699,22 @@ class TestiIt extends Testi {
   @override
   String get noticeVideoKeptInPage =>
       'I video non possono stare a cavallo di due pagine';
+
+  @override
+  String get noticeStairIgnoresPageSettings =>
+      'Con «Scala» le scelte per singola pagina non valgono';
+
+  @override
+  String get noticeCoverAddedPage =>
+      'La copertina ha bisogno di almeno 2 pagine: ne ho aggiunta una';
+
+  @override
+  String get noticeCoverPageLocked =>
+      'La pagina 1 è bloccata: la copertina vale quando la sblocchi';
+
+  @override
+  String get noticeCoverPageJoined =>
+      'La pagina 1 è «a cavallo» con la 2: la copertina vale quando le separi';
 
   @override
   String get noticeSwapNeedsTwo => 'Per scambiare servono esattamente 2 foto';
@@ -1454,6 +1494,15 @@ class TestiIt extends Testi {
 
   @override
   String get cambStileMosaico => 'Stile mosaico';
+
+  @override
+  String get cambStileAlbero => 'Stile albero';
+
+  @override
+  String get cambCopertinaAccesa => 'Copertina accesa';
+
+  @override
+  String get cambCopertinaSpenta => 'Copertina spenta';
 
   @override
   String get cambVersoPellicola => 'Verso della pellicola';

@@ -31,8 +31,13 @@ const _disposizioni = {
   'mosaic': 'Mosaico',
   'strips_h': 'Righe',
   'strips_v': 'Colonne',
+  'justified': 'Giustificate',
+  'tree': 'Albero',
+  'bento': 'Bento',
   'scatter': 'Polaroid',
+  'film': 'Pellicola',
   'scrl_seam': 'A cavallo',
+  'stair': 'Scala',
 };
 
 String italiano(ChangeLabel l) {
@@ -64,6 +69,9 @@ String italiano(ChangeLabel l) {
       'Disposizione: ${_disposizioni[l.layoutMode] ?? l.layoutMode}',
     ChangeKind.mosaicStyle => 'Stile mosaico',
     ChangeKind.filmStyle => 'Verso della pellicola',
+    ChangeKind.treeStyle => 'Stile albero',
+    ChangeKind.coverOn => 'Copertina accesa',
+    ChangeKind.coverOff => 'Copertina spenta',
     ChangeKind.polaroidShadow => 'Ombra delle Polaroid',
     ChangeKind.polaroidDepth => 'Rilievo delle Polaroid',
     ChangeKind.photosShuffled => 'Foto rimescolate',

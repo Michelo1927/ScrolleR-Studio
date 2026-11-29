@@ -354,6 +354,9 @@ class TestiEn extends Testi {
   String get parStrisce => 'Strips';
 
   @override
+  String get parAlbero => 'Tree';
+
+  @override
   String get parOmbraPolaroid => 'Shadow';
 
   @override
@@ -367,6 +370,12 @@ class TestiEn extends Testi {
 
   @override
   String get strisceVerticali => 'Vertical';
+
+  @override
+  String get alberoEquilibrato => 'Balanced';
+
+  @override
+  String get alberoAureo => 'Golden';
 
   @override
   String get parPagine => 'Pages';
@@ -388,6 +397,9 @@ class TestiEn extends Testi {
 
   @override
   String get unaPerPagina => 'One per page';
+
+  @override
+  String get copertina => 'Cover';
 
   @override
   String get rimescola => 'Shuffle';
@@ -441,6 +453,18 @@ class TestiEn extends Testi {
 
   @override
   String get dispACavallo => 'Seamless';
+
+  @override
+  String get dispGiustificate => 'Justified';
+
+  @override
+  String get dispAlbero => 'Tree';
+
+  @override
+  String get dispBento => 'Bento';
+
+  @override
+  String get dispScala => 'Staircase';
 
   @override
   String get stileAutomatico => 'Automatic';
@@ -674,6 +698,22 @@ class TestiEn extends Testi {
 
   @override
   String get noticeVideoKeptInPage => 'Videos cannot span two pages';
+
+  @override
+  String get noticeStairIgnoresPageSettings =>
+      'With “Staircase” per-page choices do not apply';
+
+  @override
+  String get noticeCoverAddedPage =>
+      'The cover needs at least 2 pages: one was added';
+
+  @override
+  String get noticeCoverPageLocked =>
+      'Page 1 is locked: the cover applies once you unlock it';
+
+  @override
+  String get noticeCoverPageJoined =>
+      'Page 1 is joined to page 2: the cover applies once you split them';
 
   @override
   String get noticeSwapNeedsTwo => 'Swapping needs exactly 2 photos';
@@ -1452,6 +1492,15 @@ class TestiEn extends Testi {
 
   @override
   String get cambStileMosaico => 'Mosaic style';
+
+  @override
+  String get cambStileAlbero => 'Tree style';
+
+  @override
+  String get cambCopertinaAccesa => 'Cover on';
+
+  @override
+  String get cambCopertinaSpenta => 'Cover off';
 
   @override
   String get cambVersoPellicola => 'Film strip direction';

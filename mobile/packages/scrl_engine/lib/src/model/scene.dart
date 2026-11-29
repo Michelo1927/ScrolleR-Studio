@@ -25,6 +25,8 @@ class Scene {
   String layoutMode;
   String mosaicStyle;
   String filmStyle;
+  String treeStyle;
+  bool coverPage;
   int layoutSeed;
   final List<int?> pageCounts;
   final List<PageLayout?> pageLayouts;
@@ -49,6 +51,8 @@ class Scene {
       layoutMode = s.canvas.layoutMode,
       mosaicStyle = s.canvas.mosaicStyle,
       filmStyle = s.canvas.filmStyle,
+      treeStyle = s.canvas.treeStyle,
+      coverPage = s.canvas.coverPage,
       layoutSeed = s.canvas.layoutSeed,
       pageCounts = [...s.canvas.pageCounts],
       pageLayouts = [...s.canvas.pageLayouts],
@@ -73,6 +77,8 @@ class Scene {
       layoutMode: layoutMode,
       mosaicStyle: mosaicStyle,
       filmStyle: filmStyle,
+      treeStyle: treeStyle,
+      coverPage: coverPage,
       layoutSeed: layoutSeed,
       pageCounts: pageCounts,
       pageLayouts: pageLayouts,
@@ -129,7 +135,10 @@ class Scene {
 
   /// `_set_frames_silently`.
   /// Pagine al massimo: un reel ne ha una sola.
-  int get maxPages => _base.projectType == 'reel' ? 1 : pagineMassime;
+  int get maxPages => isReel ? 1 : pagineMassime;
+
+  /// Progetto reel (una pagina, niente copertina).
+  bool get isReel => _base.projectType == 'reel';
 
   /// Mai oltre [maxPages] (`_set_frames_silently`).
   void setFramesSilently(int frames) =>

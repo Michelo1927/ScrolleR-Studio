@@ -56,7 +56,38 @@ abstract final class LayoutModes {
   static const scatter = 'scatter';
   static const film = 'film';
   static const seam = 'scrl_seam';
-  static const all = [grid, mosaic, stripsH, stripsV, scatter, film, seam];
+  static const justified = 'justified';
+  static const tree = 'tree';
+  static const bento = 'bento';
+  static const stair = 'stair';
+
+  /// Nell'ordine di `LAYOUTS` del desktop.
+  static const all = [
+    grid,
+    mosaic,
+    justified,
+    tree,
+    bento,
+    stripsH,
+    stripsV,
+    scatter,
+    film,
+    seam,
+    stair,
+  ];
+
+  /// Disposizioni che usano sempre la tela continua (`CROSS_PAGE_MODES`): non valgono per una pagina sola.
+  static const crossPage = [seam, stair];
+}
+
+/// Stili dell'«Albero» del desktop (`TREE_STYLES`).
+abstract final class TreeStyles {
+  static const balanced = 'balanced';
+  static const golden = 'golden';
+  static const all = [balanced, golden];
+
+  /// Come `_restore_snapshot`: qualunque valore diverso da 'golden' vale 'balanced'.
+  static String normalize(Object? v) => v == golden ? golden : balanced;
 }
 
 /// Versi delle strisce di «Pellicola» del desktop (`FILM_STYLES`).
@@ -99,6 +130,12 @@ class CanvasState {
 
   /// Verso delle strisce di «Pellicola» (`film_style`): 'auto', 'horizontal', 'vertical'.
   final String filmStyle;
+
+  /// Stile dell'«Albero» (`tree_style`): 'balanced' o 'golden'.
+  final String treeStyle;
+
+  /// «Copertina a tutta pagina» (`cover_page`): la prima foto da sola nella pagina 1, senza margini.
+  final bool coverPage;
 
   /// Ombra (0..100) e rilievo 3D (0..100) dei cartoncini della disposizione Polaroid.
   final int polaroidShadow;
@@ -145,6 +182,8 @@ class CanvasState {
     this.layoutMode = LayoutModes.grid,
     this.mosaicStyle = 'auto',
     String filmStyle = 'auto',
+    String treeStyle = TreeStyles.balanced,
+    this.coverPage = false,
     int polaroidShadow = 0,
     int polaroidDepth = 0,
     int? layoutSeed,
@@ -166,6 +205,7 @@ class CanvasState {
     String projectType = 'carousel',
     Map<String, Object?> extra = const {},
   }) : filmStyle = FilmStyles.all.contains(filmStyle) ? filmStyle : 'auto',
+       treeStyle = TreeStyles.normalize(treeStyle),
        projectType = projectType == 'reel' ? 'reel' : 'carousel',
        polaroidShadow = polaroidShadow.clamp(0, 100),
        polaroidDepth = polaroidDepth.clamp(0, 100),
@@ -199,6 +239,8 @@ class CanvasState {
     'layout_mode',
     'mosaic_style',
     'film_style',
+    'tree_style',
+    'cover_page',
     'polaroid_shadow',
     'polaroid_depth',
     'layout_seed',
@@ -255,6 +297,8 @@ class CanvasState {
       layoutMode: readString(m, 'layout_mode', LayoutModes.grid),
       mosaicStyle: readString(m, 'mosaic_style', 'auto'),
       filmStyle: readString(m, 'film_style', 'auto'),
+      treeStyle: TreeStyles.normalize(m['tree_style']),
+      coverPage: readBool(m, 'cover_page', false),
       polaroidShadow: readInt(m, 'polaroid_shadow', 0),
       polaroidDepth: readInt(m, 'polaroid_depth', 0),
       layoutSeed: seme is num ? seme.toInt() : null,
@@ -298,6 +342,8 @@ class CanvasState {
     'layout_mode': layoutMode,
     'mosaic_style': mosaicStyle,
     'film_style': filmStyle,
+    'tree_style': treeStyle,
+    'cover_page': coverPage,
     'polaroid_shadow': polaroidShadow,
     'polaroid_depth': polaroidDepth,
     'layout_seed': layoutSeed,
@@ -371,6 +417,8 @@ class CanvasState {
     String? layoutMode,
     String? mosaicStyle,
     String? filmStyle,
+    String? treeStyle,
+    bool? coverPage,
     int? polaroidShadow,
     int? polaroidDepth,
     int? layoutSeed,
@@ -410,6 +458,8 @@ class CanvasState {
     layoutMode: layoutMode ?? this.layoutMode,
     mosaicStyle: mosaicStyle ?? this.mosaicStyle,
     filmStyle: filmStyle ?? this.filmStyle,
+    treeStyle: treeStyle ?? this.treeStyle,
+    coverPage: coverPage ?? this.coverPage,
     polaroidShadow: polaroidShadow ?? this.polaroidShadow,
     polaroidDepth: polaroidDepth ?? this.polaroidDepth,
     layoutSeed: layoutSeed ?? this.layoutSeed,

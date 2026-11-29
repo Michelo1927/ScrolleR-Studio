@@ -76,8 +76,17 @@ FOTO = [
     (600, 840), (1000, 500), (500, 1000), (640, 640), (900, 700), (700, 900),
 ]
 MODI = ["grid", "mosaic", "strips_h", "strips_v", "scatter", "scrl_seam"]
+MODI_NUOVI = ["justified", "tree", "bento", "stair"]  # Aggiunti dopo «Pellicola»
 STILI_MOSAICO = ["auto", "top", "bottom", "left", "right", "center", "two", "masonry"]
 FORMATI = [(i, None) for i in range(8)] + [(8, (1000, 2000))]  # 8 = Personalizzato
+
+
+def _dalla_radice(percorso: str) -> str:
+    """Percorso dalla radice della repo per i messaggi (intero se sta su un altro disco)."""
+    try:
+        return os.path.relpath(percorso, ROOT)
+    except ValueError:
+        return percorso
 
 
 # ================= ISOLAMENTO DELLE IMPOSTAZIONI =================
@@ -204,6 +213,58 @@ def casi() -> list:
         add(f"pellicola-continua-{verso}", dict(tela(0, None, 3, "film", per_frame=False), film_style=verso), 9)
         add(f"pellicola-propria-{verso}", tela(2, None, 3, "grid", layouts=[{"mode": "film", "style": verso}, None,
                                                                           {"mode": "film", "style": None}]), 11)
+    # Giustificate, Albero, Bento e Scala (aggiunte dopo: i casi qui sopra tengono i loro semi)
+    for (ri, custom), mode, n, frames in itertools.product(FORMATI, MODI_NUOVI, (1, 2, 3, 5, 8, 13, 20), (1, 3)):
+        add(f"base-f{ri}-{mode}-n{n}-p{frames}", tela(ri, custom, frames, mode), n)
+    for (ri, custom), n in itertools.product(FORMATI, (1, 2, 3, 4, 5, 6, 7, 8, 12, 20)):
+        add(f"albero-aureo-f{ri}-n{n}", dict(tela(ri, custom, 1, "tree"), tree_style="golden"), n)
+    for ri, n in itertools.product((0, 5), range(1, 31)):
+        add(f"albero-f{ri}-n{n}", tela(ri, None, 1, "tree"), n)
+    for ri, n in itertools.product((0, 5, 8), range(1, 21)):
+        add(f"bento-f{ri}-n{n}", tela(ri, (1000, 2000) if ri == 8 else None, 1, "bento"), n)
+    for mode, n, frames in itertools.product(MODI_NUOVI, (4, 9, 15), (2, 4)):
+        add(f"continua-{mode}-n{n}-p{frames}", tela(0, None, frames, mode, per_frame=False), n)
+    for (gap, margin), mode in itertools.product(((0, 0), (80, 120), (40, 60), (5, 0)), MODI_NUOVI):
+        add(f"spazi-g{gap}-m{margin}-{mode}", tela(4, None, 2, mode, gap=gap, margin=margin), 6)
+    for mode in MODI_NUOVI:
+        add(f"conteggi-{mode}", tela(0, None, 3, mode, counts=[2, None, 5]), 12)
+        for per_frame in (True, False):
+            add(f"bloccate-{'pp' if per_frame else 'cont'}-{mode}",
+                tela(0, None, 3, mode, per_frame=per_frame, locks=[None, True, None]), 9, bloccate={1: 2})
+        add(f"libere-{mode}", tela(0, None, 2, mode), 8, libere=[2, 5])
+        add(f"ritaglio-{mode}", tela(0, None, 2, mode), 7, ritagli={0: [0.1, 0.0, 0.9, 0.5], 3: [0.0, 0.2, 1.0, 0.8]},
+            stirate={1: 1.6, 4: 0.5})
+        add(f"dopo-polaroid-{mode}", tela(0, None, 2, mode), 6, prima_scatter=True)
+        add(f"dopo-pellicola-{mode}", tela(0, None, 2, mode), 6, prima="film")
+        add(f"perpagina3-{mode}-n10", tela(0, None, 1, mode, per_page=3), 10)
+        for seams in ([True], [False, True]):
+            add(f"unite-{'-'.join('u' if s else 's' for s in seams)}-{mode}-n7",
+                tela(0, None, 3, mode, seams=seams), 7)
+    for mode in ("grid", "scrl_seam"):
+        add(f"dopo-scala-{mode}", tela(0, None, 3, mode), 6, prima="stair")
+    add("proprie-albero", tela(2, None, 3, "grid", layouts=[{"mode": "tree", "style": "golden"}, None,
+                                                           {"mode": "tree", "style": None}]), 11)
+    add("proprie-bento", tela(0, None, 3, "mosaic", layouts=[None, {"mode": "bento", "style": None},
+                                                            {"mode": "justified", "style": None}]), 12)
+    add("albero-aureo-pagine", dict(tela(0, None, 3, "tree"), tree_style="golden"), 12)
+    add("albero-stile-strano", dict(tela(0, None, 1, "tree"), tree_style="spirale"), 6)
+    # Copertina a tutta pagina: tutte le disposizioni, una disposizione per pagina e tela continua
+    for mode, frames, per_frame in itertools.product(MODI + MODI_NUOVI, (1, 2, 3), (True, False)):
+        add(f"copertina-{mode}-p{frames}-{'pp' if per_frame else 'cont'}",
+            dict(tela(0, None, frames, mode, per_frame=per_frame), cover_page=True), 9)
+    for mode in ("grid", "tree", "scrl_seam", "stair"):
+        add(f"copertina-bloccata-{mode}", dict(tela(0, None, 3, mode, locks=[True, None, None]), cover_page=True), 8,
+            bloccate={0: 1})
+        add(f"copertina-unita-{mode}", dict(tela(0, None, 3, mode, seams=[True]), cover_page=True), 8)
+        add(f"copertina-perpagina-{mode}", dict(tela(0, None, 1, mode, per_page=3), cover_page=True), 10)
+        add(f"copertina-conteggi-{mode}", dict(tela(0, None, 3, mode, counts=[4, 2, None]), cover_page=True), 10)
+        add(f"copertina-reel-{mode}", dict(tela(1, None, 1, mode), cover_page=True, project_type="reel"), 5)
+        add(f"copertina-una-foto-{mode}", dict(tela(0, None, 2, mode), cover_page=True), 1)
+        add(f"copertina-bloccata-dopo-{mode}",
+            dict(tela(0, None, 3, mode, locks=[None, True, None]), cover_page=True), 9, bloccate={1: 2})
+    # Albero oltre TREE_MAX foto: l'area si divide prima a metà (una pagina sola e tela continua)
+    add("albero-oltre-max-n47", tela(5, None, 1, "tree"), 47)
+    add("albero-oltre-max-continua-n53-p2", tela(0, None, 2, "tree", per_frame=False), 53)
     return out
 
 
@@ -220,7 +281,7 @@ def stato_foto(p, nome: str) -> dict:
 def stato_tela(win) -> dict:
     snap = win._snapshot()["canvas"]
     return {k: snap[k] for k in ("frame_w", "frame_h", "num_frames", "page_counts", "page_layouts", "page_seams",
-                                 "page_locks", "layout_mode")}
+                                 "page_locks", "layout_mode", "tree_style", "cover_page")}
 
 
 def arrotonda(v):
@@ -269,9 +330,12 @@ def esegui_caso(win, foto: list, nome: str, c: dict, n: int, extra: dict) -> dic
         items[i].border_width = bordo
         items[i].border_color = QColor(colore)
         items[i].shadow = ombra
+    # «Scala» riassegna anche i piani: lì si registra pure z
+    campi = ("uid", "x", "y", "w", "h", "rotation", "border_width", "auto_border", "frame")
+    if c["layout_mode"] == "stair":
+        campi += ("z",)
     dopo = {"canvas": stato_tela(win),
-            "items": [{k: v for k, v in stato_foto(p, nomi[p.uid]).items()
-                       if k in ("uid", "x", "y", "w", "h", "rotation", "border_width", "auto_border", "frame")}
+            "items": [{k: v for k, v in stato_foto(p, nomi[p.uid]).items() if k in campi}
                       for p in win.get_canvas_photos()]}
     return arrotonda({"id": nome, "prima": prima, "dopo": dopo})
 
@@ -807,7 +871,7 @@ def scrivi_sottotitoli(uscita: str):
     os.makedirs(uscita, exist_ok=True)
     with open(os.path.join(uscita, "sottotitoli.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(sottotitoli(), f, ensure_ascii=False)
-    print(f"sottotitoli.json in {os.path.relpath(uscita, ROOT)}")
+    print(f"sottotitoli.json in {_dalla_radice(uscita)}")
 
 
 def scrivi_sottotitoli_tela(win, foto: list, tmp: str, uscita: str, aggiorna_indice: bool = False) -> dict:
@@ -1622,7 +1686,7 @@ def crea_zip_desktop(uscita: str) -> int:
                         z.write(pieno, nome)
         win.close()
         with zipfile.ZipFile(uscita) as z:
-            print(f"{os.path.relpath(uscita, ROOT)}: " + ", ".join(z.namelist()))
+            print(f"{_dalla_radice(uscita)}: " + ", ".join(z.namelist()))
         return 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1688,7 +1752,7 @@ def main():
                     caso = esegui_caso_selezione(win, foto, nome, c, n, opz, ops)
                     f.write(json.dumps(caso, ensure_ascii=False, separators=(",", ":")) + "\n")
             win.close()
-            print(f"{len(selezione)} casi di selezione in {os.path.relpath(args.uscita, ROOT)}")
+            print(f"{len(selezione)} casi di selezione in {_dalla_radice(args.uscita)}")
             return
         elenco = casi()
         with open(os.path.join(args.uscita, "disposizioni.jsonl"), "w", encoding="utf-8", newline="\n") as f:
@@ -1740,7 +1804,7 @@ def main():
     if impostazioni_vere() != vere_prima:
         raise SystemExit("ERRORE: le impostazioni vere di ScrolleR Studio sono cambiate durante la generazione")
     print(f"{len(elenco)} casi di disposizione, {len(pagine)} di pagine, {len(cronologia)} di cronologia, "
-          f"{len(progetti)} progetti, {len(immagini)} immagini in {os.path.relpath(args.uscita, ROOT)}")
+          f"{len(progetti)} progetti, {len(immagini)} immagini in {_dalla_radice(args.uscita)}")
 
 
 if __name__ == "__main__":

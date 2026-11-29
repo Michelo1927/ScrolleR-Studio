@@ -20,6 +20,12 @@ const double seamKeep = 0.15;
 /// Area minima di disposizione (`_safe_rect`).
 const double minLayoutArea = 100.0;
 
+/// Albero aureo: parte dello spazio rimasto presa da ogni foto (`GOLDEN`).
+const double goldenShare = 0.618;
+
+/// Albero: foto massime in una ricerca; oltre, l'area si divide prima a metà (`TREE_MAX`).
+const int treeMax = 20;
+
 /// `apply_auto_layout(mode)`.
 void applyAutoLayoutIn(Scene sc, String mode) {
   final photos = sc.layoutPhotos();
@@ -42,10 +48,13 @@ void applyAutoLayoutIn(Scene sc, String mode) {
 
   final ctx = sc.ctx;
   if (mode == LayoutModes.seam) {
-    if (sc.numFrames < 2 && sc.maxPages > 1) {
+    final need = sc.coverPage
+        ? 3
+        : 2; // Con la copertina, la pagina 1 non conta
+    if (sc.numFrames < need && sc.maxPages > 1) {
       // "A cavallo" richiede almeno 2 pagine: le aggiunge e ricorda quante ce n'erano prima
       // (non in un reel, che ha una pagina sola)
-      final frames = math.max(2, pyCeilDiv(photos.length, 4));
+      final frames = math.max(2, pyCeilDiv(photos.length, 4)) + need - 2;
       ctx.seamAddedFrames = (sc.numFrames, frames);
       sc.setFramesSilently(frames);
       sc.notice(NoticeKind.seamAddedPages, [frames]);
@@ -64,16 +73,24 @@ void applyAutoLayoutIn(Scene sc, String mode) {
     }
   }
   final fw = sc.frameW.toDouble();
-  if (mode == LayoutModes.seam) {
-    // Tutta la tela «a cavallo», saltando le pagine bloccate
-    for (final (run, chunk) in _freeStretches(sc, photos)) {
+  if (LayoutModes.crossPage.contains(mode)) {
+    // Tutta la tela continua («A cavallo» o «Scala»), saltando le pagine bloccate e la copertina
+    var resto = photos;
+    if (coverActive(sc)) {
+      _placeCover(sc, resto[0]);
+      resto = resto.sublist(1);
+    }
+    for (final (run, chunk) in _freeStretches(sc, resto)) {
       final (a, b) = run;
       final area = _safeRect(
         _pagesRect(sc, a, b).adjusted(margin, margin, -margin, -margin),
       );
-      _layoutSeam(sc, chunk, area, gap, [
-        for (var k = a + 1; k <= b; k++) k * fw,
-      ]);
+      final seams = [for (var k = a + 1; k <= b; k++) k * fw];
+      if (mode == LayoutModes.stair) {
+        _layoutStair(sc, chunk, area, seams);
+      } else {
+        _layoutSeam(sc, chunk, area, gap, seams);
+      }
     }
   } else {
     final perPage = sc.perPage;
@@ -113,12 +130,20 @@ void applyAutoLayoutIn(Scene sc, String mode) {
         );
         start += count;
       }
+      final cover = coverActive(sc);
       for (final (first, last) in sc.seamGroups()) {
         final chunk = <PhotoItem>[
           for (var f = first; f < math.min(last + 1, chunks.length); f++)
             ...chunks[f],
         ];
         if (chunk.isEmpty) continue;
+        if (cover && first == 0) {
+          // Una foto sola (la pagina 1 ne riceve una)
+          for (final p in chunk) {
+            _placeCover(sc, p);
+          }
+          continue;
+        }
         final frameRect = Rect(
           first * fw,
           0,
@@ -146,8 +171,13 @@ void applyAutoLayoutIn(Scene sc, String mode) {
         }
       }
     } else {
-      // Tela continua, saltando le pagine bloccate
-      for (final (run, chunk) in _freeStretches(sc, photos)) {
+      // Tela continua, saltando le pagine bloccate e la copertina
+      var resto = photos;
+      if (coverActive(sc)) {
+        _placeCover(sc, resto[0]);
+        resto = resto.sublist(1);
+      }
+      for (final (run, chunk) in _freeStretches(sc, resto)) {
         final (a, b) = run;
         final area = _safeRect(
           _pagesRect(sc, a, b).adjusted(margin, margin, -margin, -margin),
@@ -162,6 +192,22 @@ void applyAutoLayoutIn(Scene sc, String mode) {
 void relayoutKeep(Scene sc) {
   if (sc.photos.isNotEmpty) applyAutoLayoutIn(sc, sc.layoutMode);
 }
+
+/// La copertina vale con almeno 2 pagine, se la pagina 1 non è bloccata né «a cavallo» (`_cover_active`).
+bool coverActive(Scene sc) =>
+    sc.coverPage &&
+    !sc.isReel &&
+    sc.numFrames >= 2 &&
+    !sc.pageLocked(0) &&
+    !sc.joined(0);
+
+/// Pagina che la disposizione non riempie: bloccata, o la copertina, che ha la sua foto (`_page_reserved`).
+bool pageReserved(Scene sc, int k) =>
+    sc.pageLocked(k) || (k == 0 && coverActive(sc));
+
+/// La foto di copertina: tutta la pagina 1, senza margini (`_place_cover`).
+void _placeCover(Scene sc, PhotoItem p) =>
+    _place(sc, p, 0.0, 0.0, sc.frameW.toDouble(), sc.frameH.toDouble());
 
 Rect _pagesRect(Scene sc, int first, int last) {
   final fw = sc.frameW.toDouble();
@@ -178,7 +224,7 @@ List<((int, int), List<PhotoItem>)> _freeStretches(
   var runs = <(int, int)>[];
   int? start;
   for (var k = 0; k <= n; k++) {
-    final free = k < n && !sc.pageLocked(k);
+    final free = k < n && !pageReserved(sc, k);
     if (free && start == null) {
       start = k;
     } else if (!free && start != null) {
@@ -204,13 +250,15 @@ List<((int, int), List<PhotoItem>)> _freeStretches(
   return out;
 }
 
-/// Quante foto vanno in ogni pagina, nell'ordine delle pagine (`_page_photo_counts`).
+/// Quante foto vanno in ogni pagina, nell'ordine delle pagine (`_page_photo_counts`). La copertina ne ha una.
 List<int> pagePhotoCounts(Scene sc, int n) {
   final fixed = sc.pageCounts;
   final perPage = sc.perPage;
+  final cover = coverActive(sc);
 
   int? fixedAt(int i) {
     if (sc.pageLocked(i)) return 0; // Pagina bloccata: non riceve altre foto
+    if (i == 0 && cover) return 1;
     return i < fixed.length ? fixed[i] : null;
   }
 
@@ -218,7 +266,7 @@ List<int> pagePhotoCounts(Scene sc, int n) {
     // Le foto in più vanno nell'ultima pagina non bloccata, altrimenti in una pagina nuova
     final free = [
       for (var i = 0; i < counts.length; i++)
-        if (!sc.pageLocked(i)) i,
+        if (!pageReserved(sc, i)) i,
     ];
     if (free.isNotEmpty) {
       counts[free.last] += extra;
@@ -308,11 +356,21 @@ void _layoutInRect(
   PyRandom rng, [
   String? style,
 ]) {
-  // [style]: stile della disposizione propria di una pagina (mosaico o verso della pellicola)
+  // [style]: stile della disposizione propria di una pagina (mosaico, verso della pellicola, albero)
+  if (photos.isEmpty) return;
   final proprio = style != null && style.isNotEmpty ? style : null;
   switch (mode) {
     case LayoutModes.mosaic:
       _layoutMosaic(sc, photos, area, gap, proprio ?? sc.mosaicStyle);
+    case LayoutModes.justified:
+      // Le righe di «A cavallo», senza giunzioni da attraversare
+      _layoutSeam(sc, photos, area, gap, const []);
+    case LayoutModes.tree:
+      _layoutTree(sc, photos, area, gap, proprio ?? sc.treeStyle);
+    case LayoutModes.bento:
+      _layoutBento(sc, photos, area, gap, rng);
+    case LayoutModes.stair:
+      _layoutStair(sc, photos, area, const []);
     case LayoutModes.stripsH:
       _layoutStrips(sc, photos, area, gap, horizontal: true);
     case LayoutModes.stripsV:
@@ -726,4 +784,432 @@ List<List<int>> splitRows(List<double> aspects, int rows) {
     i = j;
   }
   return bounds.reversed.toList();
+}
+
+// ---------- Albero ----------
+
+/// Albero di divisioni di `_best_tree`: una foglia è l'indice di una foto, un nodo divide il riquadro in due.
+sealed class _Albero {
+  const _Albero();
+}
+
+class _Foglia extends _Albero {
+  final int i;
+  const _Foglia(this.i);
+}
+
+/// [affiancate] = verso "h" (una accanto all'altra), altrimenti "v" (una sopra l'altra); [al] e [ar] sono le
+/// proporzioni (larghezza/altezza) delle due parti.
+class _Nodo extends _Albero {
+  final bool affiancate;
+  final _Albero sinistra, destra;
+  final double al, ar;
+  const _Nodo(this.affiancate, this.sinistra, this.destra, this.al, this.ar);
+}
+
+/// Candidato di un tratto di foto: costo, proporzioni del riquadro, albero.
+typedef _Candidato = (double, double, _Albero);
+
+/// Risultati già calcolati (come `lru_cache(maxsize=64)` del desktop): la chiave è proporzioni + forma.
+final Map<String, _Albero?> _cacheAlberi = {};
+const int _cacheAlberiMassimo = 64;
+
+/// `_best_tree`: albero di divisioni per le foto (in ordine) con proporzioni [aspects], per un'area di
+/// proporzioni [target]. Per ogni tratto di foto tiene, per ogni gruppo di proporzioni, l'albero coi riquadri
+/// più simili (misure in proporzione al numero di foto); alla fine sceglie il più vicino alla forma dell'area.
+_Albero? _bestTree(List<double> aspects, double target) {
+  final chiave = '${aspects.join(',')}|$target';
+  if (_cacheAlberi.containsKey(chiave)) {
+    // Usato di recente: torna in fondo, così esce per ultimo
+    final t = _cacheAlberi.remove(chiave);
+    _cacheAlberi[chiave] = t;
+    return t;
+  }
+  final t = _calcolaAlbero(aspects, target);
+  if (_cacheAlberi.length >= _cacheAlberiMassimo) {
+    _cacheAlberi.remove(_cacheAlberi.keys.first);
+  }
+  _cacheAlberi[chiave] = t;
+  return t;
+}
+
+_Albero? _calcolaAlbero(List<double> aspects, double target) {
+  final n = aspects.length;
+  // Finezza dei gruppi di proporzioni
+  final step = n <= 16 ? 3.0 : (n <= 24 ? 2.0 : 1.5);
+  // cand[i][j]: candidati del tratto di foto [i, j)
+  final cand = [
+    for (var i = 0; i <= n; i++) List<List<_Candidato>?>.filled(n + 1, null),
+  ];
+  for (var i = 0; i < n; i++) {
+    cand[i][i + 1] = [(0.0, aspects[i], _Foglia(i))];
+  }
+  for (var length = 2; length <= n; length++) {
+    for (var i = 0; i <= n - length; i++) {
+      final j = i + length;
+      // Mappa ordinata per inserimento, come il dict di Python (a parità vince il primo)
+      final best = <int, _Candidato>{};
+      for (var k = i + 1; k < j; k++) {
+        final want = math.log((k - i) / (j - k));
+        for (final (cl, al, tl) in cand[i][k]!) {
+          for (final (cr, ar, tr) in cand[k][j]!) {
+            for (final affiancate in const [true, false]) {
+              final double a, share;
+              if (affiancate) {
+                a = al + ar;
+                share = math.log(al / ar);
+              } else {
+                a = al * ar / (al + ar);
+                share = math.log(ar / al);
+              }
+              if (!(0.125 < a && a < 8.0)) continue;
+              final cost = cl + cr + (share - want).abs();
+              final key = pyRound(math.log(a) * step);
+              final prima = best[key];
+              if (prima == null || cost < prima.$1) {
+                best[key] = (cost, a, _Nodo(affiancate, tl, tr, al, ar));
+              }
+            }
+          }
+        }
+      }
+      cand[i][j] = best.values.toList();
+    }
+  }
+  final finali = cand[0][n]!;
+  if (finali.isEmpty) return null;
+  double punteggio(_Candidato c) =>
+      2.0 * (math.log(c.$2 / target)).abs() + 0.35 * c.$1;
+  // `min(..., key=...)`: a parità vince il primo
+  var root = finali.first;
+  var migliore = punteggio(root);
+  for (final c in finali.skip(1)) {
+    final v = punteggio(c);
+    if (v < migliore) {
+      root = c;
+      migliore = v;
+    }
+  }
+  return root.$3;
+}
+
+/// «Albero» (`_layout_tree`): la pagina si divide in due (affiancate o una sopra l'altra), ogni parte ancora in
+/// due, fino a una foto per riquadro. Tra le divisioni che tengono l'ordine delle foto sceglie quella con la forma
+/// più vicina all'area e i riquadri di misure più simili. [style] 'golden' = spirale aurea.
+void _layoutTree(
+  Scene sc,
+  List<PhotoItem> photos,
+  Rect area,
+  double gap,
+  String style,
+) {
+  if (style == TreeStyles.golden) {
+    _layoutGolden(sc, photos, area, gap);
+    return;
+  }
+  final n = photos.length;
+  if (n > treeMax) {
+    // Troppe foto per cercare tra tutte le divisioni: l'area si taglia a metà sul lato lungo,
+    // in proporzione al numero di foto, finché ogni parte ne ha al massimo [treeMax]
+    final k = n ~/ 2;
+    final x = area.x, y = area.y, w = area.w, h = area.h;
+    if (w >= h) {
+      final lw = (w - gap) * k / n;
+      _layoutTree(
+        sc,
+        photos.sublist(0, k),
+        Rect(x, y, lw, h),
+        gap,
+        TreeStyles.balanced,
+      );
+      _layoutTree(
+        sc,
+        photos.sublist(k),
+        Rect(x + lw + gap, y, w - lw - gap, h),
+        gap,
+        TreeStyles.balanced,
+      );
+    } else {
+      final lh = (h - gap) * k / n;
+      _layoutTree(
+        sc,
+        photos.sublist(0, k),
+        Rect(x, y, w, lh),
+        gap,
+        TreeStyles.balanced,
+      );
+      _layoutTree(
+        sc,
+        photos.sublist(k),
+        Rect(x, y + lh + gap, w, h - lh - gap),
+        gap,
+        TreeStyles.balanced,
+      );
+    }
+    return;
+  }
+  final aspects = [
+    for (final p in photos)
+      pyRoundTo(math.min(2.2, math.max(0.5, sc.sourceRatio(p))), 3),
+  ];
+  final tree = _bestTree(aspects, pyRoundTo(area.w / area.h, 3));
+  if (tree == null) {
+    _layoutGrid(sc, photos, area, gap);
+    return;
+  }
+  _placeTree(sc, photos, tree, area.x, area.y, area.w, area.h, gap);
+}
+
+void _placeTree(
+  Scene sc,
+  List<PhotoItem> photos,
+  _Albero t,
+  double x,
+  double y,
+  double w,
+  double h,
+  double gap,
+) {
+  switch (t) {
+    case _Foglia(:final i):
+      _place(sc, photos[i], x, y, w, h);
+    case _Nodo(
+      :final affiancate,
+      :final sinistra,
+      :final destra,
+      :final al,
+      :final ar,
+    ):
+      if (affiancate) {
+        final lw = (w - gap) * al / (al + ar);
+        _placeTree(sc, photos, sinistra, x, y, lw, h, gap);
+        _placeTree(sc, photos, destra, x + lw + gap, y, w - lw - gap, h, gap);
+      } else {
+        final lh = (h - gap) * ar / (al + ar); // Altezze in proporzione a 1/a
+        _placeTree(sc, photos, sinistra, x, y, w, lh, gap);
+        _placeTree(sc, photos, destra, x, y + lh + gap, w, h - lh - gap, gap);
+      }
+  }
+}
+
+/// Albero aureo (`_layout_golden`): ogni foto prende il 61,8% dello spazio rimasto, girando a spirale (in alto,
+/// a destra, in basso, a sinistra; sulle pagine orizzontali si parte da sinistra). Con molte foto la spirale si
+/// ferma prima e le ultime si dividono lo spazio rimasto con l'albero equilibrato.
+void _layoutGolden(Scene sc, List<PhotoItem> photos, Rect area, double gap) {
+  final n = photos.length;
+  var x = area.x, y = area.y, w = area.w, h = area.h;
+  final steps = n <= 5 ? n - 1 : (n <= 7 ? 2 : 1);
+  final sides = h >= w
+      ? const ['top', 'right', 'bottom', 'left']
+      : const ['left', 'top', 'right', 'bottom'];
+  for (var i = 0; i < steps; i++) {
+    final side = sides[i % 4];
+    if (side == 'top' || side == 'bottom') {
+      final ph = (h - gap) * goldenShare;
+      _place(sc, photos[i], x, side == 'top' ? y : y + h - ph, w, ph);
+      if (side == 'top') y += ph + gap;
+      h -= ph + gap;
+    } else {
+      final pw = (w - gap) * goldenShare;
+      _place(sc, photos[i], side == 'left' ? x : x + w - pw, y, pw, h);
+      if (side == 'left') x += pw + gap;
+      w -= pw + gap;
+    }
+  }
+  final rest = photos.sublist(steps);
+  if (rest.length == 1) {
+    _place(sc, rest[0], x, y, w, h);
+  } else {
+    _layoutTree(
+      sc,
+      rest,
+      Rect(x, y, math.max(1.0, w), math.max(1.0, h)),
+      gap,
+      TreeStyles.balanced,
+    );
+  }
+}
+
+// ---------- Bento ----------
+
+/// «Bento» (`_layout_bento`): una griglia di celle quasi quadrate, circa 1,6 celle per foto. La prima foto prende
+/// 2×2 celle, le orizzontali 2×1, le verticali 1×2 e le altre 1×1 (a caso col seme, finché le celle bastano); le
+/// celle rimaste vuote allargano i riquadri vicini.
+void _layoutBento(
+  Scene sc,
+  List<PhotoItem> photos,
+  Rect area,
+  double gap,
+  PyRandom rng,
+) {
+  final n = photos.length;
+  if (n == 1) {
+    _place(sc, photos[0], area.x, area.y, area.w, area.h);
+    return;
+  }
+  final ratio = area.w / area.h;
+  (double, int, int)? best;
+  for (var cols = 2; cols < 41; cols++) {
+    final rows = math.max(1, pyRound(cols / ratio));
+    final cells = cols * rows;
+    if (cells < n) continue;
+    final score = (cells - 1.6 * n).abs();
+    if (best == null || score < best.$1) best = (score, cols, rows);
+  }
+  if (best == null) {
+    _layoutGrid(sc, photos, area, gap);
+    return;
+  }
+  final (_, cols, rows) = best;
+  final grid = [for (var r = 0; r < rows; r++) List<int?>.filled(cols, null)];
+  final tiles = <List<int>>[]; // [colonna, riga, larghezza, altezza] in celle
+  var extra = cols * rows - n; // Celle in più da dare ai riquadri grandi
+
+  bool fits(int c, int r, int tw, int th) {
+    if (c + tw > cols || r + th > rows) return false;
+    for (var rr = r; rr < r + th; rr++) {
+      for (var cc = c; cc < c + tw; cc++) {
+        if (grid[rr][cc] != null) return false;
+      }
+    }
+    return true;
+  }
+
+  void mark(int i, int c, int r, int tw, int th) {
+    for (var rr = r; rr < r + th; rr++) {
+      for (var cc = c; cc < c + tw; cc++) {
+        grid[rr][cc] = i;
+      }
+    }
+  }
+
+  List<(int, int)> buchi() => [
+    for (var r = 0; r < rows; r++)
+      for (var c = 0; c < cols; c++)
+        if (grid[r][c] == null) (c, r),
+  ];
+
+  for (var i = 0; i < n; i++) {
+    final (c, r) = buchi().first; // Prima cella libera, riga per riga
+    final a = sc.sourceRatio(photos[i]);
+    final options = <(int, int)>[];
+    if (i == 0) options.add((2, 2));
+    // Le celle in più si spendono lungo tutta la pagina, non solo in cima
+    if (rng.random() < math.min(1.0, 1.6 * extra / math.max(1, n - i))) {
+      if (a >= 1.15) {
+        options.add((2, 1));
+      } else if (a <= 0.87) {
+        options.add((1, 2));
+      } else {
+        options.addAll(rng.sample(const [(2, 1), (1, 2)], 2));
+      }
+    }
+    options.add((1, 1));
+    // Come il `for … break` di Python: la prima che entra, altrimenti l'ultima (1×1)
+    var (tw, th) = options.last;
+    for (final (ow, oh) in options) {
+      if (ow * oh - 1 <= extra && fits(c, r, ow, oh)) {
+        (tw, th) = (ow, oh);
+        break;
+      }
+    }
+    mark(i, c, r, tw, th);
+    tiles.add([c, r, tw, th]);
+    extra -= tw * th - 1;
+  }
+
+  // Celle rimaste vuote: allarga un riquadro vicino che ci entra senza scavalcarne altri
+  var holes = buchi();
+  while (holes.isNotEmpty) {
+    var progress = false;
+    for (final (c, r) in holes) {
+      for (var i = 0; i < tiles.length; i++) {
+        final [tc, tr, tw, th] = tiles[i];
+        List<int>? grow;
+        if (tc + tw == c && tr <= r && r < tr + th && fits(c, tr, 1, th)) {
+          grow = [tc, tr, tw + 1, th, c, tr, 1, th]; // Verso destra
+        } else if (tr + th == r &&
+            tc <= c &&
+            c < tc + tw &&
+            fits(tc, r, tw, 1)) {
+          grow = [tc, tr, tw, th + 1, tc, r, tw, 1]; // Verso il basso
+        } else if (tc == c + 1 &&
+            tr <= r &&
+            r < tr + th &&
+            fits(c, tr, 1, th)) {
+          grow = [c, tr, tw + 1, th, c, tr, 1, th]; // Verso sinistra
+        } else if (tr == r + 1 &&
+            tc <= c &&
+            c < tc + tw &&
+            fits(tc, r, tw, 1)) {
+          grow = [tc, r, tw, th + 1, tc, r, tw, 1]; // Verso l'alto
+        }
+        if (grow != null) {
+          tiles[i] = grow.sublist(0, 4);
+          mark(i, grow[4], grow[5], grow[6], grow[7]);
+          progress = true;
+          break;
+        }
+      }
+      if (progress) break;
+    }
+    holes = buchi();
+    if (!progress) {
+      // Non dovrebbe capitare: meglio una griglia che dei buchi
+      _layoutGrid(sc, photos, area, gap);
+      return;
+    }
+  }
+
+  final cw = (area.w - gap * (cols - 1)) / cols;
+  final ch = (area.h - gap * (rows - 1)) / rows;
+  for (var i = 0; i < n; i++) {
+    final [c, r, tw, th] = tiles[i];
+    _place(
+      sc,
+      photos[i],
+      area.x + c * (cw + gap),
+      area.y + r * (ch + gap),
+      tw * cw + (tw - 1) * gap,
+      th * ch + (th - 1) * gap,
+    );
+  }
+}
+
+// ---------- Scala ----------
+
+/// «Scala» (`_layout_stair`): foto accavallate di un terzo che scendono in diagonale. Su più pagine ogni pagina
+/// ha la sua discesa e l'ultima foto di ogni pagina passa nella successiva; su una pagina sola la discesa va
+/// dall'angolo in alto a sinistra a quello in basso a destra. Le foto dopo stanno sopra.
+void _layoutStair(
+  Scene sc,
+  List<PhotoItem> photos,
+  Rect area,
+  List<double> seams,
+) {
+  final n = photos.length;
+  final x = area.x, y = area.y, w = area.w, h = area.h;
+  if (n == 1) {
+    final pw = w * 0.7, ph = h * 0.7;
+    _place(sc, photos[0], x + (w - pw) / 2.0, y + (h - ph) / 2.0, pw, ph);
+    return;
+  }
+  // Gradini di ogni discesa
+  final per = math.max(2, pyCeilDiv(n, seams.length + 1));
+  final dx = w / (n + 0.5);
+  final pw = 1.5 * dx;
+  for (var i = 0; i < n; i++) {
+    final p = photos[i];
+    final ph = math.min(
+      h * 0.7,
+      pw / math.min(1.7, math.max(0.6, sc.sourceRatio(p))),
+    );
+    final step = (i % per) / (per - 1);
+    _place(sc, p, x + i * dx, y + (h - ph) * step, pw, ph);
+  }
+  // Le foto dopo coprono quelle prima: si riusano i loro piani, in ordine
+  final piani = [for (final p in photos) sc.photo(p.uid).z]..sort();
+  for (var i = 0; i < n; i++) {
+    sc.put(sc.photo(photos[i].uid).copyWith(z: piani[i]));
+  }
 }

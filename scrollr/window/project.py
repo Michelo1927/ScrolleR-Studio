@@ -33,6 +33,7 @@ class ProjectMixin:
                                         "2 o più = carosello continuo da pubblicare a pagine.")
             self.btn_frames_less.setToolTip("Una pagina in meno")
             self.btn_frames_more.setToolTip("Una pagina in più")
+        self.chk_cover.setVisible(not reel)  # Un reel ha una pagina sola: niente copertina
         act = getattr(self, "act_convert_type", None)
         if act is not None:
             act.setText("Converti in carosello" if reel else "Converti in reel")

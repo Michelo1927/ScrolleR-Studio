@@ -73,6 +73,18 @@ enum NoticeKind {
   /// Con «A cavallo» le scelte per singola pagina non valgono.
   seamIgnoresPageSettings,
 
+  /// Con «Scala» le scelte per singola pagina non valgono.
+  stairIgnoresPageSettings,
+
+  /// La copertina ha bisogno di almeno 2 pagine: ne è stata aggiunta una.
+  coverAddedPage,
+
+  /// La pagina 1 è bloccata: la copertina vale quando la si sblocca.
+  coverPageLocked,
+
+  /// La pagina 1 è «a cavallo» con la 2: la copertina vale quando si separano.
+  coverPageJoined,
+
   /// I video non possono stare a cavallo tra due pagine.
   videoKeptInPage,
 

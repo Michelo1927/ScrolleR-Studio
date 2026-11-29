@@ -403,6 +403,8 @@ EngineResult togglePageLock(Snapshot s, int k, EngineContext ctx) =>
 void _applyPageSetting(Scene sc) {
   if (sc.layoutMode == LayoutModes.seam) {
     sc.notice(NoticeKind.seamIgnoresPageSettings);
+  } else if (sc.layoutMode == LayoutModes.stair) {
+    sc.notice(NoticeKind.stairIgnoresPageSettings);
   } else if (!sc.perFrame) {
     sc.perFrame = true; // Senza, le foto non si dividono per pagina (il desktop ridispone al cambio)
     relayoutKeep(sc);

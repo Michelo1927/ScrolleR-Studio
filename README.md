@@ -33,6 +33,13 @@ Photos can be cut out by hand: in the crop window, **Shape** mode lets you click
 original photo untouched, can be edited again at any time, and makes the photo's border and shadow follow the
 subject like a sticker. **Save shape as PNG** writes the subject alone, at full resolution, with a transparent background.
 
+Photos are arranged automatically by one of eleven **layouts**: Grid, Mosaic, **Justified** (full-width rows that keep
+each photo's real proportions), **Tree** (the page split in two, then each half again, until every photo has a box close
+to its own shape; the *Golden* style turns it into a golden-ratio spiral), **Bento** (boxes of different sizes on a
+grid: big, wide, tall and small), Rows, Columns, Polaroid, Film strip, Straddle (continuous rows across the page seams)
+and **Stair** (overlapping photos stepping down diagonally, the last one of each page spilling into the next).
+**Full-page cover** puts the first photo alone on page 1, edge to edge, and lays out the others from page 2.
+
 ## Download
 
 Open the [latest release](https://github.com/Michelo1927/ScrolleR-Studio/releases/latest) and, under **Assets**, download:
@@ -157,7 +164,7 @@ scrollr/
     main_window.py      MainWindow: state, canvas format, drag & drop
     ui.py, panels.py    UI construction
     library.py          photo library
-    layouts.py          automatic layouts (grid, mosaic, polaroid, film strip, straddle…)
+    layouts.py          automatic layouts (grid, mosaic, justified, tree, bento, polaroid, film strip, straddle, stair…), cover
     inspector.py        editing selected items, align and distribute
     text.py, pages.py   carousel texts and pages
     shapes.py           inserting shapes and editing their fill, border and opacity

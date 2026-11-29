@@ -58,6 +58,9 @@ IconData iconaCambio(ChangeKind k) => switch (k) {
   ChangeKind.layout ||
   ChangeKind.mosaicStyle ||
   ChangeKind.filmStyle ||
+  ChangeKind.treeStyle ||
+  ChangeKind.coverOn ||
+  ChangeKind.coverOff ||
   ChangeKind.polaroidShadow ||
   ChangeKind.polaroidDepth ||
   ChangeKind.photosPerPage ||

@@ -317,8 +317,9 @@ class PagesMixin:
 
     def _apply_page_setting(self):
         """Dopo una scelta su una singola pagina: ridispone, accendendo la divisione per pagina se serve."""
-        if self.current_layout_mode == "scrl_seam":
-            self.statusBar().showMessage("Con «A cavallo» le scelte per singola pagina non valgono: "
+        if self.current_layout_mode in self.CROSS_PAGE_MODES:
+            name = self.scene.layout_names.get(self.current_layout_mode, "")
+            self.statusBar().showMessage(f"Con «{name}» le scelte per singola pagina non valgono: "
                                          "scegli un'altra disposizione nel pannello", 6000)
         elif not self.chk_per_frame.isChecked():
             self.chk_per_frame.setChecked(True)  # Senza, le foto non si dividono per pagina
@@ -382,7 +383,7 @@ class PagesMixin:
         seams[k] = True if on else None
         self._trim_page_lists()
         self._apply_page_setting()
-        if self.current_layout_mode != "scrl_seam":
+        if self.current_layout_mode not in self.CROSS_PAGE_MODES:
             if on:
                 a, b = next(g for g in self.scene.seam_groups() if g[0] <= k <= g[1])
                 self.statusBar().showMessage(f"Pagine {a + 1}–{b + 1} unite «a cavallo»: le foto attraversano "
@@ -426,15 +427,29 @@ class PagesMixin:
         if self.scene.joined(k - 1) or self.scene.joined(k):
             note = menu.addAction("(Pagina «a cavallo»: vale quando la separi)")
             note.setEnabled(False)
+        elif k == 0 and self._cover_active():
+            note = menu.addAction("(Copertina accesa: vale quando la spegni)")
+            note.setEnabled(False)
         same = menu.addAction(f"Come le altre ({names.get(self.current_layout_mode, '')})")
         same.setCheckable(True)
         same.setChecked(current is None)
         same.triggered.connect(lambda: self._set_page_layout(k, None))
         menu.addSeparator()
         for mode, text, tip in self.LAYOUTS:
-            if mode == "scrl_seam":
+            if mode in self.CROSS_PAGE_MODES:
                 continue  # Attraversa le pagine: vale solo per tutta la tela
             icon = make_icon(mode, THEME["text"], 16)
+            if mode == "tree":
+                sub = menu.addMenu(icon, text)
+                for style, style_text, style_tip in self.TREE_STYLES:
+                    act = sub.addAction(make_icon("tree_" + style, THEME["text"], 16), style_text)
+                    act.setToolTip(style_tip)
+                    act.setCheckable(True)
+                    act.setChecked(bool(current) and current["mode"] == "tree"
+                                   and (current.get("style") or "balanced") == style)
+                    act.triggered.connect(lambda _c=False, s=style: self._set_page_layout(k, "tree", s))
+                sub.setToolTipsVisible(True)
+                continue
             if mode == "mosaic":
                 sub = menu.addMenu(icon, text)
                 for style, style_text, style_tip in self.MOSAIC_STYLES:
