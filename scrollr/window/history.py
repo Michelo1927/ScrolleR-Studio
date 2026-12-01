@@ -427,3 +427,4 @@ class HistoryMixin:
         kind = " · Reel" if self.project_type == "reel" else ""
         self.setWindowTitle(f"{name}{star}{kind} — ScrolleR Studio")
         self._update_doc_tab()
+        self._schedule_project_autosave()  # Ogni cambio di "salvato / da salvare" passa da qui

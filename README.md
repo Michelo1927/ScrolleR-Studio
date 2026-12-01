@@ -28,6 +28,14 @@ empty carousel. It does not appear when the app is opened by double-clicking a p
 work. Thumbnails are kept in the app's data folder (`miniature`), not in the `.scrlproj` file: they are written
 whenever a project is saved or opened.
 
+Once a project has a file, **autosave** writes it back to its `.scrlproj` a few seconds after the last change (never
+in the middle of a drag or while a dialog is open), and closing or switching project saves the last changes without
+asking. It is on by default and can be turned off in **File → Autosave** (*Salvataggio automatico*). A project that
+was never saved is not written anywhere on its own: it is covered by the recovery copy, written every minute to the
+app's data folder and offered at the next launch after an unexpected close. The status bar shows whether the project
+is saved, waiting to be saved or has unsaved changes, and turns red if an autosave fails (the file is written to a
+temporary file first and then swapped, so a failed save never damages the project).
+
 Photos can be cut out by hand: in the crop window, **Shape** mode lets you click points around the subject
 (or drag to draw freehand) and everything outside becomes transparent, with a soft edge. The cut-out keeps the
 original photo untouched, can be edited again at any time, and makes the photo's border and shadow follow the

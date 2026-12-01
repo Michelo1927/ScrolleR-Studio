@@ -2,11 +2,12 @@
 import json
 import os
 import tempfile
+from datetime import datetime
 from typing import List
 
-from PyQt6.QtCore import QRectF, QSettings, QStandardPaths
+from PyQt6.QtCore import QRectF, QSettings, QStandardPaths, Qt
 from PyQt6.QtGui import QImage, QPainter
-from PyQt6.QtWidgets import QFileDialog, QMessageBox
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from scrollr.config import PROJECT_EXT, PROJECT_VERSION
 from scrollr.dialogs import NewProjectDialog
@@ -107,23 +108,42 @@ class ProjectMixin:
             **({"captions": snap["captions"]} if snap.get("captions") else {}),
         }
 
-    def _write_project(self, path: str) -> bool:
+    def _write_project(self, path: str, automatic: bool = False) -> bool:
+        """
+        Scrive il progetto nel file. Con automatic=True (salvataggio automatico) un errore non apre
+        finestre: si vede nella barra di stato, e il prossimo salvataggio riprova.
+        """
         self._flush_pending_commit()
         snap = self._history[self._history_index]
         data = self._project_data(snap, os.path.dirname(os.path.abspath(path)))
+        # Prima un file accanto, poi lo scambio: un salvataggio interrotto non rovina il progetto
+        temp = path + ".salvataggio"
         try:
-            with open(path, "w", encoding="utf-8") as f:
+            with open(temp, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=1)
+            os.replace(temp, path)
         except OSError as e:
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+            if automatic:
+                self._autosave_error = str(e)
+                self._update_save_status()
+                return False
             QMessageBox.critical(self, "Progetto non salvato", f"Impossibile scrivere il file:\n{e}")
             return False
         self.project_path = path
         self._saved_snapshot = snap
+        self._autosave_error = ""
+        self._last_saved_at = datetime.now()
         self._update_title()
-        self._add_recent(path)
+        if not automatic:  # Già tra i recenti: non si riscrivono le impostazioni ogni pochi secondi
+            self._add_recent(path)
         self._save_thumbnail(path)
         self._remove_autosave()
-        self.statusBar().showMessage(f"Progetto salvato: {os.path.basename(path)}", 3000)
+        if not automatic:
+            self.statusBar().showMessage(f"Progetto salvato: {os.path.basename(path)}", 3000)
         return True
 
     def new_project(self):
@@ -155,6 +175,8 @@ class ProjectMixin:
         self._forget_preview_pages()
         self.project_path = None
         self._saved_snapshot = self._history[-1]
+        self._autosave_error = ""
+        self._last_saved_at = None
         self._remove_autosave()
         self._update_title()
         self.fit_canvas_in_view()
@@ -220,6 +242,8 @@ class ProjectMixin:
         trimmed = self._keep_videos_in_limit()
         self._reset_history("Lavoro recuperato" if recovered else "Progetto aperto")
         self._forget_preview_pages()
+        self._autosave_error = ""
+        self._last_saved_at = None
         if recovered:
             # Lavoro recuperato: resta "da salvare", con il nome del progetto originale se c'era
             original = data.get("original_path")
@@ -228,6 +252,10 @@ class ProjectMixin:
         else:
             self.project_path = path
             self._saved_snapshot = self._history[-1]
+            try:
+                self._last_saved_at = datetime.fromtimestamp(os.path.getmtime(path))
+            except OSError:
+                pass
             self._add_recent(path)
             if not os.path.isfile(thumbnail_path(path)):  # Progetti salvati prima delle miniature
                 self._save_thumbnail(path)
@@ -369,9 +397,96 @@ class ProjectMixin:
         self._remove_autosave()
         return recovered
 
+    # ---------- Salvataggio automatico nel file del progetto ----------
+    PROJECT_AUTOSAVE_DELAY_MS = 3000  # Pausa dopo l'ultima modifica prima di salvare
+
+    def _project_autosave_enabled(self) -> bool:
+        return self._settings().value("project_autosave", True, type=bool)
+
+    def _set_project_autosave(self, enabled: bool):
+        """File → Salvataggio automatico (ricordato tra un avvio e l'altro)."""
+        self._settings().setValue("project_autosave", bool(enabled))
+        if enabled and self.project_path and self._is_dirty():
+            self.statusBar().showMessage("Salvataggio automatico acceso: il progetto si salva da solo", 4000)
+        elif enabled:
+            self.statusBar().showMessage("Salvataggio automatico acceso" if self.project_path else
+                                         "Salvataggio automatico acceso: vale dopo il primo «Salva progetto»", 5000)
+        else:
+            self.statusBar().showMessage("Salvataggio automatico spento: salva con Ctrl+S", 4000)
+        self._schedule_project_autosave()
+
+    def _schedule_project_autosave(self):
+        """Dopo ogni modifica: si salva qualche secondo dopo l'ultima, se il progetto ha già un file."""
+        timer = getattr(self, "_project_autosave_timer", None)
+        if timer is None:
+            return
+        if self._project_autosave_enabled() and self.project_path and self._is_dirty():
+            timer.start()  # Riparte a ogni modifica: si salva solo quando ci si ferma
+        else:
+            timer.stop()
+        self._update_save_status()
+
+    def _autosave_project(self):
+        if not (self._project_autosave_enabled() and self.project_path and self._is_dirty()):
+            return
+        app = QApplication.instance()
+        # Mai a metà di un gesto o con una finestra aperta (ritaglio, sottotitoli, esportazione...):
+        # si riprova più tardi, così il file non prende uno stato intermedio
+        if (self._commit_timer.isActive() or self._restoring or app.mouseButtons() != Qt.MouseButton.NoButton
+                or app.activeModalWidget() is not None or app.activePopupWidget() is not None):
+            self._project_autosave_timer.start()
+            return
+        self._write_project(self.project_path, automatic=True)
+
+    def _update_save_status(self):
+        """Scritta nella barra di stato: salvato, da salvare, salvataggio automatico non riuscito."""
+        lbl = getattr(self, "lbl_save_status", None)
+        if lbl is None:
+            return
+        auto = self._project_autosave_enabled()
+        dirty = self._is_dirty()
+        warn = False
+        if self._autosave_error and self.project_path and dirty:
+            text = "Salvataggio automatico non riuscito"
+            tip = (f"Il progetto non si è potuto salvare:\n{self._autosave_error}\n\n"
+                   "Riprova con Ctrl+S o salvalo altrove con Ctrl+Shift+S.")
+            warn = True
+        elif not self.project_path:
+            text = "Non salvato" if dirty else ""
+            tip = "Salva il progetto (Ctrl+S): da lì in poi si salva da solo" if auto else "Salva il progetto (Ctrl+S)"
+        elif dirty:
+            text = "Salvataggio…" if auto else "Modifiche non salvate"
+            tip = ("Il progetto si salva da solo pochi secondi dopo l'ultima modifica" if auto else
+                   "Salvataggio automatico spento: salva con Ctrl+S (si accende da File → Salvataggio automatico)")
+        else:
+            text = "Salvato"
+            when = ""
+            if self._last_saved_at:
+                day = "" if self._last_saved_at.date() == datetime.now().date() else f" il {self._last_saved_at:%d/%m/%Y}"
+                when = f"{day} alle {self._last_saved_at:%H:%M}"
+            tip = (f"Progetto salvato{when}. " + ("Salvataggio automatico acceso" if auto else
+                                                  "Salvataggio automatico spento (File → Salvataggio automatico)"))
+        lbl.setText(text)
+        lbl.setToolTip(tip)
+        if lbl.property("warn") != warn:
+            lbl.setProperty("warn", warn)
+            lbl.style().unpolish(lbl)  # Il colore del QSS dipende dalla proprietà
+            lbl.style().polish(lbl)
+        act = getattr(self, "act_autosave", None)
+        if act is not None and act.isChecked() != auto:
+            act.setChecked(auto)
+
     def _confirm_discard_changes(self) -> bool:
         self._flush_pending_commit()
-        if not self._is_dirty() or not self._all_elements():
+        if not self._is_dirty():
+            return True
+        # Salvataggio automatico acceso: le ultime modifiche si salvano senza chiedere
+        # (anche una tela svuotata, come farebbe il salvataggio automatico qualche secondo dopo)
+        if self._project_autosave_enabled() and self.project_path:
+            self._project_autosave_timer.stop()
+            if self._write_project(self.project_path, automatic=True):
+                return True
+        if not self._all_elements():
             return True
         answer = QMessageBox.question(
             self, "Modifiche non salvate",

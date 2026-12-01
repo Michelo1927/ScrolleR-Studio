@@ -231,6 +231,9 @@ def build_stylesheet() -> str:
             font-size: 11px;
             padding: 0 6px;
         }
+        #StatusText[warn="true"] {
+            color: @danger;
+        }
         QStatusBar {
             background-color: @frame;
             border-top: 1px solid @line;

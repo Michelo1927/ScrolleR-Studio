@@ -458,6 +458,10 @@ class UiMixin:
         self.lbl_hint = self._label("", "StatusText")
         sb.addWidget(self.lbl_hint, 1)
 
+        # Stato del salvataggio: «Salvato», «Modifiche non salvate», ... (vedi _update_save_status)
+        self.lbl_save_status = self._label("", "StatusText")
+        sb.addPermanentWidget(self.lbl_save_status)
+        sb.addPermanentWidget(self._vsep())
         self.lbl_count = self._label("", "StatusText")
         sb.addPermanentWidget(self.lbl_count)
         sb.addPermanentWidget(self._vsep())
@@ -541,6 +545,12 @@ class UiMixin:
         self.menu_recent.aboutToShow.connect(self._rebuild_recent_menu)
         make("Salva progetto", self.save_project, QKeySequence.StandardKey.Save, m_file)
         make("Salva progetto con nome…", self.save_project_as, QKeySequence("Ctrl+Shift+S"), m_file)
+        self.act_autosave = make("Salvataggio automatico", self._set_project_autosave, None, m_file)
+        self.act_autosave.setCheckable(True)
+        self.act_autosave.setChecked(self._project_autosave_enabled())
+        self.act_autosave.setToolTip("Il progetto si salva da solo nel suo file pochi secondi dopo ogni modifica.\n"
+                                     "Un progetto nuovo si salva da solo dopo il primo «Salva progetto».")
+        m_file.setToolTipsVisible(True)
         make("Raccogli progetto in una cartella…", self.collect_project, None, m_file)
         make("Ricollega foto mancanti…", self.relink_missing_photos, None, m_file)
         m_file.addSeparator()

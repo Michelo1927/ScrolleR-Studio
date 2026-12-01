@@ -155,6 +155,13 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         self._autosave_timer.setInterval(60_000)
         self._autosave_timer.timeout.connect(self._autosave)
         self._autosave_timer.start()
+        # Salvataggio automatico nel file del progetto: qualche secondo dopo l'ultima modifica
+        self._project_autosave_timer = QTimer(self)
+        self._project_autosave_timer.setSingleShot(True)
+        self._project_autosave_timer.setInterval(self.PROJECT_AUTOSAVE_DELAY_MS)
+        self._project_autosave_timer.timeout.connect(self._autosave_project)
+        self._autosave_error = ""                      # Ultimo errore del salvataggio automatico (vuoto = nessuno)
+        self._last_saved_at = None                     # Ora dell'ultimo salvataggio, per la barra di stato
 
         # Rotella sopra tendine, slider e caselle numeriche: scorre il pannello, non cambia il valore
         self._wheel_guard = WheelGuard(self)
