@@ -47,10 +47,11 @@ class ClipPlayer(QObject):
     """
     finished = pyqtSignal()
 
-    def __init__(self, duration: float, parent=None):
+    def __init__(self, duration: float, parent=None, rate: int = LISTEN_RATE, channels: int = 1):
         super().__init__(parent)
         self.duration = max(0.1, duration)
-        self.pcm: Optional[bytes] = None    # Mono s16 a LISTEN_RATE
+        self.rate, self.channels = rate, channels  # Formato del PCM che arriva (s16)
+        self.pcm: Optional[bytes] = None    # s16 a `rate`, mono o stereo
         self._out_cache = {}                # tempo -> PCM nel formato della scheda audio
         self._fmt = None
         self._sink = None
@@ -69,7 +70,8 @@ class ClipPlayer(QObject):
         if device.isNull():
             return
         preferred = device.preferredFormat()
-        for rate, channels in ((LISTEN_RATE, 1), (preferred.sampleRate(), 1), (preferred.sampleRate(), 2)):
+        for rate, channels in ((self.rate, self.channels), (preferred.sampleRate(), self.channels),
+                               (preferred.sampleRate(), 2)):
             fmt = QAudioFormat()
             fmt.setSampleRate(rate)
             fmt.setChannelCount(channels)
@@ -83,9 +85,10 @@ class ClipPlayer(QObject):
     def has_sound(self) -> bool:
         return self._fmt is not None and self.pcm is not None
 
-    def set_pcm(self, pcm: Optional[bytes]):
+    def set_pcm(self, pcm: Optional[bytes], converted: Optional[bytes] = None):
+        """`converted`: lo stesso audio già passato da convert() (in sottofondo), per la velocità 1×."""
         self.pcm = pcm
-        self._out_cache = {}
+        self._out_cache = {1.0: converted} if pcm is not None and converted is not None else {}
 
     def _output_pcm(self) -> bytes:
         """L'audio alla velocità scelta, nel formato della scheda audio (preparato una volta per velocità)."""
@@ -93,23 +96,27 @@ class ClipPlayer(QObject):
         if key not in self._out_cache:
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # Un audio di 5 minuti: circa un secondo
             try:
-                self._out_cache = {key: self._convert(stretch_audio(self.pcm, LISTEN_RATE, self.tempo))}
+                pcm = self.pcm if key == 1.0 else stretch_audio(self.pcm, self.rate, self.tempo)
+                self._out_cache = {key: self.convert(pcm)}
             finally:
                 QApplication.restoreOverrideCursor()
         return self._out_cache[key]
 
-    def _convert(self, pcm: bytes) -> bytes:
+    def convert(self, pcm: bytes) -> bytes:
         """
-        PCM mono a LISTEN_RATE -> formato della scheda audio (se la scheda non accetta quello).
-        Si tiene una velocità alla volta: l'audio di 5 minuti pesa.
+        PCM nel formato d'ingresso -> formato della scheda audio (se la scheda non accetta quello).
+        Si tiene una velocità alla volta: l'audio di 5 minuti pesa. Si può chiamare da un altro thread.
         """
+        if self._fmt is None:
+            return pcm
         rate, channels = self._fmt.sampleRate(), self._fmt.channelCount()
-        if rate == LISTEN_RATE and channels == 1:
+        if rate == self.rate and channels == self.channels:
             return pcm
         import av
-        frame = av.AudioFrame(format="s16", layout="mono", samples=len(pcm) // 2)
+        layout = "stereo" if self.channels == 2 else "mono"
+        frame = av.AudioFrame(format="s16", layout=layout, samples=len(pcm) // (2 * self.channels))
         frame.planes[0].update(pcm)
-        frame.sample_rate = LISTEN_RATE
+        frame.sample_rate = self.rate
         rs = av.AudioResampler(format="s16", layout="stereo" if channels == 2 else "mono", rate=rate)
         out = bytearray()
         for f in rs.resample(frame) + rs.resample(None):

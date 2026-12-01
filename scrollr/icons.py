@@ -164,6 +164,18 @@ def icon_pixmap(name: str, color: str, size: int) -> QPixmap:
     elif name == "pause":
         rr(7, 5.5, 3.5, 13, 1.0, brush=tint)
         rr(13.5, 5.5, 3.5, 13, 1.0, brush=tint)
+    elif name in ("volume", "volume_off"):
+        # Altoparlante: con le onde (audio acceso) o con la croce (senza audio)
+        p.setBrush(tint)
+        p.drawPolygon(QPolygonF([QPointF(a, b) for a, b in
+                                 ((3.5, 9.5), (7.5, 9.5), (12, 5.5), (12, 18.5), (7.5, 14.5), (3.5, 14.5))]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if name == "volume":
+            p.drawArc(QRectF(8, 8, 8, 8), -55 * 16, 110 * 16)
+            p.drawArc(QRectF(5, 5, 14, 14), -55 * 16, 110 * 16)
+        else:
+            line(15, 9.5, 20, 14.5)
+            line(20, 9.5, 15, 14.5)
     elif name == "video":
         rr(3.5, 6, 12, 12, 2.2)
         poly((15.5, 10.5), (20.5, 7.5), (20.5, 16.5), (15.5, 13.5))

@@ -86,7 +86,8 @@ class CollageScene(QGraphicsScene):
         self.show_guides = True
         self.is_reel = False             # Progetto reel: sulle pagine 9:16 la guida mostra la zona sicura
         self.is_exporting = False
-        # Esportazione a strati (pagine video): sfondo e numeri di pagina si disegnano solo dove servono
+        # Pagine video disegnate a strati (MP4 e anteprima): sfondo e numeri di pagina solo dove servono.
+        # Valgono solo per un attimo, dentro _render_layer
         self.skip_background = False
         self.skip_overlays = False
         self.clean_render = False        # Anteprima: niente guide, etichette né selezione
@@ -177,7 +178,7 @@ class CollageScene(QGraphicsScene):
         painter.fillRect(rect, self.bg_color)
 
     def drawBackground(self, painter: QPainter, rect: QRectF):
-        if self.is_exporting and self.skip_background:
+        if self.skip_background:
             return
         canvas_rect = self.canvas_rect()
         # A scacchiera la vista della pagina copre tutto ciò che sta fuori dalla pagina: puntini e ombra non servono
@@ -353,7 +354,7 @@ class CollageScene(QGraphicsScene):
                 painter.restore()
 
     def drawForeground(self, painter: QPainter, rect: QRectF):
-        if not (self.is_exporting and self.skip_overlays):
+        if not self.skip_overlays:
             self.paint_page_overlays(painter, None if self.is_exporting else rect)
         if self.is_exporting or self.clean_render:
             return

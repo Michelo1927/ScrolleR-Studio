@@ -6,6 +6,8 @@ Videos can go on the canvas too: a page that contains a video is exported as an 
 (H.264 + AAC, 30 fps), with the rest of the page around it. Each video can be trimmed,
 muted and given a cover frame; shorter videos on the same page loop until the longest one ends.
 A video always stays inside one page (it cannot straddle two).
+In the carousel preview (F5) the videos of the page in view play by themselves and loop, exactly as in the
+exported MP4: they start muted, with buttons to pause (Space) and to turn the sound on (the choice is remembered).
 
 Videos can have **subtitles**, written by hand (no automatic transcription): select a video and choose
 **Subtitles…**. Write or paste the whole text, one phrase per line (pasted text is split into short phrases, at most
@@ -180,6 +182,7 @@ scrollr/
     project.py          save / open, recent files and their thumbnails, start window, autosave
     missing.py          missing photos: placeholders, relinking, collect project into a folder
     export.py           high-resolution export; pages with a video become MP4 files
+    video_page.py       a page with videos drawn one frame at a time (MP4 export and preview)
     video.py            video section of the inspector, playback, keeping videos inside one page
     captions.py         subtitles: blocks on the canvas, their properties, the Subtitles window, .srt files
     updates.py          new-version notice (checks the latest GitHub release)

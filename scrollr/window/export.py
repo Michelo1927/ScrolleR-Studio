@@ -13,9 +13,8 @@ from scrollr.canvas.video_item import VideoItem
 from scrollr.crashlog import log_handled
 from scrollr.dialogs import PageExportDialog
 from scrollr.imaging import IMAGE_CACHE, ImageCache
-from scrollr.video import (
-    VIDEO_FPS, FrameReader, Mp4Writer, loop_audio, max_video_seconds, mix_audio, output_size, read_audio
-)
+from scrollr.video import VIDEO_FPS, Mp4Writer, max_video_seconds, output_size
+from scrollr.window.video_page import VideoPageRenderer, page_audio
 
 
 class ExportMixin:
@@ -47,14 +46,16 @@ class ExportMixin:
         return img
 
     def _render_layer(self, source: QRectF, out_w: int, out_h: int, show: Callable,
-                      background: bool, overlays: bool) -> Optional[QImage]:
+                      background: bool, overlays: bool, elements: Optional[list] = None) -> Optional[QImage]:
         """
         Solo gli elementi per cui show(elemento) è vero, su fondo trasparente (con background=True
         anche lo sfondo della tela, con overlays=True anche numeri di pagina e «scorri»).
         Gli altri si rendono invisibili per un attimo con l'opacità, che non tocca la selezione.
+        `elements`: quelli da considerare, se si sa già quali toccano `source` (gli altri non si disegnano
+        comunque): a ogni fotogramma di un video non si passano tutti quelli della tela.
         """
         hidden = []
-        for it in self._all_elements():
+        for it in (self._all_elements() if elements is None else elements):
             if not show(it) and it.opacity() > 0:
                 hidden.append((it, it.opacity()))
                 it.setOpacity(0.0)
@@ -86,62 +87,22 @@ class ExportMixin:
 
     def _export_video_page(self, k: int, path: str, progress: QProgressDialog, step: int) -> Optional[bool]:
         """
-        Pagina k come MP4. Ciò che sta sotto e sopra i video si disegna una volta sola; a ogni fotogramma
-        si ridisegnano solo i video e i loro sottotitoli (e gli elementi tra l'uno e l'altro). I video più
-        corti ripartono da capo, con i loro sottotitoli; l'audio dei video non muti si sovrappone.
-        None = annullata dall'utente.
+        Pagina k come MP4 (vedi VideoPageRenderer): i video più corti ripartono da capo, con i loro
+        sottotitoli; l'audio dei video non muti si sovrappone. None = annullata dall'utente.
         """
-        fw, fh = self.scene.frame_w, self.scene.frame_h
-        out_w, out_h = output_size(fw, fh)
-        source = QRectF(k * fw, 0, fw, fh)
-        videos = self._page_videos(k)
-        n = self._video_page_frames(k)
-        seconds = n / VIDEO_FPS
-        by_uid = {v.uid: v for v in videos}
-        captions = [c for c in self.get_canvas_captions()
-                    if c.video_uid in by_uid and c.isVisible() and self._painted_rect(c).intersects(source)]
-        z_lo = min(it.zValue() for it in videos + captions)
-        z_hi = max(it.zValue() for it in videos + captions)
-        below = self._render_layer(source, out_w, out_h, lambda it: it.zValue() < z_lo, True, False)
-        above = self._render_layer(source, out_w, out_h, lambda it: it.zValue() > z_hi, False, True)
-        if below is None or above is None:
-            return False
-
-        tracks = []
-        for v in videos:
-            if v.has_audio and not v.muted:
-                try:
-                    pcm = read_audio(v.image_path, v.trim_start, v.clip_end())
-                except Exception:
-                    pcm = None
-                if pcm:
-                    tracks.append(loop_audio(pcm, seconds))
-        audio = mix_audio(tracks) if tracks else None
-
-        px = out_w / fw  # Pixel dell'MP4 per unità della tela
-        readers = {}
+        out_w, out_h = output_size(self.scene.frame_w, self.scene.frame_h)
+        page = VideoPageRenderer(self, k, out_w, out_h)
         writer = None
         ok = False
         try:
-            for v in videos:
-                size = v.export_frame_size(px)
-                readers[v] = FrameReader(v.image_path, None if size else v.export_side(px), size)
+            if not page.prepare():
+                return False
+            audio = page_audio(page.audio_jobs(), page.seconds)
             writer = Mp4Writer(path, out_w, out_h, VIDEO_FPS, audio)
-            for i in range(n):
-                t = i / VIDEO_FPS
-                for v in videos:
-                    v.set_export_frame(readers[v].frame_at(v.trim_start + t % v.clip_length()))
-                for c in captions:
-                    v = by_uid[c.video_uid]
-                    c.set_export_time(v.trim_start + t % v.clip_length())
-                middle = self._render_layer(source, out_w, out_h, lambda it: z_lo <= it.zValue() <= z_hi, False, False)
-                if middle is None:
+            for i in range(page.frames):
+                frame = page.frame(i / VIDEO_FPS)
+                if frame is None:
                     return False
-                frame = QImage(below)
-                painter = QPainter(frame)
-                painter.drawImage(0, 0, middle)
-                painter.drawImage(0, 0, above)
-                painter.end()
                 rgba = frame.convertToFormat(QImage.Format.Format_RGBA8888)
                 ptr = rgba.constBits()
                 ptr.setsize(rgba.sizeInBytes())
@@ -159,12 +120,7 @@ class ExportMixin:
             log_handled(f"Esportazione MP4 della pagina {k + 1}")
             return False
         finally:
-            for v in videos:
-                v.set_export_frame(None)
-            for c in captions:
-                c.set_export_time(None)
-            for r in readers.values():
-                r.close()
+            page.close()
             if writer is not None:
                 writer.abort()
             if not ok and os.path.exists(path):
@@ -177,13 +133,34 @@ class ExportMixin:
         self._flush_pending_commit()
         self._stop_all_videos()
         self.scene.is_exporting = True
+        self._freeze_views(True)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
 
     def _end_export(self):
         self.scene.is_exporting = False
+        self._freeze_views(False)
         IMAGE_CACHE.release_full()
         QApplication.restoreOverrideCursor()
         self.scene.update()
+
+    def _freeze_views(self, on: bool):
+        """
+        Tela (e pagine a scacchiera) ferme mentre si esporta o gira un video nell'anteprima: disegnare una
+        pagina con video tocca gli elementi della scena a ogni fotogramma e la tela si ridisegnerebbe ogni
+        volta, per niente (la copre la barra di avanzamento o l'anteprima). Si riprende con on=False.
+        """
+        if on:
+            self._frozen_viewports = [v.viewport() for v in self.scene.views() if v.viewport().updatesEnabled()]
+            for vp in self._frozen_viewports:
+                vp.setUpdatesEnabled(False)
+        else:
+            for vp in getattr(self, "_frozen_viewports", []):
+                try:
+                    vp.setUpdatesEnabled(True)
+                    vp.update()
+                except RuntimeError:
+                    pass  # Vista chiusa nel frattempo (scacchiera ricostruita)
+            self._frozen_viewports = []
 
     def _warn_if_empty(self) -> bool:
         missing = self._missing_on_canvas()

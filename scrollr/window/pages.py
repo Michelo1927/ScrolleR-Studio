@@ -18,6 +18,7 @@ from scrollr.icons import make_icon
 from scrollr.imaging import IMAGE_CACHE
 from scrollr.keys import kb
 from scrollr.theme import THEME
+from scrollr.window.video_page import VideoPageRenderer
 
 
 class PagesMixin:
@@ -656,12 +657,20 @@ class PagesMixin:
         self._preview_pages = pages
         try:
             if ready:
-                dlg = CarouselPreview([pages[key] for key in keys], self._render_preview_region, (fw, fh), self)
+                settings = self._settings()
+                video_pages = [k for k in range(n) if self._page_videos(k)]
+                dlg = CarouselPreview([pages[key] for key in keys], self._render_preview_region, (fw, fh), self,
+                                      video_pages=video_pages,
+                                      open_video=lambda k, w, h: VideoPageRenderer(self, k, w, h, sharp_layers=False),
+                                      audio_on=settings.value("preview_audio", False, type=bool))
+                dlg.audioToggled.connect(lambda on: settings.setValue("preview_audio", on))
+                self._freeze_views(True)  # Mentre i video girano la tela non si ridisegna
                 try:
                     dlg.exec()
                 finally:
                     # Figlia della finestra principale: senza questo resterebbe viva con tutte le sue pagine
                     dlg.deleteLater()
         finally:
+            self._freeze_views(False)
             IMAGE_CACHE.release_full()
             self.scene.update()

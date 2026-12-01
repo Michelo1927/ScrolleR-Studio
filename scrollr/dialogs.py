@@ -1,7 +1,9 @@
 """Finestre di dialogo: nuovo progetto, anteprima carosello, ordine delle pagine, pagine da esportare, scorciatoie e sfondo."""
 from typing import TYPE_CHECKING
+import math
 import os
-from typing import Callable, Dict, List, Optional, Tuple
+import threading
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from PyQt6.QtCore import Qt, QSize, QPointF, QRect, QRectF, QTimer, pyqtSignal
 from PyQt6.QtGui import QPixmap, QColor, QIcon, QPainter, QKeySequence, QShortcut
@@ -11,10 +13,12 @@ from PyQt6.QtWidgets import (
     QSizePolicy, QScrollArea, QGridLayout, QFrame, QToolButton, QSpinBox, QAbstractSpinBox
 )
 
+from scrollr.crashlog import log_handled
 from scrollr.icons import make_icon, ratio_icon, rounded_thumb, swatch_icon
 from scrollr.keys import SHORTCUTS, kb
 from scrollr.imaging import IMAGE_CACHE
 from scrollr.theme import THEME
+from scrollr.video import VIDEO_FPS
 
 if TYPE_CHECKING:
     from scrollr.window.main_window import MainWindow
@@ -50,6 +54,7 @@ class PageViewer(QWidget):
         self._drag: Optional[QPointF] = None
         self._scaled: Optional[QPixmap] = None  # Copia ridotta con buon filtro, per le misure sotto 1:1
         self._detail: Optional[tuple] = None    # (parte della pagina 0..1, immagine nitida di quella parte)
+        self._live: Optional[QPixmap] = None    # Fotogramma del video in riproduzione: copre la pagina intera
         self._detail_timer = QTimer(self)
         self._detail_timer.setSingleShot(True)
         self._detail_timer.setInterval(250)
@@ -61,7 +66,18 @@ class PageViewer(QWidget):
         self._pm = pm
         self._scaled = None
         self._detail = None
+        self._live = None
         self.reset_zoom()
+
+    def set_live(self, pm: Optional[QPixmap]):
+        """Pagina con video: il fotogramma del momento al posto della pagina ferma (None = si torna a quella)."""
+        self._live = pm
+        self.update()
+
+    def fit_device_size(self) -> Tuple[int, int]:
+        """Pixel dello schermo occupati dalla pagina intera (Adatta)."""
+        s = self._fit_scale() * self.devicePixelRatioF()
+        return max(1, round(self._page_w * s)), max(1, round(self._page_h * s))
 
     def set_detail(self, rect: QRectF, pm: QPixmap):
         if not pm.isNull():
@@ -193,15 +209,16 @@ class PageViewer(QWidget):
         t = self._target()
         dpr = self.devicePixelRatioF()
         w, h = round(t.width() * dpr), round(t.height() * dpr)
-        if w < self._pm.width() and h < self._pm.height():
+        if self._live is not None:
+            painter.drawPixmap(t, self._live, QRectF(self._live.rect()))
+        elif w < self._pm.width() and h < self._pm.height():
             # Pagina rimpicciolita: copia ridotta con il filtro buono (il bilineare darebbe seghettature)
             if self._scaled is None or self._scaled.size() != QSize(w, h):
                 self._scaled = self._pm.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio,
                                                Qt.TransformationMode.SmoothTransformation)
-            pm = self._scaled
+            painter.drawPixmap(t, self._scaled, QRectF(self._scaled.rect()))
         else:
-            pm = self._pm
-        painter.drawPixmap(t, pm, QRectF(pm.rect()))
+            painter.drawPixmap(t, self._pm, QRectF(self._pm.rect()))
         if self._detail is not None:
             rect, dpm = self._detail
             painter.drawPixmap(QRectF(t.x() + rect.x() * t.width(), t.y() + rect.y() * t.height(),
@@ -255,7 +272,14 @@ class CarouselPreview(QDialog):
     Anteprima delle pagine una alla volta, come le vedrà chi scorre il carosello.
     `pages` sono le pagine intere già pronte e nitide anche per lo zoom (scorrere è immediato);
     `render_region(k, parte 0..1, w, h)` disegna nitida una parte della pagina k per lo zoom.
+
+    Nelle pagine `video_pages` i video partono da soli e si ripetono, come l'MP4 esportato:
+    `open_video(k, w, h)` dà il VideoPageRenderer della pagina a w × h pixel. All'inizio sono senza
+    audio (`audio_on`); il pulsante Audio lo accende e la scelta esce con `audioToggled`.
     """
+
+    audioToggled = pyqtSignal(bool)
+    LIVE_MAX_SIDE = 1280  # Fotogrammi dal vivo al massimo così (schermi molto densi): restano fluidi
 
     @staticmethod
     def viewer_size(screen: QRect, page_ratio: float) -> Tuple[int, int]:
@@ -268,13 +292,39 @@ class CarouselPreview(QDialog):
         return img_w, img_h
 
     def __init__(self, pages: List[QPixmap], render_region: Callable[[int, QRectF, int, int], QPixmap],
-                 page_size: Tuple[float, float], parent=None):
+                 page_size: Tuple[float, float], parent=None, video_pages: Sequence[int] = (),
+                 open_video: Optional[Callable[[int, int, int], object]] = None, audio_on: bool = False):
         super().__init__(parent)
         self.setWindowTitle("Anteprima carosello")
         self.pages = pages
         self.count = len(pages)
         self.render_region = render_region
         self.index = 0
+        # ---- Video della pagina in vista ----
+        self.video_pages = set(video_pages) if open_video is not None else set()
+        self.open_video = open_video
+        self.audio_on = audio_on
+        self._video = None             # VideoPageRenderer della pagina in vista
+        self._player = None            # ClipPlayer: orologio della pagina e audio
+        self._want_play = True         # Pausa scelta col pulsante (vale anche per le pagine dopo)
+        self._zoom_paused = False      # In pausa perché si è ingrandito: riparte tornando ad Adatta
+        self._last_frame = -1
+        self._audio_gen = 0            # Cambia a ogni pagina: l'audio letto in sottofondo per un'altra si butta
+        self._audio_ready = None       # (generazione, pcm, pcm per la scheda audio) dal thread
+        self._audio_stash = None       # (pagina, pcm, pcm per la scheda audio): riaccendere non rilegge
+        self._ahead = None             # (n, fotogramma n già pronto da mostrare al suo momento)
+        self._video_timer = QTimer(self)
+        self._video_timer.setSingleShot(True)
+        self._video_timer.setTimerType(Qt.TimerType.PreciseTimer)  # Quello normale va a passi di ~16 ms
+        self._video_timer.timeout.connect(self._tick)
+        self._start_timer = QTimer(self)
+        self._start_timer.setSingleShot(True)
+        self._start_timer.setInterval(60)  # Prima si vede la pagina ferma, poi si preparano i video
+        self._start_timer.timeout.connect(self._start_video)
+        self._resize_timer = QTimer(self)
+        self._resize_timer.setSingleShot(True)
+        self._resize_timer.setInterval(300)
+        self._resize_timer.timeout.connect(self._fit_video_to_window)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 12)
         lay.setSpacing(10)
@@ -309,8 +359,20 @@ class CarouselPreview(QDialog):
         self.lbl_zoom.setMinimumWidth(44)
         self.lbl_zoom.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
+        self.btn_play = QPushButton()
+        self.btn_play.clicked.connect(self.toggle_play)
+        self.btn_audio = QPushButton()
+        self.btn_audio.clicked.connect(self.toggle_audio)
+        for b in (self.btn_play, self.btn_audio):
+            b.setFixedWidth(34)
+        self.lbl_time = QLabel()
+        self.lbl_time.setObjectName("Hint")
+        self.lbl_time.setMinimumWidth(78)
+        self.lbl_time.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
         # I pulsanti non prendono il fuoco: altrimenti si tengono le frecce per spostarlo tra loro
-        for b in (self.btn_prev, self.btn_next, self.btn_zoom_out, self.btn_fit, self.btn_zoom_in):
+        for b in (self.btn_prev, self.btn_next, self.btn_zoom_out, self.btn_fit, self.btn_zoom_in,
+                  self.btn_play, self.btn_audio):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             b.setAutoDefault(False)
 
@@ -318,6 +380,10 @@ class CarouselPreview(QDialog):
         nav.addStretch()
         nav.addWidget(self.lbl)
         nav.addStretch()
+        nav.addWidget(self.btn_play)
+        nav.addWidget(self.btn_audio)
+        nav.addWidget(self.lbl_time)
+        nav.addSpacing(12)
         nav.addWidget(self.btn_zoom_out)
         nav.addWidget(self.lbl_zoom)
         nav.addWidget(self.btn_zoom_in)
@@ -326,7 +392,7 @@ class CarouselPreview(QDialog):
         nav.addWidget(self.btn_next)
         lay.addLayout(nav)
         hint = QLabel("Frecce ← → per scorrere · rotella, + − o doppio clic per lo zoom, trascina per spostarti"
-                      " · Esc per chiudere")
+                      + (" · Spazio per fermare i video" if self.video_pages else "") + " · Esc per chiudere")
         hint.setObjectName("Hint")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(hint)
@@ -338,6 +404,7 @@ class CarouselPreview(QDialog):
             (Qt.Key.Key_Home, lambda: self.go_to(0)), (Qt.Key.Key_End, lambda: self.go_to(self.count - 1)),
             (Qt.Key.Key_Plus, lambda: self.viewer.zoom_by(1.5)), (Qt.Key.Key_Equal, lambda: self.viewer.zoom_by(1.5)),
             (Qt.Key.Key_Minus, lambda: self.viewer.zoom_by(1 / 1.5)), (Qt.Key.Key_0, self.viewer.reset_zoom),
+            (Qt.Key.Key_Space, self.toggle_play),
         )
         for key, slot in keys:
             QShortcut(QKeySequence(key), self, activated=slot)
@@ -360,7 +427,11 @@ class CarouselPreview(QDialog):
     def _show(self):
         if self.count <= 0:
             return
+        self._stop_video()
         self.viewer.set_pixmap(self.pages[self.index])
+        self._update_video_ui()
+        if self.index in self.video_pages:
+            self._start_timer.start()
         n = self.count
         dots = "  ".join("●" if i == self.index else "○" for i in range(n)) if n <= 12 else ""
         self.lbl.setText(f"Pagina {self.index + 1} di {n}" + (f"\n{dots}" if dots and n > 1 else ""))
@@ -382,6 +453,267 @@ class CarouselPreview(QDialog):
         self.btn_zoom_out.setEnabled(zoom > 1.0 + 1e-6)
         self.btn_fit.setEnabled(zoom > 1.0 + 1e-6)
         self.btn_zoom_in.setEnabled(zoom < self.viewer.max_zoom() - 1e-6)
+        # Ingrandendo il video si ferma sul fotogramma (lo zoom lo ridisegna nitido), ad Adatta riparte
+        if self._player is None:
+            return
+        if zoom > 1.0 + 1e-6 and self._player.playing:
+            self._zoom_paused = True
+            self._pause()
+        elif zoom <= 1.0 + 1e-6 and self._zoom_paused:
+            self._zoom_paused = False
+            if self._want_play:
+                self._play()
+
+    # ---------- Video della pagina in vista ----------
+    def _start_video(self, at: float = 0.0, play: Optional[bool] = None):
+        """Prepara i video della pagina in vista alla misura della finestra e li fa partire."""
+        if self._video is not None or self.index not in self.video_pages:
+            return
+        from scrollr.caption_dialog import ClipPlayer  # Import tardivo: Qt Multimedia serve solo qui
+        from scrollr.video import AUDIO_RATE
+        w, h = self._live_size()
+        video = None
+        QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
+        try:
+            video = self.open_video(self.index, w, h)
+            if not video.prepare():
+                video.close()
+                video = None
+        except Exception:
+            log_handled(f"Anteprima dei video della pagina {self.index + 1}")
+            if video is not None:
+                video.close()
+            video = None
+        finally:
+            QApplication.restoreOverrideCursor()
+        if video is None:
+            self.video_pages.discard(self.index)  # Resta la pagina ferma, con la copertina
+            self._update_video_ui()
+            return
+        self._video = video
+        self._player = ClipPlayer(video.seconds, self, AUDIO_RATE, 2)
+        self._player.seek(at)
+        self._last_frame = -1
+        self._audio_gen += 1
+        self._load_audio()
+        self._draw_frame(at)
+        if self._video is None:
+            return  # Il primo fotogramma non si è potuto disegnare
+        self._update_video_ui()
+        if (self._want_play if play is None else play) and self.viewer.zoom() <= 1.0 + 1e-6:
+            self._play()
+
+    def _stop_video(self):
+        self._start_timer.stop()
+        self._resize_timer.stop()
+        self._video_timer.stop()
+        self._ahead = None
+        self._zoom_paused = False
+        self._audio_gen += 1
+        self._audio_ready = None
+        if self._player is not None:
+            self._player.close()
+            self._player.deleteLater()
+            self._player = None
+        if self._video is not None:
+            self._video.close()
+            self._video = None
+        if self._audio_stash is not None and self._audio_stash[0] != self.index:
+            self._audio_stash = None
+        self.viewer.set_live(None)
+
+    def _play(self):
+        if self._player is None:
+            return
+        if self.viewer.zoom() > 1.0 + 1e-6:
+            self._zoom_paused = False
+            self.viewer.reset_zoom()
+        self._ahead = None
+        self._player.play()
+        self._video_timer.start(0)
+        self._update_video_ui()
+
+    def _pause(self):
+        if self._player is None:
+            return
+        self._player.pause()
+        self._video_timer.stop()
+        if self._ahead is not None:
+            # Video e sottotitoli tornano al fotogramma in vista (era già pronto il successivo): lo zoom
+            # ridisegna nitido proprio quello
+            self._ahead = None
+            self._draw_frame(self._last_frame / VIDEO_FPS)
+        self._update_video_ui()
+
+    def toggle_play(self):
+        if self._player is None:
+            return
+        if self._player.playing:
+            self._want_play = False
+            self._pause()
+        else:
+            self._want_play = True
+            self._play()
+
+    def _tick(self):
+        """
+        Mostra il fotogramma del momento (già pronto dal giro prima), prepara subito il successivo e torna
+        esattamente quando tocca a lui: i fotogrammi restano a schermo tutti lo stesso tempo, anche se
+        disegnarli ne prende un po' di più o di meno.
+        """
+        if self._player is None:
+            return
+        self._take_audio()
+        seconds = self._video.seconds
+        t = self._player.position()
+        if t >= seconds - 1e-3:
+            self._player.play(0.0)  # La pagina ricomincia, come l'MP4 sui social
+            t = 0.0
+        n = int(t * VIDEO_FPS + 1e-6)
+        if self._ahead is not None and self._ahead[0] == n:
+            self._show_frame(n, self._ahead[1])
+        elif n != self._last_frame:  # In ritardo (disegno lento): si salta al fotogramma del momento
+            pm = self._compose(n)
+            if pm is None:
+                return
+            self._show_frame(n, pm)
+        nxt = n + 1 if (n + 1) / VIDEO_FPS < seconds - 1e-3 else 0
+        pm = self._compose(nxt)
+        if pm is None:
+            return
+        self._ahead = (nxt, pm)
+        delay = ((n + 1) / VIDEO_FPS - self._player.position()) * 1000.0
+        self._video_timer.start(max(0, math.ceil(delay)))
+
+    def _compose(self, n: int) -> Optional[QPixmap]:
+        """Fotogramma n della pagina. Se non si può disegnare, i video si fermano e resta la pagina ferma."""
+        try:
+            img = self._video.frame(n / VIDEO_FPS)
+        except Exception:
+            log_handled(f"Anteprima dei video della pagina {self.index + 1}")
+            img = None
+        if img is None:
+            self.video_pages.discard(self.index)  # Resta la pagina ferma, con la copertina
+            self._stop_video()
+            self._update_video_ui()
+            return None
+        return QPixmap.fromImage(img)
+
+    def _show_frame(self, n: int, pm: QPixmap):
+        self._last_frame = n
+        self.viewer.set_live(pm)
+        self.viewer.repaint()  # Subito, non dopo aver preparato il fotogramma successivo
+        self.lbl_time.setText(f"{self._clock(n / VIDEO_FPS)} / {self._clock(self._video.seconds)}")
+
+    def _draw_frame(self, t: float):
+        """Disegna e mostra subito il fotogramma al secondo t (partenza, pausa, finestra ridimensionata)."""
+        n = int(t * VIDEO_FPS + 1e-6)
+        pm = self._compose(n)
+        if pm is not None:
+            self._show_frame(n, pm)
+
+    @staticmethod
+    def _clock(seconds: float) -> str:
+        s = int(seconds)
+        return f"{s // 60}:{s % 60:02d}"
+
+    def _live_size(self) -> Tuple[int, int]:
+        """Misura dei fotogrammi dal vivo: quella della pagina sullo schermo, entro LIVE_MAX_SIDE."""
+        w, h = self.viewer.fit_device_size()
+        k = min(1.0, self.LIVE_MAX_SIDE / max(w, h))
+        return max(1, round(w * k)), max(1, round(h * k))
+
+    def _fit_video_to_window(self):
+        """Finestra ridimensionata: i fotogrammi si ridisegnano alla misura nuova (se cambia di molto)."""
+        if self._video is None:
+            return
+        w, _ = self._live_size()
+        if abs(w - self._video.out_w) <= self._video.out_w * 0.1:
+            return
+        t, playing, zoom_paused = self._player.position(), self._player.playing, self._zoom_paused
+        self._stop_video()
+        self._start_video(t, playing)
+        self._zoom_paused = zoom_paused and self._player is not None  # Torna ad Adatta e riparte
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._video is not None:
+            self._resize_timer.start()
+
+    # ---------- Audio ----------
+    def _page_has_audio(self) -> bool:
+        return self._video is not None and bool(self._video.audio_jobs())
+
+    def _load_audio(self):
+        """Audio della pagina: dalla copia già letta, oppure letto e mescolato in sottofondo."""
+        if not self.audio_on or self._player is None or not self._page_has_audio():
+            return
+        if self._audio_stash is not None and self._audio_stash[0] == self.index:
+            self._set_audio(*self._audio_stash[1:])
+            return
+        from scrollr.window.video_page import page_audio
+        gen, jobs, seconds, player = self._audio_gen, self._video.audio_jobs(), self._video.seconds, self._player
+
+        def work():
+            try:
+                pcm = page_audio(jobs, seconds)
+                self._audio_ready = (gen, pcm, player.convert(pcm) if pcm else None)
+            except Exception:
+                self._audio_ready = (gen, None, None)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _take_audio(self):
+        """Audio letto in sottofondo: entra se è ancora della pagina in vista e l'audio è acceso."""
+        ready = self._audio_ready
+        if ready is None:
+            return
+        self._audio_ready = None
+        if ready[0] == self._audio_gen and self.audio_on and ready[1]:
+            self._audio_stash = (self.index, ready[1], ready[2])
+            self._set_audio(ready[1], ready[2])
+
+    def _set_audio(self, pcm: Optional[bytes], converted: Optional[bytes]):
+        """Cambia l'audio senza fermare l'orologio: il suono riparte dal punto in cui si è."""
+        p = self._player
+        p.set_pcm(pcm, converted)
+        if p.playing:
+            p.play(p.position())
+
+    def toggle_audio(self):
+        self.audio_on = not self.audio_on
+        self.audioToggled.emit(self.audio_on)
+        if self._player is not None:
+            if self.audio_on:
+                self._audio_gen += 1
+                self._load_audio()
+            else:
+                self._set_audio(None, None)
+        self._update_video_ui()
+
+    def _update_video_ui(self):
+        has_video = self._video is not None or self.index in self.video_pages
+        for w in (self.btn_play, self.btn_audio, self.lbl_time):
+            w.setVisible(has_video)
+        if not has_video:
+            return
+        playing = self._player is not None and self._player.playing
+        self.btn_play.setIcon(make_icon("pause" if playing else "play", THEME["text"], 16))
+        self.btn_play.setToolTip("Pausa (Spazio)" if playing else "Riproduci (Spazio)")
+        self.btn_play.setEnabled(self._player is not None)
+        if self._video is None:
+            self.lbl_time.setText("")
+        sound = self._video is None or self._page_has_audio()
+        self.btn_audio.setEnabled(sound)
+        self.btn_audio.setIcon(make_icon("volume" if self.audio_on and sound else "volume_off", THEME["text"], 16))
+        if not sound:
+            self.btn_audio.setToolTip("I video di questa pagina non hanno audio (o sono muti)")
+        else:
+            self.btn_audio.setToolTip("Audio acceso: clic per toglierlo" if self.audio_on
+                                      else "Senza audio: clic per sentirlo")
+
+    def done(self, result: int):
+        self._stop_video()
+        super().done(result)
 
 
 class PageOrderDialog(QDialog):
