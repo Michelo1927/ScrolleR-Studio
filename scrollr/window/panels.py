@@ -6,7 +6,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QSlider, QListWidget,
     QGridLayout, QToolButton, QButtonGroup, QStackedWidget, QListView, QSizePolicy, QPlainTextEdit,
-    QFontComboBox, QSpinBox, QAbstractSpinBox, QLineEdit
+    QFontComboBox, QSpinBox, QAbstractSpinBox, QLineEdit, QMenu
 )
 
 from scrollr.icons import icon_pixmap, make_icon, swatch_icon
@@ -552,13 +552,15 @@ class PanelsMixin:
         lay.addLayout(head)
 
         self.photo_tabs = QStackedWidget()
-        lay.addWidget(self._video_inspector_box())
+        # Con un video la scheda Colore (che non vale per i video) lascia il posto alla scheda Video
         self.photo_tab_bar = self._seg_tabs([
             ("Foto", "Riempimento, inquadratura, rotazione e specchio"),
             ("Colore", "Luminosità, contrasto, saturazione, calore, bianco e nero"),
             ("Stile", "Angoli, bordo, opacità, ombra, copia e incolla stile"),
             ("Disponi", "Allinea, distribuisci, blocca"),
+            ("Video", "Inizio, fine, copertina, audio e sottotitoli del video"),
         ], self.photo_tabs)
+        self.photo_tab_bar._group.buttons()[4].setVisible(False)
         lay.addWidget(self.photo_tab_bar)
         lay.addWidget(self.photo_tabs)
         self.photo_tabs.addWidget(self._build_photo_tab_frame())
@@ -566,6 +568,10 @@ class PanelsMixin:
         self.photo_tabs.addWidget(self._build_photo_tab_style())
         page, pl = self._tab_page()
         self._build_align_block(pl)
+        pl.addStretch()
+        self.photo_tabs.addWidget(page)
+        page, pl = self._tab_page()
+        pl.addWidget(self._video_inspector_box())
         pl.addStretch()
         self.photo_tabs.addWidget(page)
         lay.addStretch()
@@ -576,7 +582,24 @@ class PanelsMixin:
         # Pagina 3: forma
         self.insp_stack.addWidget(self._build_shape_inspector())
         outer.addStretch()
+        # Il pannello è alto quanto la scheda aperta (non quanto la più lunga): si scorre solo se serve
+        for stack in (self.insp_stack, self.photo_tabs, self.text_tabs, self.shape_tabs):
+            self._fit_stack_to_current(stack)
         return panel
+
+    @staticmethod
+    def _fit_stack_to_current(stack: QStackedWidget):
+        """Le pagine nascoste di `stack` non contano per la sua altezza."""
+        def refresh(current: int):
+            for i in range(stack.count()):
+                w = stack.widget(i)
+                policy = QSizePolicy.Policy.Preferred if i == current else QSizePolicy.Policy.Ignored
+                w.setSizePolicy(QSizePolicy.Policy.Preferred, policy)
+            stack.updateGeometry()
+            stack.adjustSize()
+
+        stack.currentChanged.connect(refresh)
+        refresh(stack.currentIndex())
 
     def _build_photo_tab_frame(self) -> QWidget:
         page, lay = self._tab_page()
@@ -672,6 +695,9 @@ class PanelsMixin:
             slider = self._make_slider(lay, title, lo, 100, 0, signed=lo < 0, resettable=True)
             slider.setToolTip(tip)
             slider.valueChanged.connect(lambda v, k=key: self._on_inspector_slider(k, v))
+            # Trascinando, l'anteprima si calcola veloce su una copia piccola; al rilascio a piena qualità
+            slider.sliderPressed.connect(self._begin_color_draft)
+            slider.sliderReleased.connect(self._end_color_draft)
             self.adjust_sliders[key] = slider
 
         for key, title, tip in (
@@ -706,11 +732,21 @@ class PanelsMixin:
         row.setSpacing(6)
         row.addWidget(self._icon_button("reset", "Riporta tutte le regolazioni colore a zero", self._reset_colors,
                                         "Reimposta colori", "SoftButton"))
-        row.addWidget(self._button("Applica a tutte", self._apply_colors_to_all, obj="Ghost",
-                                   tooltip="Copia queste regolazioni colore su tutte le foto della tela"))
+        row.addWidget(self._apply_to_button(
+            self._apply_colors_to_all, "Copia queste regolazioni colore sulle foto di questa pagina\n"
+            "o su tutte le foto del progetto (non quelle delle pagine bloccate)"))
         lay.addLayout(row)
         lay.addStretch()
         return page
+
+    def _apply_to_button(self, slot, tooltip: str) -> QPushButton:
+        """Pulsante «Applica a…»: alle foto della pagina della foto selezionata o a tutto il progetto."""
+        btn = self._button("Applica a…", lambda: None, obj="Ghost", tooltip=tooltip)
+        menu = QMenu(btn)
+        menu.addAction("Foto di questa pagina", lambda: slot("page"))
+        menu.addAction("Tutte le foto del progetto", lambda: slot("all"))
+        btn.setMenu(menu)
+        return btn
 
     def _build_photo_tab_style(self) -> QWidget:
         page, lay = self._tab_page()
@@ -740,8 +776,9 @@ class PanelsMixin:
                                                  self._paste_style, "Incolla stile", "SoftButton")
         row.addWidget(self.btn_paste_style)
         lay.addLayout(row)
-        lay.addWidget(self._button("Applica a tutte le foto", self._apply_style_to_all_photos, obj="Ghost",
-                                   tooltip="Copia angoli, bordo, colore del bordo, opacità e ombra su tutte le foto della tela"))
+        lay.addWidget(self._apply_to_button(
+            self._apply_style_to_all_photos, "Copia angoli, bordo, colore del bordo, opacità e ombra sulle foto di\n"
+            "questa pagina o su tutte le foto del progetto (non quelle delle pagine bloccate)"))
         lay.addStretch()
         return page
 

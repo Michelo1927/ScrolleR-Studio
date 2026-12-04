@@ -208,6 +208,16 @@ def build_stylesheet() -> str:
             font-weight: 600;
             font-size: 12px;
         }
+        QSpinBox#ValueChip {
+            padding: 1px 2px;
+            min-height: 0;
+        }
+        QSpinBox#ValueChip:hover {
+            border-color: @edge;
+        }
+        QSpinBox#ValueChip:focus {
+            border-color: @accent;
+        }
         #ValueChip {
             color: @text;
             background-color: @field;

@@ -396,6 +396,16 @@ class InspectorMixin:
         for p in self.get_canvas_photos():
             p.update()
 
+    def _begin_color_draft(self):
+        PhotoItem.draft_adjust = True
+
+    def _end_color_draft(self):
+        """Slider dei colori rilasciato: le foto tornano a piena qualità."""
+        PhotoItem.draft_adjust = False
+        for item in self._selected_photos():
+            item.update()
+        self._refresh_selection_thumb()
+
     def _refresh_selection_thumb(self):
         item = self._get_primary_selected()
         if item is not None:
@@ -433,16 +443,27 @@ class InspectorMixin:
         self._sync_inspector_from_item(self._get_primary_selected())
         self._schedule_commit()
 
-    def _apply_colors_to_all(self):
+    def _apply_targets(self, scope: str, primary) -> list:
+        """Foto a cui applicare colori o stile: della pagina della foto selezionata («page») o tutte («all»)."""
+        photos = [p for p in self.get_canvas_photos() if not p.page_locked]  # Pagine bloccate: restano com'erano
+        if scope == "page" and primary is not None:
+            k = self._page_of(primary)
+            photos = [p for p in photos if self._page_of(p) == k]
+        return photos
+
+    def _apply_scope_text(self, scope: str, primary) -> str:
+        if scope == "page" and primary is not None:
+            return f"alle foto della pagina {self._page_of(primary) + 1}"
+        return "a tutte le foto del progetto"
+
+    def _apply_colors_to_all(self, scope: str = "all"):
         primary = self._get_primary_selected()
         if primary is None:
             return
-        for p in self.get_canvas_photos():
-            if p.page_locked:
-                continue  # Pagina bloccata: resta com'è
+        for p in self._apply_targets(scope, primary):
             p.adjust = dict(primary.adjust)
             p.update()
-        self.statusBar().showMessage("Regolazioni colore applicate a tutte le foto", 3000)
+        self.statusBar().showMessage("Regolazioni colore applicate " + self._apply_scope_text(scope, primary), 3000)
         self._schedule_commit()
 
     def _copy_style(self):
@@ -597,14 +618,12 @@ class InspectorMixin:
             self.btn_border_color.setIcon(swatch_icon(col))
             self._schedule_commit()
 
-    def _apply_style_to_all_photos(self):
+    def _apply_style_to_all_photos(self, scope: str = "all"):
         radius = float(self.slider_radius.value())
         border_w = float(self.slider_border.value())
         primary = self._get_primary_selected()
         border_col = primary.border_color if primary else QColor("#FFFFFF")
-        for p in self.get_canvas_photos():
-            if p.page_locked:
-                continue  # Pagina bloccata: resta com'è
+        for p in self._apply_targets(scope, primary):
             p.border_radius = radius
             p.border_width = border_w
             p.border_color = border_col
@@ -613,6 +632,7 @@ class InspectorMixin:
                 p.set_photo_opacity(primary.photo_opacity)
                 p.set_shadow(primary.shadow)
             p.update()
+        self.statusBar().showMessage("Stile applicato " + self._apply_scope_text(scope, primary), 3000)
         self._schedule_commit()
 
     def _ratio_can_restore(self) -> bool:

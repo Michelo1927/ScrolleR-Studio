@@ -17,7 +17,7 @@ from scrollr.dialogs import ShortcutsDialog
 from scrollr.icons import icon_pixmap, make_icon
 from scrollr.keys import HISTORY_KEY, kb
 from scrollr.theme import THEME
-from scrollr.widgets import SelectionBar
+from scrollr.widgets import FollowEnabled, SelectionBar, ValueSpin
 
 
 class UiMixin:
@@ -182,6 +182,7 @@ class UiMixin:
             if len(photos) == 2:
                 keys.append("swap")
         bar.show_only(keys)
+        self._update_props_panel()
         locked = bool(elements) and all(it.locked for it in elements)
         lock = bar.buttons["lock"]
         lock.setChecked(locked)
@@ -326,7 +327,9 @@ class UiMixin:
         splitter.setChildrenCollapsible(False)
         splitter.addWidget(self._dock("Libreria", self._scroll_panel(self._build_left_panel(), 296, 640)))
         splitter.addWidget(workspace)
-        splitter.addWidget(self._dock("Proprietà", self._scroll_panel(self._build_inspector(), 286, 520)))
+        # Proprietà: compare solo quando c'è qualcosa di selezionato (vedi _update_props_panel)
+        self.props_dock = self._dock("Proprietà", self._scroll_panel(self._build_inspector(), 286, 520))
+        splitter.addWidget(self.props_dock)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setStretchFactor(2, 0)
@@ -355,11 +358,74 @@ class UiMixin:
         left, right = min(max(left, 296), 640), min(max(right, 286), 520)
         # Il documento prende tutto il resto: i pannelli si fermano alle loro misure minima e massima
         self.main_splitter.setSizes([left, 100000, right])
+        self._props_width = right
 
     def _save_panel_widths(self):
         sizes = self.main_splitter.sizes()
         if len(sizes) == 3:
-            self._settings().setValue("panel_widths", [sizes[0], sizes[2]])
+            right = sizes[2] if self.props_dock.isVisible() and sizes[2] > 0 else self._props_width
+            self._settings().setValue("panel_widths", [sizes[0], right])
+
+    def _update_props_panel(self):
+        """
+        Il pannello Proprietà compare quando si seleziona qualcosa e sparisce quando non c'è selezione.
+        Le pagine restano ferme sullo schermo; se l'elemento scelto finisce sotto il pannello, la vista scorre
+        quanto basta per mostrarlo. Sparire aspetta un attimo: passando da un elemento all'altro non lampeggia.
+        """
+        dock = getattr(self, "props_dock", None)
+        if dock is None:
+            return
+        if not hasattr(self, "_props_hide_timer"):
+            self._props_hide_timer = QTimer(self)
+            self._props_hide_timer.setSingleShot(True)
+            self._props_hide_timer.setInterval(150)
+            self._props_hide_timer.timeout.connect(lambda: self._set_props_visible(False))
+        if self._selected_elements():
+            self._props_hide_timer.stop()
+            self._set_props_visible(True)
+        elif dock.isVisible():
+            self._props_hide_timer.start()
+
+    def _set_props_visible(self, on: bool):
+        dock = self.props_dock
+        if dock.isHidden() == (not on):
+            return
+        if not on:
+            sizes = self.main_splitter.sizes()
+            if len(sizes) == 3 and sizes[2] > 0:
+                self._props_width = sizes[2]
+        self.view.keep_left_on_resize = True
+        self.page_grid.keep_left_on_resize = True
+        dock.setVisible(on)
+        if on:
+            sizes = self.main_splitter.sizes()
+            if len(sizes) == 3 and sizes[2] != self._props_width:
+                total = sum(sizes)
+                self.main_splitter.setSizes([sizes[0], total - sizes[0] - self._props_width, self._props_width])
+            QTimer.singleShot(0, self._ensure_selection_visible)
+        # Se la finestra non si ridimensiona (es. ancora nascosta) il segnale non deve restare per dopo
+        QTimer.singleShot(300, self._clear_keep_left)
+
+    def _clear_keep_left(self):
+        self.view.keep_left_on_resize = False
+        self.page_grid.keep_left_on_resize = False
+
+    def _ensure_selection_visible(self):
+        """Scorre la vista quanto basta perché la selezione non resti sotto il pannello appena comparso."""
+        if not self._selected_elements():
+            return
+        rect = self._selection_scene_rect()
+        if self._grid_mode():
+            k = max(0, min(self.scene.num_frames - 1, int(rect.center().x() // self.scene.frame_w)))
+            if k < len(self.page_grid.tiles):
+                tile = self.page_grid.tiles[k]
+                r = tile.mapFromScene(rect).boundingRect()
+                box = QRect(tile.viewport().mapTo(self.page_grid.widget(), r.topLeft()), r.size())
+                self.page_grid.ensureVisible(box.center().x(), box.center().y(),
+                                             box.width() // 2 + 40, box.height() // 2 + 40)
+        else:
+            self.view.ensureVisible(rect, 40, 40)
+        self._queue_selection_bar()
 
     def _build_top_bar(self) -> QHBoxLayout:
         bar = QHBoxLayout()
@@ -494,8 +560,9 @@ class UiMixin:
     def _make_slider(self, layout, title: str, lo: int, hi: int, value: int, suffix: str = "",
                      signed: bool = False, resettable: bool = False, fmt=None) -> QSlider:
         """Riga con titolo e valore corrente (a destra), seguita dallo slider.
+        Il valore si può anche scrivere a mano (clic, numero, Invio).
         Con resettable=True compare un'icona che riporta lo slider al valore iniziale.
-        `fmt` (facoltativo) trasforma il valore nel testo mostrato (es. secondi «0:12»)."""
+        `fmt` (facoltativo) trasforma il valore nel testo mostrato (es. secondi «0:12»): lì resta solo da leggere."""
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(4)
@@ -507,23 +574,38 @@ class UiMixin:
                                       lambda: slider.setValue(value))
             reset.setIconSize(QSize(14, 14))
             row.addWidget(reset)
-        chip = self._label("", "ValueChip")
-        row.addWidget(chip)
         slider.setRange(lo, hi)
         slider.setValue(value)
         slider.setCursor(Qt.CursorShape.PointingHandCursor)
         if signed:
             # Lo zero è al centro: niente riempimento da sinistra che suggerirebbe un "livello"
             slider.setObjectName("Signed")
+        if fmt is not None:
+            chip = self._label(fmt(value), "ValueChip")
+            slider.valueChanged.connect(lambda v: chip.setText(fmt(v)))
+            # Il valore mostrato cambia anche col solo intervallo (es. durata di un altro video)
+            slider.rangeChanged.connect(lambda *_: chip.setText(fmt(slider.value())))
+        else:
+            chip = ValueSpin(lo, hi, suffix, signed)
+            chip.setValue(value)
 
-        def refresh(v):
-            if fmt is not None:
-                chip.setText(fmt(v))
-                return
-            chip.setText(f"{v:+d}{suffix}" if signed and v != 0 else f"{v}{suffix}")
+            def from_slider(v):
+                chip.blockSignals(True)
+                chip.setValue(v)
+                chip.blockSignals(False)
 
-        refresh(value)
-        slider.valueChanged.connect(refresh)
+            def from_range(a, b):
+                chip.blockSignals(True)
+                chip.setRange(a, b)
+                chip.setValue(slider.value())
+                chip.blockSignals(False)
+
+            slider.valueChanged.connect(from_slider)
+            slider.rangeChanged.connect(from_range)
+            chip.valueChanged.connect(slider.setValue)
+            FollowEnabled(slider, chip)
+        slider.value_chip = chip  # Per chi deve spegnerlo o leggerlo insieme allo slider
+        row.addWidget(chip)
         block = QVBoxLayout()
         block.setContentsMargins(0, 0, 0, 0)
         block.setSpacing(0)

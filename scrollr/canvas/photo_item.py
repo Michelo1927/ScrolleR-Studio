@@ -84,6 +84,10 @@ class PhotoItem(QGraphicsObject):
     MISSING_LABEL = "Foto mancante"
     MIN_CELL = 40.0
     SUPPORTS_CUTOUT = True  # La sagoma (scontorno a mano) vale per le foto, non per i video
+    # Mentre si trascina uno slider dei colori le regolazioni si calcolano su una copia piccola della foto
+    # (pronta subito); al rilascio si torna alla qualità piena (vedi _adjusted_pixmap)
+    draft_adjust = False
+    DRAFT_SIDE = 640
 
     _next_uid = 1
 
@@ -139,7 +143,7 @@ class PhotoItem(QGraphicsObject):
         # Riquadro prima di "Proporzioni foto", per poterci tornare con un clic
         self.saved_cell: Optional[dict] = None
         # Regolazioni colore già applicate, una per versione (anteprima e nitida per lo zoom)
-        self._adjusted_cache: Dict[bool, Tuple[tuple, QPixmap]] = {}
+        self._adjusted_cache: Dict[object, Tuple[tuple, QPixmap]] = {}  # False, True, "draft"
         self._lod_cache: Dict[int, Tuple[int, QPixmap]] = {}  # Copie ridotte per la foto vista piccola
         self._shadow_cache: Optional[Tuple[tuple, QPixmap]] = None  # Ombra pronta per la tela
         self._brect_cache: Optional[Tuple[tuple, QRectF]] = None   # Ingombro (vedi boundingRect)
@@ -192,6 +196,8 @@ class PhotoItem(QGraphicsObject):
 
     def _adjusted_pixmap(self, sharp: bool = False) -> QPixmap:
         """Anteprima (o versione nitida) con le sole regolazioni colore, senza la sagoma."""
+        if PhotoItem.draft_adjust and not self.pixmap.isNull() and adjustments_active(self.adjust)                 and not self._showing_original():
+            return self._draft_pixmap()
         hires = IMAGE_CACHE.hires(self.image_path) if sharp else None
         sharp = hires is not None
         pm = hires if sharp else self.pixmap
@@ -203,6 +209,25 @@ class PhotoItem(QGraphicsObject):
             out = apply_adjustments(qimage_to_pil(pm.toImage()), self.adjust,
                                     detail_scale=pm.width() / 1000.0, auto_lut=self.auto_lut())
             cached = self._adjusted_cache[sharp] = (key, QPixmap.fromImage(pil_to_qimage(out)))
+        return cached[1]
+
+    def _draft_pixmap(self) -> QPixmap:
+        """Regolazioni su una copia piccola, riportata alla misura dell'anteprima (slider trascinato)."""
+        pm = self.pixmap
+        key = (pm.cacheKey(), tuple((k, self.adjust.get(k)) for k in PIXEL_ADJUST))
+        cached = self._adjusted_cache.get("draft")
+        if cached is None or cached[0] != key:
+            small = pm
+            if max(pm.width(), pm.height()) > self.DRAFT_SIDE:
+                small = pm.scaled(self.DRAFT_SIDE, self.DRAFT_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
+                                  Qt.TransformationMode.FastTransformation)
+            out = apply_adjustments(qimage_to_pil(small.toImage()), self.adjust,
+                                    detail_scale=small.width() / 1000.0, auto_lut=self.auto_lut())
+            draft = QPixmap.fromImage(pil_to_qimage(out))
+            if draft.size() != pm.size():
+                draft = draft.scaled(pm.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                     Qt.TransformationMode.SmoothTransformation)
+            cached = self._adjusted_cache["draft"] = (key, draft)
         return cached[1]
 
     def auto_lut(self) -> Optional[List[int]]:

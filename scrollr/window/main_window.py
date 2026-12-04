@@ -187,6 +187,7 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         self._update_library_ui()
         self._sync_page_panel()
         self._sync_inspector_from_item(None)
+        self.props_dock.setVisible(False)  # Proprietà: compare quando si seleziona qualcosa
         self._commit_history()
         self._saved_snapshot = self._history[-1]
         self._blank_snapshot = self._history[-1]  # Stato di partenza, per File → Nuovo progetto

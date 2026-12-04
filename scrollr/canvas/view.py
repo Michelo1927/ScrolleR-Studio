@@ -177,6 +177,8 @@ class CanvasView(QGraphicsView):
         self._pan_button = None
         self._space_down = False     # Spazio tenuto premuto: si trascina la vista anche sopra le foto
         self._tip_ctrl = None        # Pulsante di pagina di cui si sta mostrando la spiegazione
+        # Al prossimo ridimensionamento resta fermo il bordo sinistro (pannello Proprietà che compare o sparisce)
+        self.keep_left_on_resize = False
 
     def update_pan_area(self, center: Optional[QPointF] = None):
         """
@@ -196,8 +198,16 @@ class CanvasView(QGraphicsView):
 
     def resizeEvent(self, event):
         center = self.mapToScene(QPoint(event.oldSize().width() // 2, event.oldSize().height() // 2))             if event.oldSize().isValid() else None
+        keep_left = self.keep_left_on_resize and center is not None
+        self.keep_left_on_resize = False
+        top_left = self.mapToScene(QPoint(0, 0)) if keep_left else None
         super().resizeEvent(event)
         self.update_pan_area(center)
+        if top_left is not None:
+            # La tela non scatta di lato: si scopre o si copre solo la striscia a destra
+            delta = self.mapFromScene(top_left)
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + delta.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() + delta.y())
 
     def _pan_bars(self):
         """Barre mosse dal trascinamento col tasto centrale (la vista a scacchiera usa quelle della griglia)."""

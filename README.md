@@ -74,6 +74,14 @@ duplicate and delete. *Text* and *Shape* are in the top bar, *Shuffle* in the Pa
 the less frequent actions (flip, reset framing, copy and paste style, move to another page) and everything is also in
 the Edit, Insert and Pages menus.
 
+The **Properties** panel on the right appears only while something is selected and disappears when nothing is; the
+pages stay still on screen, and if the selected item would end up under the panel the view scrolls just enough to
+show it. The panel is as tall as the open tab, so it scrolls only when that tab needs it. Every slider's value can
+also be typed: click the number, type, press Enter. Colour sliders stay smooth while dragged (the preview is worked out
+on a small copy of the photo and redone at full quality on release). In the Colour and Style tabs, **Apply to…**
+copies the settings to the photos of the same page or to every photo in the project, colour and style separately.
+A selected video gets a **Video** tab (start, end, cover frame, audio, subtitles) in place of Colour.
+
 The library can follow a **folder**: *Folder…* next to *Add photos* links one, the library shows all its photos and
 videos (not those in subfolders) in the order they arrived, and files added to the folder later appear by themselves,
 in the library only. The link is saved with the project.
@@ -212,7 +220,7 @@ scrollr/
     missing.py          missing photos: placeholders, relinking, collect project into a folder
     export.py           high-resolution export; pages with a video become MP4 files
     video_page.py       a page with videos drawn one frame at a time (MP4 export and preview)
-    video.py            video section of the inspector, playback, keeping videos inside one page
+    video.py            Video tab of the inspector, playback, keeping videos inside one page
     captions.py         subtitles: blocks on the canvas, their properties, the Subtitles window, .srt files
     updates.py          new-version notice (checks the latest GitHub release)
 ```

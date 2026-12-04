@@ -1,10 +1,10 @@
 """Widget personalizzati dell'interfaccia."""
 from PyQt6.QtCore import Qt, QEvent, QObject, QRectF, QPointF, pyqtSignal, QSize
-from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QIcon, QPolygonF, QFontMetricsF
+from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QIcon, QPolygonF, QFontMetricsF, QValidator
 from PyQt6.QtWidgets import (
     QFrame, QCheckBox, QStyledItemDelegate, QStyle, QListWidget, QWidget, QGridLayout, QToolButton,
     QButtonGroup, QColorDialog, QApplication, QComboBox, QAbstractSlider, QAbstractSpinBox, QScrollBar,
-    QAbstractScrollArea, QHBoxLayout
+    QAbstractScrollArea, QHBoxLayout, QSpinBox
 )
 
 from scrollr.config import LIBRARY_MIME, VIDEO_SUPPORTED, is_video
@@ -375,4 +375,69 @@ class SelectionBar(QFrame):
     def eventFilter(self, obj, event):
         if event.type() == QEvent.Type.MouseButtonRelease:
             self.pointer_released.emit()
+        return False
+
+
+# ================= VALORE DEGLI SLIDER =================
+class ValueSpin(QSpinBox):
+    """
+    Valore di uno slider che si può anche scrivere: clic, numero, Invio (o clic altrove).
+    Ha l'aspetto dell'etichetta del valore; con `signed` i positivi mostrano il «+».
+    """
+
+    def __init__(self, lo: int, hi: int, suffix: str = "", signed: bool = False, parent=None):
+        super().__init__(parent)
+        self.setObjectName("ValueChip")
+        self._signed = signed
+        self.setRange(lo, hi)
+        self.setSuffix(suffix)
+        self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setKeyboardTracking(False)  # Il valore vale con Invio, non a ogni cifra
+        self.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setCursor(Qt.CursorShape.IBeamCursor)
+        self.setToolTip("Scrivi un valore e premi Invio")
+        fm = self.fontMetrics()
+        widest = max(fm.horizontalAdvance(self.textFromValue(v) + suffix) for v in (lo, hi))
+        self.setFixedWidth(max(44, widest + 18))
+        self.editingFinished.connect(self.clearFocus)  # Poi la tastiera torna alla tela
+
+    def textFromValue(self, v: int) -> str:
+        return f"{v:+d}" if self._signed and v > 0 else str(v)
+
+    def _number(self, text: str) -> str:
+        text = text.strip()
+        if self.suffix() and text.endswith(self.suffix().strip()):
+            text = text[: -len(self.suffix().strip())]
+        return text.strip().replace("−", "-").replace(",", ".")
+
+    def valueFromText(self, text: str) -> int:
+        try:
+            return int(round(float(self._number(text))))
+        except ValueError:
+            return self.value()
+
+    def validate(self, text: str, pos: int):
+        t = self._number(text)
+        if t in ("", "-", "+"):
+            return QValidator.State.Intermediate, text, pos
+        try:
+            float(t)
+        except ValueError:
+            return QValidator.State.Invalid, text, pos
+        return QValidator.State.Acceptable, text, pos
+
+
+class FollowEnabled(QObject):
+    """`dst` si accende e si spegne insieme a `src` (es. il valore scritto insieme al suo slider)."""
+
+    def __init__(self, src: QWidget, dst: QWidget):
+        super().__init__(src)
+        self._dst = dst
+        src.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.EnabledChange:
+            self._dst.setEnabled(obj.isEnabled())
         return False

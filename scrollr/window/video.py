@@ -16,12 +16,11 @@ class VideoMixin:
 
     # ================= PANNELLO VIDEO NELL'INSPECTOR =================
     def _video_inspector_box(self) -> QWidget:
-        """Sezione «Video» in cima all'inspector della foto: compare solo quando è selezionato un video."""
+        """Contenuto della scheda «Video» dell'inspector: c'è solo quando è selezionato un video."""
         box = QWidget()
         lay = QVBoxLayout(box)
-        lay.setContentsMargins(0, 4, 0, 6)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self._section_header(lay, "Video")
         self.btn_video_play = self._icon_button("play", "Guarda il video sulla tela, senza audio (si ripete da capo)",
                                                 self._toggle_video_play, "Riproduci", "SoftButton")
         lay.addWidget(self.btn_video_play)
@@ -49,8 +48,6 @@ class VideoMixin:
         self.lbl_video_info = self._label("", "Hint")
         self.lbl_video_info.setWordWrap(True)
         lay.addWidget(self.lbl_video_info)
-        lay.addWidget(self._divider())
-        box.setVisible(False)
         self.video_box = box
         return box
 
@@ -61,15 +58,20 @@ class VideoMixin:
         return [p for p in self.get_canvas_photos() if isinstance(p, VideoItem)]
 
     def _sync_video_inspector(self, item):
-        """Mostra la sezione Video (e spegne la scheda Colore, che per i video non vale)."""
+        """
+        Con un video la scheda Video prende il posto della scheda Colore (che per i video non vale)
+        e si apre appena si passa da una foto a un video; con una foto torna la scheda Colore.
+        """
         is_video = isinstance(item, VideoItem)
-        self.video_box.setVisible(is_video)
-        color_tab = self.photo_tab_bar._group.buttons()[1]
-        color_tab.setEnabled(not is_video)
-        color_tab.setToolTip("Le regolazioni colore non valgono per i video" if is_video
-                             else "Luminosità, contrasto, saturazione, calore, bianco e nero")
-        if is_video and self.photo_tabs.currentIndex() == 1:
+        tabs = self.photo_tab_bar._group.buttons()
+        tabs[1].setVisible(not is_video)
+        tabs[4].setVisible(is_video)
+        current = self.photo_tabs.currentIndex()
+        if is_video and (not getattr(self, "_insp_was_video", False) or current == 1):
+            self.photo_tabs.setCurrentIndex(4)
+        elif not is_video and current == 4:
             self.photo_tabs.setCurrentIndex(0)
+        self._insp_was_video = is_video
         if not is_video:
             return
         top = max(1, round(item.duration * 10))
