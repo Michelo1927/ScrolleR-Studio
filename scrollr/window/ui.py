@@ -418,38 +418,10 @@ class UiMixin:
         bar.addWidget(btn_preview)
         bar.addSpacing(4)
 
-        # Formato file, qualità ed esportazione
-        self.combo_format = QComboBox()
-        self.combo_format.addItems(["PNG (massima qualità)", "JPG (file leggeri)"])
-        self.combo_format.setToolTip("Tipo di file esportato.\nJPG pesa molto meno ed è ideale per Instagram.")
-        bar.addWidget(self.combo_format)
-        # Qualità JPG: compare solo scegliendo JPG (più alta = più dettagli e file più pesante)
-        self.combo_jpg_quality = QComboBox()
-        for value, text in ((100, "JPG massimo (100%)"), (95, "JPG molto alto (95%)"), (92, "JPG alto (92%)"),
-                            (85, "JPG medio (85%)"), (75, "JPG leggero (75%)")):
-            self.combo_jpg_quality.addItem(text, value)
-        saved = self._settings().value("jpg_quality", 92, type=int)
-        self.combo_jpg_quality.setCurrentIndex(min(range(self.combo_jpg_quality.count()),
-                                                   key=lambda i: abs(self.combo_jpg_quality.itemData(i) - saved)))
-        self.combo_jpg_quality.setToolTip("Qualità dei file JPG: più alta = più dettagli e file più pesanti.\n"
-                                          "Alto (92%) va bene quasi sempre; con Leggero si possono vedere difetti.")
-        self.combo_jpg_quality.currentIndexChanged.connect(
-            lambda _i: self._settings().setValue("jpg_quality", self.combo_jpg_quality.currentData()))
-        self.combo_format.currentIndexChanged.connect(lambda i: self.combo_jpg_quality.setVisible(i == 1))
-        self.combo_jpg_quality.setVisible(False)
-        bar.addWidget(self.combo_jpg_quality)
-        self.combo_quality = QComboBox()
-        self.combo_quality.addItems(["Qualità standard (1×)", "Alta definizione (2×)"])
-        self.combo_quality.setCurrentIndex(1)  # 2× di default per massima nitidezza
-        self.combo_quality.setToolTip("Risoluzione dei file esportati rispetto al formato scelto")
-        bar.addWidget(self.combo_quality)
-
-        btn_export = self._button("Esporta", lambda: None, "export", "Primary")
-        export_menu = QMenu(btn_export)
-        export_menu.addAction(kb("Collage intero, in un'unica immagine…  (Ctrl+E)"), self.export_full_collage)
-        export_menu.addAction(kb("Pagine separate, una immagine per pagina…  (Ctrl+Shift+E)"), lambda *_: self.export_split_frames())
-        btn_export.setMenu(export_menu)
-        bar.addWidget(btn_export)
+        # Formato, qualità, pagine e cartella si scelgono tutti nella finestra Esporta
+        bar.addWidget(self._button("Esporta…", lambda *_: self.export(), "export", "Primary",
+                                   tooltip=kb("Pagine separate o collage intero, formato, risoluzione e cartella "
+                                              "(Ctrl+E)")))
         return bar
 
     def _build_status_bar(self):
@@ -554,8 +526,7 @@ class UiMixin:
         make("Raccogli progetto in una cartella…", self.collect_project, None, m_file)
         make("Ricollega foto mancanti…", self.relink_missing_photos, None, m_file)
         m_file.addSeparator()
-        make("Esporta collage intero…", self.export_full_collage, QKeySequence("Ctrl+E"), m_file)
-        make("Esporta pagine separate…", lambda *_: self.export_split_frames(), QKeySequence("Ctrl+Shift+E"), m_file)
+        make("Esporta…", lambda *_: self.export(), QKeySequence("Ctrl+E"), m_file)
         m_file.addSeparator()
         make("Esci", self.close, QKeySequence.StandardKey.Quit, m_file)
 

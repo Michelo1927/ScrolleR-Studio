@@ -1,4 +1,4 @@
-"""Finestre di dialogo: nuovo progetto, anteprima carosello, ordine delle pagine, pagine da esportare, scorciatoie e sfondo."""
+"""Finestre di dialogo: nuovo progetto, anteprima carosello, ordine delle pagine, esportazione, scorciatoie e sfondo."""
 from typing import TYPE_CHECKING
 import math
 import os
@@ -10,7 +10,8 @@ from PyQt6.QtGui import QPixmap, QColor, QIcon, QPainter, QKeySequence, QShortcu
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QColorDialog,
     QButtonGroup, QDialog, QRadioButton, QListWidget, QListWidgetItem, QListView, QAbstractItemView, QLineEdit,
-    QSizePolicy, QScrollArea, QGridLayout, QFrame, QToolButton, QSpinBox, QAbstractSpinBox
+    QSizePolicy, QScrollArea, QGridLayout, QFrame, QToolButton, QSpinBox, QAbstractSpinBox, QFileDialog,
+    QStackedWidget
 )
 
 from scrollr.crashlog import log_handled
@@ -806,23 +807,47 @@ class PageOrderDialog(QDialog):
             self.list.addItem(it)
 
 
-class PageExportDialog(QDialog):
+class ExportDialog(QDialog):
     """
-    Sceglie quali pagine esportare (tutte all'inizio: un clic su una miniatura la toglie o la rimette)
-    e il nome dei file, con l'anteprima del nome che avranno.
+    Esporta, tutto in una finestra: pagine separate (un clic su una miniatura la toglie o la rimette)
+    o collage intero, formato, risoluzione, nome dei file e cartella. «Esporta» parte senza altre domande.
     """
+    MODES = (("pages", "Pagine separate", "Un'immagine per pagina, da pubblicare in sequenza"),
+             ("collage", "Collage intero", "Tutte le pagine in un'unica immagine, una accanto all'altra"))
+    FORMATS = ((".png", "PNG", "Massima qualità, senza perdite: file più pesanti"),
+               (".jpg", "JPG", "File molto più leggeri, ideali per Instagram"))
+    SCALES = ((1, "Standard (1×)", "Le misure del formato della pagina"),
+              (2, "Alta definizione (2×)", "Il doppio delle misure: più nitidezza, file più pesanti"))
+    JPG_QUALITIES = ((100, "Massima (100%)"), (95, "Molto alta (95%)"), (92, "Alta (92%)"),
+                     (85, "Media (85%)"), (75, "Leggera (75%)"))
 
-    def __init__(self, thumbs: List[QPixmap], labels: List[str], name: str, ext: str, parent=None):
+    def __init__(self, thumbs: List[QPixmap], labels: List[str], video_pages: Sequence[int],
+                 page_size: Tuple[int, int], video_size: Tuple[int, int], name: str, mode: str, ext: str,
+                 scale: int, jpg_quality: int, folder: str, pages: Optional[List[int]] = None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Esporta pagine")
+        self.setWindowTitle("Esporta")
+        self.page_size = page_size
+        self.video_size = video_size
+        self.video_pages = set(video_pages)
+        self.n_pages = len(thumbs)
+        self._folder = folder
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 16, 16, 12)
+        lay.setContentsMargins(16, 14, 16, 12)
         lay.setSpacing(10)
-        hint = QLabel("Clicca le pagine da esportare (di nuovo per toglierle). Ogni pagina diventa un'immagine.")
-        hint.setObjectName("Hint")
-        hint.setWordWrap(True)
-        lay.addWidget(hint)
 
+        # Pagine separate | Collage intero (con una pagina sola le due cose coincidono: niente scelta)
+        self.mode_bar, self.mode_group = self._choice_row(self.MODES, mode if self.n_pages > 1 else "pages", "SegTab")
+        self.mode_bar.setVisible(self.n_pages > 1)
+        lay.addWidget(self.mode_bar)
+
+        self.stack = QStackedWidget()
+        lay.addWidget(self.stack, 1)
+
+        # -- Pagine separate: miniature da scegliere --
+        pages_box = QWidget()
+        pl = QVBoxLayout(pages_box)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.setSpacing(6)
         side = 150
         self.list = QListWidget()
         self.list.setViewMode(QListView.ViewMode.IconMode)
@@ -835,93 +860,276 @@ class PageExportDialog(QDialog):
         self.list.setGridSize(QSize(side + 24, side + 44))
         self.list.setSpacing(6)
         self.list.setUniformItemSizes(True)
+        self.list.setToolTip("Clicca le pagine da esportare (di nuovo per toglierle)")
+        chosen = set(range(self.n_pages) if pages is None else pages)
         for i, (pm, label) in enumerate(zip(thumbs, labels)):
-            item = QListWidgetItem(QIcon(pm), f"Pagina {i + 1}")
+            text = f"Pagina {i + 1}" + ("  ·  video" if i in self.video_pages else "")
+            item = QListWidgetItem(QIcon(pm), text)
             item.setData(Qt.ItemDataRole.UserRole, i)
             item.setToolTip(label)
             self.list.addItem(item)
-        self.list.selectAll()
+            item.setSelected(i in chosen)
         self.list.itemSelectionChanged.connect(self._refresh)
-        lay.addWidget(self.list, 1)
+        pl.addWidget(self.list, 1)
+        sel_row = QHBoxLayout()
+        sel_row.setSpacing(6)
+        self.btn_all = QPushButton("Tutte")
+        self.btn_all.setToolTip("Sceglie tutte le pagine")
+        self.btn_all.clicked.connect(self.list.selectAll)
+        self.btn_none = QPushButton("Nessuna")
+        self.btn_none.setToolTip("Toglie tutte le pagine, per sceglierne poche")
+        self.btn_none.clicked.connect(self.list.clearSelection)
+        self.lbl_count = QLabel()
+        self.lbl_count.setObjectName("Hint")
+        for b in (self.btn_all, self.btn_none):
+            b.setObjectName("Ghost")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            sel_row.addWidget(b)
+        sel_row.addSpacing(6)
+        sel_row.addWidget(self.lbl_count)
+        sel_row.addStretch()
+        pl.addLayout(sel_row)
+        # Con una pagina sola non c'è niente da scegliere
+        for w in (self.btn_all, self.btn_none, self.lbl_count):
+            w.setVisible(self.n_pages > 1)
+        self.stack.addWidget(pages_box)
 
-        self.ext = ext
-        name_row = QHBoxLayout()
-        name_row.setSpacing(8)
-        name_lbl = QLabel("Nome dei file")
-        name_lbl.setObjectName("FieldLabel")
-        name_row.addWidget(name_lbl)
+        # -- Collage intero (o pagina unica): la striscia di tutte le pagine --
+        collage_box = QWidget()
+        cl = QVBoxLayout(collage_box)
+        cl.setContentsMargins(0, 0, 0, 0)
+        self.lbl_strip = QLabel()
+        self.lbl_strip.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_strip.setPixmap(self._strip(thumbs, 760))
+        cl.addStretch()
+        cl.addWidget(self.lbl_strip)
+        cl.addStretch()
+        self.stack.addWidget(collage_box)
+
+        div = QFrame()
+        div.setObjectName("Divider")
+        div.setFixedHeight(1)
+        lay.addWidget(div)
+
+        # -- Opzioni --
+        form = QGridLayout()
+        form.setHorizontalSpacing(12)
+        form.setVerticalSpacing(8)
+        form.setColumnStretch(1, 1)
+
+        def field(row: int, text: str, widget: QWidget):
+            lbl = QLabel(text)
+            lbl.setObjectName("FieldLabel")
+            form.addWidget(lbl, row, 0)
+            form.addWidget(widget, row, 1)
+
+        fmt_box = QWidget()
+        fl = QHBoxLayout(fmt_box)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.setSpacing(8)
+        self.fmt_bar, self.fmt_group = self._choice_row(self.FORMATS, ext, "SoftButton")
+        fl.addWidget(self.fmt_bar)
+        self.combo_jpg = QComboBox()
+        for value, text in self.JPG_QUALITIES:
+            self.combo_jpg.addItem(text, value)
+        self.combo_jpg.setCurrentIndex(min(range(self.combo_jpg.count()),
+                                           key=lambda i: abs(self.combo_jpg.itemData(i) - jpg_quality)))
+        self.combo_jpg.setToolTip("Qualità dei file JPG: più alta = più dettagli e file più pesanti.\n"
+                                  "Alta (92%) va bene quasi sempre; con Leggera si possono vedere difetti.")
+        fl.addWidget(self.combo_jpg)
+        fl.addStretch()
+        field(0, "Formato", fmt_box)
+
+        self.scale_bar, self.scale_group = self._choice_row(self.SCALES, scale, "SoftButton")
+        field(1, "Risoluzione", self.scale_bar)
+
         self.edit_name = QLineEdit(name)
-        self.edit_name.setPlaceholderText("frame")
         self.edit_name.setToolTip("Per esempio «viaggio»: le pagine diventano viaggio_01, viaggio_02…\n"
                                   "Il nome resta salvato nel progetto.")
         self.edit_name.textChanged.connect(self._refresh)
-        name_row.addWidget(self.edit_name, 1)
-        lay.addLayout(name_row)
-        # Anteprima del nome sotto il campo: se è lunga si accorcia al centro, il campo resta largo uguale
-        self.lbl_example = QLabel()
-        self.lbl_example.setObjectName("Hint")
-        self.lbl_example.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        lay.addWidget(self.lbl_example)
+        field(2, "Nome dei file", self.edit_name)
+
+        folder_box = QWidget()
+        fol = QHBoxLayout(folder_box)
+        fol.setContentsMargins(0, 0, 0, 0)
+        fol.setSpacing(8)
+        self.lbl_folder = QLabel()
+        self.lbl_folder.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        fol.addWidget(self.lbl_folder, 1)
+        btn_folder = QPushButton("Cambia…")
+        btn_folder.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_folder.setToolTip("Scegli in quale cartella salvare i file")
+        btn_folder.clicked.connect(self._choose_folder)
+        fol.addWidget(btn_folder)
+        field(3, "Cartella", folder_box)
+        lay.addLayout(form)
+
+        # Nome che avranno i file, misure e note sui video
+        self.lbl_info = QLabel()
+        self.lbl_info.setObjectName("Hint")
+        self.lbl_info.setWordWrap(True)
+        lay.addWidget(self.lbl_info)
 
         buttons = QHBoxLayout()
-        self.btn_all = btn_all = QPushButton("Tutte")
-        btn_all.setToolTip("Sceglie tutte le pagine")
-        btn_all.clicked.connect(self.list.selectAll)
-        self.btn_none = btn_none = QPushButton("Nessuna")
-        btn_none.setToolTip("Toglie tutte le pagine, per sceglierne poche")
-        btn_none.clicked.connect(self.list.clearSelection)
-        self.lbl_count = QLabel()
-        self.lbl_count.setObjectName("Hint")
+        buttons.addStretch()
         cancel = QPushButton("Annulla")
+        cancel.setCursor(Qt.CursorShape.PointingHandCursor)
         cancel.clicked.connect(self.reject)
         self.btn_export = QPushButton("Esporta")
         self.btn_export.setObjectName("Primary")
+        self.btn_export.setIcon(make_icon("export", THEME["accent_ink"], 16))
         self.btn_export.setDefault(True)
+        self.btn_export.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_export.clicked.connect(self.accept)
-        buttons.addWidget(btn_all)
-        buttons.addWidget(btn_none)
-        buttons.addSpacing(8)
-        buttons.addWidget(self.lbl_count)
-        buttons.addStretch()
         buttons.addWidget(cancel)
         buttons.addWidget(self.btn_export)
         lay.addLayout(buttons)
+
+        for group in (self.mode_group, self.fmt_group, self.scale_group):
+            group.buttonClicked.connect(lambda _b: self._refresh())
         self._refresh()
 
-        cols = max(1, min(len(thumbs), 5))
-        rows = (len(thumbs) + cols - 1) // cols
-        self.resize(cols * (side + 30) + 60, min(720, rows * (side + 50) + 140))
+        cols = max(2, min(self.n_pages, 5))
+        rows = (self.n_pages + cols - 1) // cols
+        self.resize(max(560, cols * (side + 30) + 60), min(780, rows * (side + 50) + 330))
+
+    # ---------- Costruzione ----------
+    def _choice_row(self, options, current, obj: str) -> Tuple[QWidget, QButtonGroup]:
+        """Fila di pulsanti alternativi (uno solo acceso); la chiave di ognuno è nella proprietà «key»."""
+        bar = QWidget()
+        hl = QHBoxLayout(bar)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(0 if obj == "SegTab" else 6)
+        group = QButtonGroup(bar)
+        group.setExclusive(True)
+        for key, text, tip in options:
+            b = QToolButton()
+            b.setObjectName(obj)
+            b.setText(text)
+            b.setToolTip(tip)
+            b.setCheckable(True)
+            b.setChecked(key == current)
+            b.setProperty("key", key)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            if obj == "SegTab":
+                b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+                b.setFixedHeight(28)
+            else:
+                b.setMinimumWidth(64)
+            group.addButton(b)
+            hl.addWidget(b)
+        if group.checkedButton() is None:
+            group.buttons()[0].setChecked(True)
+        if obj != "SegTab":
+            hl.addStretch()
+        return bar, group
+
+    @staticmethod
+    def _strip(thumbs: List[QPixmap], max_w: int) -> QPixmap:
+        """Le miniature delle pagine una accanto all'altra, come la tela: l'anteprima del collage intero."""
+        if not thumbs:
+            return QPixmap()
+        w, h = thumbs[0].width(), thumbs[0].height()
+        strip = QPixmap(w * len(thumbs), h)
+        strip.fill(Qt.GlobalColor.transparent)
+        p = QPainter(strip)
+        for i, pm in enumerate(thumbs):
+            p.drawPixmap(i * w, 0, pm)
+        p.end()
+        k = min(1.0, max_w / strip.width(), 300 / strip.height())
+        if k < 1.0:
+            strip = strip.scaled(max(1, int(strip.width() * k)), max(1, int(strip.height() * k)),
+                                 Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        return strip
+
+    # ---------- Scelte ----------
+    @staticmethod
+    def _key(group: QButtonGroup):
+        b = group.checkedButton()
+        return b.property("key") if b is not None else None
+
+    def mode(self) -> str:
+        return self._key(self.mode_group) or "pages"
+
+    def ext(self) -> str:
+        return self._key(self.fmt_group) or ".png"
+
+    def scale(self) -> int:
+        return int(self._key(self.scale_group) or 2)
+
+    def jpg_quality(self) -> int:
+        return int(self.combo_jpg.currentData())
 
     def file_name(self) -> str:
         return self.edit_name.text()
 
+    def folder(self) -> str:
+        return self._folder
+
     def pages(self) -> List[int]:
-        """Pagine scelte, in ordine."""
+        """Pagine scelte, in ordine (nel collage intero, o con una pagina sola: tutte)."""
+        if self.mode() == "collage" or self.n_pages == 1:
+            return list(range(self.n_pages))
         return sorted(it.data(Qt.ItemDataRole.UserRole) for it in self.list.selectedItems())
 
+    def _choose_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "In quale cartella salvo i file?", self._folder)
+        if folder:
+            self._folder = folder
+            self._refresh()
+
     def _refresh(self):
-        n = len(self.list.selectedItems())
-        total = self.list.count()
-        self.lbl_count.setText("Tutte le pagine" if n == total else
-                               "Nessuna pagina scelta" if n == 0 else
-                               "1 pagina scelta" if n == 1 else f"{n} pagine scelte")
-        self.btn_export.setEnabled(n > 0)
-        self.btn_export.setToolTip("" if n else "Scegli almeno una pagina da esportare")
-        self.btn_all.setEnabled(n < total)
-        self.btn_none.setEnabled(n > 0)
-        pages = self.pages()
-        base = self.edit_name.text().strip() or "frame"
-        first = pages[0] + 1 if pages else 1
-        example = f"I file si chiameranno {base}_{first:02d}{self.ext}" + (", …" if len(pages) > 1 else "")
-        width = self.lbl_example.width()
+        collage = self.mode() == "collage"
+        # Con una pagina sola non c'è niente da scegliere: si vede la pagina grande, come il collage
+        self.stack.setCurrentIndex(1 if collage or self.n_pages == 1 else 0)
+        self.combo_jpg.setVisible(self.ext() == ".jpg")
+        ext, scale = self.ext(), self.scale()
+        fw, fh = self.page_size
+        base = self.edit_name.text().strip()
+        if collage:
+            self.edit_name.setPlaceholderText("collage")
+            example = f"{base}{ext}" if base else "collage_…" + ext
+            text = f"Un'immagine di {fw * self.n_pages * scale}×{fh * scale} px: {example}"
+            if self.video_pages:
+                text += "\nI video compaiono col loro fotogramma di copertina (le pagine separate li esportano in MP4)."
+            ok, tip = True, ""
+        else:
+            self.edit_name.setPlaceholderText("frame")
+            pages = self.pages()
+            n = len(pages)
+            total = self.n_pages
+            self.lbl_count.setText("Tutte le pagine" if n == total else "Nessuna pagina scelta" if n == 0
+                                   else "1 pagina scelta" if n == 1 else f"{n} pagine scelte")
+            self.btn_all.setEnabled(n < total)
+            self.btn_none.setEnabled(n > 0)
+            first = pages[0] + 1 if pages else 1
+            example = f"{base or 'frame'}_{first:02d}{ext}" + (", …" if n > 1 else "")
+            size = f"{fw * scale}×{fh * scale} px"
+            text = (f"Un'immagine di {size}: {example}" if n == 1 else f"{n} immagini di {size}: {example}") \
+                if n else "Scegli almeno una pagina da esportare"
+            n_video = len(self.video_pages.intersection(pages))
+            if n_video:
+                vw, vh = self.video_size
+                text += ("\nLa pagina con video diventa un MP4" if n_video == 1
+                         else f"\nLe {n_video} pagine con video diventano MP4") \
+                    + f" ({vw}×{vh} px, {VIDEO_FPS} fps, con l'audio dei video accesi)."
+            ok, tip = n > 0, "" if n else "Scegli almeno una pagina da esportare"
+        self.lbl_info.setText(text)
+        self.btn_export.setEnabled(ok)
+        self.btn_export.setToolTip(tip)
+        self._show_folder()
+
+    def _show_folder(self):
+        width = self.lbl_folder.width()
+        text = self._folder
         if width > 50:
-            example = self.lbl_example.fontMetrics().elidedText(example, Qt.TextElideMode.ElideMiddle, width)
-        self.lbl_example.setText(example)
-        self.lbl_example.setToolTip(f"{base}_{first:02d}{self.ext}")
+            text = self.lbl_folder.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, width)
+        self.lbl_folder.setText(text)
+        self.lbl_folder.setToolTip(self._folder)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._refresh()
+        self._show_folder()
 
 
 class ShortcutsDialog(QDialog):

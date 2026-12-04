@@ -38,6 +38,11 @@ app's data folder and offered at the next launch after an unexpected close. The 
 is saved, waiting to be saved or has unsaved changes, and turns red if an autosave fails (the file is written to a
 temporary file first and then swapped, so a failed save never damages the project).
 
+Everything about exporting is in one **Export** window (Ctrl+E, or the Export button): **Separate pages** (click the
+thumbnails to choose which) or **Whole collage** (all pages in a single image), PNG or JPG (with its quality),
+standard (1×) or high definition (2×), the file name and the folder. The choices are remembered for the next time,
+and right-clicking a page → *Export this page* opens the same window with only that page chosen.
+
 Photos can be cut out by hand: in the crop window, **Shape** mode lets you click points around the subject
 (or drag to draw freehand) and everything outside becomes transparent, with a soft edge. The cut-out keeps the
 original photo untouched, can be edited again at any time, and makes the photo's border and shadow follow the
@@ -154,7 +159,7 @@ scrollr/
   imaging.py            photo loading (EXIF, ICC → sRGB), color adjustments, cache
   video.py              videos with PyAV: info, frames, audio, MP4 writing
   widgets.py            ToggleSwitch, DropZone, library delegate
-  dialogs.py            new project formats, carousel preview, page order, pages to export, background dialog
+  dialogs.py            new project formats, carousel preview, page order, Export window, background dialog
   start_dialog.py       start window at launch: recent projects with thumbnails, new project, open project
   crop_dialog.py        "Crop photo" window: crop area with handles and aspect ratios, or a hand-drawn cut-out shape
   captions.py           subtitles without Qt: phrases, splitting the text, balanced lines, .srt, pauses, auto timing

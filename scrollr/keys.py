@@ -35,8 +35,7 @@ SHORTCUTS = [
         ("Ctrl+S", "Salva progetto"),
         ("Ctrl+Shift+S", "Salva progetto con nome"),
         ("Ctrl+O", "Aggiungi foto"),
-        ("Ctrl+E", "Esporta il collage intero"),
-        ("Ctrl+Shift+E", "Esporta le pagine separate"),
+        ("Ctrl+E", "Esporta: pagine separate o collage intero"),
     ]),
     ("Modifica", [
         ("Ctrl+Z", "Annulla"),

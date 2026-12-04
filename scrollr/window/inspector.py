@@ -857,7 +857,7 @@ class InspectorMixin:
         sub.setEnabled(not page_locked)
         page_menu.addSeparator()
         page_menu.addAction(make_icon("export", THEME["text"], 16), "Esporta questa pagina…",
-                            lambda: self.export_split_frames([k]))
+                            lambda: self.export([k]))
         page_menu.addSeparator()
         a = page_menu.addAction("Elimina questa pagina…", lambda: self._delete_page(k))
         a.setEnabled(n > 1 and not page_locked)

@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QProgressDia
 from scrollr.canvas.photo_item import PhotoItem
 from scrollr.canvas.video_item import VideoItem
 from scrollr.crashlog import log_handled
-from scrollr.dialogs import PageExportDialog
+from scrollr.dialogs import ExportDialog
 from scrollr.imaging import IMAGE_CACHE, ImageCache
 from scrollr.video import VIDEO_FPS, Mp4Writer, max_video_seconds, output_size
 from scrollr.window.video_page import VideoPageRenderer, page_audio
@@ -21,15 +21,19 @@ class ExportMixin:
     """Esportazione del collage ad alta risoluzione."""
 
     # ================= ESPORTAZIONE AD ALTA RISOLUZIONE =================
+    # Formato, risoluzione e qualità JPG si scelgono nella finestra Esporta e si ricordano per la volta dopo
     def _get_export_scale(self) -> int:
-        return 2 if self.combo_quality.currentIndex() == 1 else 1
+        return 1 if self._settings().value("export_scale", 2, type=int) == 1 else 2
 
     def _export_ext(self) -> str:
-        return ".jpg" if self.combo_format.currentIndex() == 1 else ".png"
+        return ".jpg" if self._settings().value("export_format", ".png", type=str) == ".jpg" else ".png"
+
+    def _jpg_quality(self) -> int:
+        return max(1, min(100, self._settings().value("jpg_quality", 92, type=int)))
 
     def _save_image(self, img: QImage, path: str) -> bool:
         if path.lower().endswith((".jpg", ".jpeg")):
-            return img.convertToFormat(QImage.Format.Format_RGB32).save(path, "JPG", self.combo_jpg_quality.currentData())
+            return img.convertToFormat(QImage.Format.Format_RGB32).save(path, "JPG", self._jpg_quality())
         # PNG resta senza perdite; con una compressione un po' più bassa si salva in circa metà tempo
         return img.save(path, "PNG", 80)
 
@@ -245,6 +249,20 @@ class ExportMixin:
                                 "Non sono riuscito a salvare l'immagine. Controlla che la cartella sia scrivibile "
                                 "e che ci sia spazio sul disco.")
 
+    def _confirm_replace(self, paths: List[str]) -> bool:
+        """Se qualcuno dei file esiste già, chiede se sostituirlo (True = si può scrivere)."""
+        existing = [p for p in paths if os.path.exists(p)]
+        if not existing:
+            return True
+        answer = QMessageBox.question(
+            self, "Sostituire i file?",
+            (f"Nella cartella c'è già il file {os.path.basename(existing[0])}. Vuoi sostituirlo?"
+             if len(existing) == 1 else
+             f"Nella cartella ci sono già {len(existing)} file con questi nomi "
+             f"({os.path.basename(existing[0])}…). Vuoi sostituirli?")
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
     def _export_done(self, title: str, text: str, folder: str, warning: bool = False):
         """Messaggio finale con «Apri cartella», così si vede subito dove sono i file."""
         box = QMessageBox(self)
@@ -302,32 +320,57 @@ class ExportMixin:
         return True
 
     # ---------- Esportazioni ----------
-    def export_full_collage(self):
+    def export(self, pages: Optional[List[int]] = None):
+        """
+        File → Esporta (Ctrl+E) e il pulsante Esporta: una sola finestra per pagine separate o collage intero,
+        formato, risoluzione, nome dei file e cartella. `pages`: pagine già scelte (clic destro su una pagina).
+        """
         if not self._warn_if_empty():
             return
+        self._flush_pending_commit()
+        n = self.scene.num_frames
+        fw, fh = self.scene.frame_w, self.scene.frame_h
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            thumbs = self._render_page_previews(max_side=260)
+        finally:
+            QApplication.restoreOverrideCursor()
+        settings = self._settings()
+        mode = "pages" if pages is not None else settings.value("export_mode", "pages", type=str)
+        dialog = ExportDialog(
+            thumbs, [self.scene.page_label(i) for i in range(n)], [k for k in range(n) if self._page_videos(k)],
+            (fw, fh), output_size(fw, fh), self.export_name, mode, self._export_ext(), self._get_export_scale(),
+            self._jpg_quality(), self._export_dir(), pages, self)
+        if not dialog.exec():
+            return
+        if n > 1:
+            settings.setValue("export_mode", dialog.mode())
+        settings.setValue("export_format", dialog.ext())
+        settings.setValue("export_scale", dialog.scale())
+        settings.setValue("jpg_quality", dialog.jpg_quality())
+        self._set_export_name(dialog.file_name())
+        folder = dialog.folder()
+        self._remember_export_dir(folder)
+        if dialog.mode() == "collage":
+            self._export_collage(folder)
+        else:
+            self._export_pages(dialog.pages(), folder)
+
+    def _export_collage(self, folder: str):
+        """Tutta la tela in un'unica immagine, nella cartella scelta."""
         scale = self._get_export_scale()
         canvas = self.scene.canvas_rect()
         out_w = int(canvas.width() * scale)
         out_h = int(canvas.height() * scale)
         frames = self.scene.num_frames
         frames_tag = f"_{frames}pagine" if frames > 1 else ""
-
         ext = self._export_ext()
-        filters = ["PNG alta qualità (*.png)", "JPEG, file leggero (*.jpg *.jpeg)"]
-        if ext == ".jpg":
-            filters.reverse()
         base = self._clean_file_name(self.export_name)
         name = (f"{base}{ext}" if base else
                 f"collage_{self.scene.frame_w}x{self.scene.frame_h}{frames_tag}_{out_w}x{out_h}{ext}")
-        path, _ = QFileDialog.getSaveFileName(
-            self, f"Dove salvo il collage? ({out_w}×{out_h} px)",
-            os.path.join(self._export_dir(), name), ";;".join(filters))
-        if not path:
+        path = os.path.join(folder, name)
+        if not self._confirm_replace([path]):
             return
-        self._remember_export_dir(os.path.dirname(path))
-        if base:
-            # Il nome cambiato nella finestra di salvataggio diventa il nome dei file del progetto
-            self._set_export_name(os.path.splitext(os.path.basename(path))[0])
 
         n_photos = self._export_photo_count()
         progress = self._export_progress(n_photos + 2)
@@ -356,7 +399,7 @@ class ExportMixin:
             QMessageBox.critical(
                 self, "Collage non esportato",
                 f"Memoria insufficiente per creare un'immagine di {out_w}×{out_h} px.\n"
-                "Scegli Qualità standard (1×) oppure esporta le pagine separate."
+                "Nella finestra Esporta scegli la risoluzione Standard (1×) oppure Pagine separate."
             )
         elif not ok:
             QMessageBox.critical(self, "Collage non esportato", f"Impossibile salvare il file:\n{path}")
@@ -364,54 +407,19 @@ class ExportMixin:
             self._export_done("Collage esportato", f"Salvato in:\n{path}\n\nRisoluzione: {out_w}×{out_h} px",
                               os.path.dirname(path))
 
-    def _choose_export_pages(self) -> Optional[List[int]]:
-        """Finestra con le miniature per scegliere le pagine da esportare e il nome dei file (None = annullato)."""
-        self._flush_pending_commit()
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            thumbs = self._render_page_previews(max_side=260)
-        finally:
-            QApplication.restoreOverrideCursor()
-        dialog = PageExportDialog(thumbs, [self.scene.page_label(i) for i in range(self.scene.num_frames)],
-                                  self.export_name, self._export_ext(), self)
-        if not dialog.exec():
-            return None
-        self._set_export_name(dialog.file_name())
-        return dialog.pages()
-
-    def export_split_frames(self, pages: Optional[List[int]] = None):
-        """Una immagine per pagina. Senza `pages` si scelgono le pagine dalle miniature."""
-        if pages is None:
-            pages = self._choose_export_pages()
-            if not pages:
-                return
+    def _export_pages(self, pages: List[int], folder: str):
+        """Un'immagine per pagina (un MP4 per le pagine con un video), nella cartella scelta."""
         pages = [k for k in pages if 0 <= k < self.scene.num_frames]
-        if not pages or not self._warn_if_empty():
+        if not pages:
             return
-        title = ("In quale cartella salvo le pagine?" if len(pages) > 1
-                 else f"In quale cartella salvo la pagina {pages[0] + 1}?")
-        folder = QFileDialog.getExistingDirectory(self, title, self._export_dir())
-        if not folder:
-            return
-        self._remember_export_dir(folder)
-
         num_frames = len(pages)
         ext = self._export_ext()
         # Le pagine con un video diventano MP4 (un passo della barra per fotogramma)
         video_frames = {k: self._video_page_frames(k) for k in pages if self._page_videos(k)}
         file_paths = [os.path.join(folder, self._page_file_name(k, ".mp4" if k in video_frames else ext))
                       for k in pages]
-        existing = [p for p in file_paths if os.path.exists(p)]
-        if existing:
-            answer = QMessageBox.question(
-                self, "Sostituire i file?",
-                (f"Nella cartella c'è già il file {os.path.basename(existing[0])}. Vuoi sostituirlo?"
-                 if len(existing) == 1 else
-                 f"Nella cartella ci sono già {len(existing)} file con questi nomi "
-                 f"({os.path.basename(existing[0])}…). Vuoi sostituirli?")
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                return
+        if not self._confirm_replace(file_paths):
+            return
 
         scale = self._get_export_scale()
         fw = self.scene.frame_w
