@@ -2,13 +2,15 @@
 import math
 import random
 from functools import lru_cache
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import QRectF, QPointF
 from PyQt6.QtWidgets import QMessageBox
 
 from scrollr.canvas.photo_item import FILM_BAND, FILM_SIDE, POLAROID_RATIO, PhotoItem
+from scrollr.icons import make_icon
 from scrollr.keys import kb
+from scrollr.theme import THEME
 
 
 @lru_cache(maxsize=64)
@@ -57,120 +59,348 @@ class LayoutMixin:
     GOLDEN = 0.618  # Albero aureo: parte dello spazio rimasto presa da ogni foto
     TREE_MAX = 20  # Albero: foto massime in una ricerca (oltre, l'area si divide prima a metà)
 
-    # ================= ALGORITMI DI LAYOUT E RIORGANIZZAZIONE =================
-    def _on_layout_button(self, mode: str):
-        # Nuovo seed solo quando si sceglie esplicitamente un layout: gli slider non rigenerano il random
-        self._layout_seed = random.randrange(1 << 30)
-        self.current_layout_mode = mode
-        self.apply_auto_layout(mode)
-        self._sync_layout_tiles()
-        self._schedule_commit()
+    # Impostazioni che ogni pagina può avere sue (None nella pagina = quelle comuni a tutte)
+    PAGE_KEYS = ("mode", "style", "gap", "margin", "shadow", "depth", "seed")
+    STYLED_MODES = {"mosaic": "mosaic_style", "film": "film_style", "tree": "tree_style"}
 
-    def _sync_layout_tiles(self):
-        tile = self.layout_tiles.get(self.current_layout_mode)
-        if tile is not None:
-            tile.setChecked(True)
-        self.mosaic_style_box.setVisible(self.current_layout_mode == "mosaic")
-        self.film_style_box.setVisible(self.current_layout_mode == "film")
-        self.tree_style_box.setVisible(self.current_layout_mode == "tree")
-        self.polaroid_box.setVisible(self.current_layout_mode == "scatter")
-        if self.chk_cover.isChecked() != self.cover_page:
-            self.chk_cover.blockSignals(True)
-            self.chk_cover.setChecked(self.cover_page)
-            self.chk_cover.blockSignals(False)
-            self.chk_cover.update()
-        for combo, value in ((self.combo_mosaic, self.mosaic_style), (self.combo_film, self.film_style),
-                             (self.combo_tree, self.tree_style)):
-            idx = combo.findData(value)
-            if idx >= 0 and idx != combo.currentIndex():
-                combo.blockSignals(True)
-                combo.setCurrentIndex(idx)
-                combo.blockSignals(False)
-        for slider, value in ((self.slider_polaroid_shadow, self.scene.polaroid_shadow),
-                              (self.slider_polaroid_depth, self.scene.polaroid_depth)):
-            if slider.value() != value:
-                slider.blockSignals(True)
-                slider.setValue(value)
-                slider.blockSignals(False)
+    # ================= IMPOSTAZIONI DELLA PAGINA =================
+    def _canvas_mode(self) -> Optional[str]:
+        """«A cavallo» o «Scala» su tutto il progetto, se accese: allora le pagine seguono loro."""
+        return self.current_layout_mode if self.current_layout_mode in self.CROSS_PAGE_MODES else None
+
+    def _default_page_mode(self) -> str:
+        """Disposizione delle pagine che non ne hanno una propria."""
+        mode = self.current_layout_mode
+        return self.page_default_mode if mode in self.CROSS_PAGE_MODES else mode
+
+    def _page_group(self, k: int) -> Tuple[int, int]:
+        """Il gruppo di pagine «a cavallo» della pagina k: (prima, ultima); da sola è (k, k)."""
+        return next((g for g in self.scene.seam_groups() if g[0] <= k <= g[1]), (k, k))
+
+    def _page_settings(self, k: int) -> dict:
+        """Impostazioni in uso nella pagina k: le sue, oppure quelle comuni a tutte le pagine."""
+        s = {"mode": self._default_page_mode(), "style": None, "gap": self.layout_gap,
+             "margin": self.layout_margin, "shadow": self.scene.polaroid_shadow,
+             "depth": self.scene.polaroid_depth, "seed": None}
+        own = self.scene.page_layouts[k] if 0 <= k < len(self.scene.page_layouts) else None
+        if own:
+            s.update({key: v for key, v in own.items() if key in self.PAGE_KEYS and v is not None})
+        if s["style"] is None and s["mode"] in self.STYLED_MODES:
+            s["style"] = getattr(self, self.STYLED_MODES[s["mode"]])
+        return s
+
+    def _set_page_settings(self, k: int, **changes) -> bool:
+        """
+        Cambia le impostazioni della pagina k (con le pagine «a cavallo» del suo gruppo) e ridispone
+        solo lei: le altre pagine non si toccano.
+        """
+        if not (0 <= k < self.scene.num_frames):
+            return False
+        if self.scene.page_locked(k):
+            self.statusBar().showMessage(f"La pagina {k + 1} è bloccata: sbloccala prima", 5000)
+            return False
+        if "mode" in changes and "style" not in changes:
+            changes["style"] = None  # Una disposizione nuova parte dal suo stile di sempre
+        a, b = self._page_group(k)
+        layouts = self.scene.page_layouts
+        layouts.extend([None] * (b + 1 - len(layouts)))
+        for f in range(a, b + 1):
+            own = dict(layouts[f] or {})
+            if "mode" not in own:
+                # La prima scelta propria parte da quelle in uso (il modo serve sempre, anche al telefono)
+                s = self._page_settings(f)
+                own.update({key: s[key] for key in ("mode", "style", "gap", "margin", "shadow", "depth")})
+            own.update(changes)
+            layouts[f] = own
+        self._trim_page_lists()
+        self.apply_auto_layout(pages=range(a, b + 1))
+        self._sync_page_panel()
+        self.scene.update()
+        self._schedule_commit()
+        return True
+
+    # ---------- Pannello Pagina ----------
+    def _on_layout_button(self, mode: str):
+        """Riquadro di una disposizione: vale per la pagina corrente (ogni clic la rimescola)."""
+        k = self._current_page()
+        seed = random.randrange(1 << 30)
+        if self._canvas_mode():
+            # Si torna alle pagine separate: ognuna con la sua disposizione, la corrente con quella scelta
+            self.current_layout_mode = self.page_default_mode
+            name = self.scene.layout_names.get(mode, mode)
+            self.apply_auto_layout()
+            self.statusBar().showMessage(f"Pagine di nuovo separate: la pagina {k + 1} è in «{name}»", 6000)
+        if mode == "cover":
+            self._make_room_for_cover(k)
+        if not self._set_page_settings(k, mode=mode, seed=seed):
+            self._sync_page_panel()
+
+    def _make_room_for_cover(self, k: int):
+        """Copertina: la pagina tiene la sua prima foto; le altre passano nella pagina dopo."""
+        if self.scene.page_locked(k) or self._page_group(k) != (k, k):
+            return
+        photos = self._layout_page_map().get(k, [])
+        extra = photos[1:]
+        if not extra:
+            return
+        target = k + 1
+        if target >= self.scene.num_frames or self.scene.page_locked(target) or self.scene.joined(target):
+            if self.scene.num_frames >= self.spin_frames.maximum():
+                return  # Nessun posto: restano in copertina, a tutta pagina
+            self._insert_page_at(target)
+        self._move_photos_to_page(extra, target, quiet=True)
+        self.statusBar().showMessage(f"Copertina: le altre {len(extra)} foto sono passate alla pagina {target + 1}"
+                                     if len(extra) > 1 else
+                                     f"Copertina: l'altra foto è passata alla pagina {target + 1}", 6000)
 
     def _on_mosaic_style_changed(self, index: int):
-        self.mosaic_style = self.combo_mosaic.itemData(index) or "auto"
-        if self.current_layout_mode == "mosaic":
-            self._relayout_keep()
+        self._on_page_style_changed("mosaic", self.combo_mosaic.itemData(index) or "auto")
 
     def _on_film_style_changed(self, index: int):
-        self.film_style = self.combo_film.itemData(index) or "auto"
-        if self.current_layout_mode == "film":
-            self._relayout_keep()
+        self._on_page_style_changed("film", self.combo_film.itemData(index) or "auto")
 
     def _on_tree_style_changed(self, index: int):
-        self.tree_style = self.combo_tree.itemData(index) or "balanced"
-        if self.current_layout_mode == "tree":
-            self._relayout_keep()
+        self._on_page_style_changed("tree", self.combo_tree.itemData(index) or "balanced")
 
-    def _on_cover_toggled(self, on: bool):
-        """Copertina: la prima pagina tiene la prima foto da sola, a tutta pagina (servono almeno 2 pagine)."""
-        self.cover_page = bool(on)
-        if self._restoring:
+    def _on_page_style_changed(self, mode: str, style: str):
+        if self._restoring or self._syncing_page_panel:
             return
-        if on and self.scene.num_frames < 2 and self.project_type != "reel":
-            self._set_frames_silently(2)
-            self.statusBar().showMessage("La copertina ha bisogno di almeno 2 pagine: ne ho aggiunta una", 6000)
-        elif on and self.scene.page_locked(0):
-            self.statusBar().showMessage("La pagina 1 è bloccata: la copertina vale quando la sblocchi", 6000)
-        elif on and self.scene.joined(0):
-            self.statusBar().showMessage("La pagina 1 è «a cavallo» con la 2: la copertina vale quando le separi",
-                                         6000)
-        if self.get_canvas_photos():
-            self.apply_auto_layout(self.current_layout_mode)
-        self._schedule_commit()
+        k = self._current_page()
+        if self._page_settings(k)["mode"] == mode:
+            self._set_page_settings(k, style=style)
 
-    def _cover_active(self) -> bool:
-        """La copertina vale con almeno 2 pagine, se la pagina 1 non è bloccata né «a cavallo»."""
-        return (self.cover_page and self.project_type != "reel" and self.scene.num_frames >= 2
-                and not self.scene.page_locked(0) and not self.scene.joined(0))
-
-    def _page_reserved(self, k: int) -> bool:
-        """Pagina che la disposizione non riempie: bloccata, o la copertina (che ha la sua foto)."""
-        return self.scene.page_locked(k) or (k == 0 and self._cover_active())
-
-    def _place_cover(self, p: PhotoItem):
-        """La foto di copertina: tutta la pagina 1, senza margini."""
-        self._place(p, 0.0, 0.0, float(self.scene.frame_w), float(self.scene.frame_h))
+    def _on_page_spacing_changed(self, *_):
+        """Spaziatura e margine: della pagina corrente (con «A cavallo» o «Scala», di tutta la tela)."""
+        if self._restoring or self._syncing_page_panel:
+            return
+        gap, margin = self.slider_gap.value(), self.slider_margin.value()
+        if self._canvas_mode():
+            self.layout_gap, self.layout_margin = gap, margin
+            self._relayout_keep()
+            return
+        k = self._current_page()
+        s = self._page_settings(k)
+        if (s["gap"], s["margin"]) != (gap, margin):
+            self._set_page_settings(k, gap=gap, margin=margin)
 
     def _on_polaroid_look_changed(self, *_):
-        """Ombra e rilievo delle Polaroid: cambia solo il disegno, le foto restano dove sono."""
-        self.scene.polaroid_shadow = self.slider_polaroid_shadow.value()
-        self.scene.polaroid_depth = self.slider_polaroid_depth.value()
+        """Ombra e rilievo delle Polaroid della pagina: cambia solo il disegno, le foto restano dove sono."""
+        if self._restoring or self._syncing_page_panel:
+            return
+        k = self._current_page()
+        if self.scene.page_locked(k):
+            return
+        a, b = self._page_group(k)
+        layouts = self.scene.page_layouts
+        layouts.extend([None] * (b + 1 - len(layouts)))
+        for f in range(a, b + 1):
+            own = dict(layouts[f] or {})
+            if "mode" not in own:
+                s = self._page_settings(f)
+                own.update({key: s[key] for key in ("mode", "style", "gap", "margin", "shadow", "depth")})
+            own.update(shadow=self.slider_polaroid_shadow.value(), depth=self.slider_polaroid_depth.value())
+            layouts[f] = own
         for p in self.get_canvas_photos():
             if p.frame == "polaroid":
                 p.prepareGeometryChange()  # L'ombra cambia l'ingombro della foto
                 p.update()
         self._schedule_commit()
 
+    def _apply_page_to_all(self):
+        """«Applica a tutte le pagine»: le impostazioni della pagina corrente diventano quelle di tutte."""
+        k = self._current_page()
+        s = self._page_settings(k)
+        # Le pagine bloccate tengono le impostazioni che hanno adesso (anche ombra e rilievo delle Polaroid)
+        layouts = self.scene.page_layouts
+        layouts.extend([None] * (self.scene.num_frames - len(layouts)))
+        for f in range(self.scene.num_frames):
+            if self.scene.page_locked(f) and not layouts[f]:
+                frozen = self._page_settings(f)
+                layouts[f] = {key: frozen[key] for key in ("mode", "style", "gap", "margin", "shadow", "depth")}
+        self.current_layout_mode = self.page_default_mode = s["mode"]
+        if s["mode"] in self.STYLED_MODES and s["style"]:
+            setattr(self, self.STYLED_MODES[s["mode"]], s["style"])
+        self.layout_gap, self.layout_margin = s["gap"], s["margin"]
+        self.scene.polaroid_shadow, self.scene.polaroid_depth = s["shadow"], s["depth"]
+        for f in range(min(len(layouts), self.scene.num_frames)):
+            if not self.scene.page_locked(f):
+                layouts[f] = None
+        self._trim_page_lists()
+        if s["mode"] == "cover":
+            self.statusBar().showMessage("La copertina vale per una pagina sola: scegline un'altra per tutte", 6000)
+            self.current_layout_mode = self.page_default_mode = "grid"
+        self._relayout_keep()
+        self._sync_page_panel()
+        name = self.scene.layout_names.get(self.current_layout_mode, self.current_layout_mode)
+        locked = " (non quelle bloccate)" if self._any_page_locked() else ""
+        self.statusBar().showMessage(f"Tutte le pagine{locked} in «{name}», con la stessa spaziatura e lo "
+                                     "stesso margine", 5000)
+        self._schedule_commit()
+
+    def _on_page_join_toggled(self, on: bool):
+        if not (self._restoring or self._syncing_page_panel):
+            self._set_page_joined(self._current_page(), on)
+
+    def _sync_page_panel(self):
+        """Pannello Pagina allineato alla pagina corrente (dopo un clic, un Annulla, un'apertura…)."""
+        if not hasattr(self, "layout_tiles"):
+            return
+        sc = self.scene
+        n = sc.num_frames
+        k = self._current_page()
+        s = self._page_settings(k)
+        cross = self._canvas_mode()
+        locked = sc.page_locked(k)
+        a, b = self._page_group(k)
+        joined = a != b and not cross
+        mode = s["mode"]
+        self._syncing_page_panel = True
+        try:
+            self.lbl_page_title.setText(f"Pagina {k + 1}" if n > 1 else "Pagina")
+            self.lbl_page_of.setText(f" di {n}" if n > 1 else "")
+            self.btn_page_prev.setVisible(n > 1)
+            self.btn_page_next.setVisible(n > 1)
+            self.btn_page_prev.setEnabled(k > 0)
+            self.btn_page_next.setEnabled(k < n - 1)
+            self.btn_page_lock.setIcon(make_icon("lock", THEME["accent"] if locked else THEME["muted"]))
+            self.btn_page_lock.setToolTip("Pagina bloccata: clic per sbloccarla" if locked else
+                                          "Blocca la pagina così com'è: foto, disposizione e modifiche\n"
+                                          "non cambiano più finché non la sblocchi")
+
+            # Riquadri: la disposizione della pagina (nessuno acceso se la pagina segue tutta la tela)
+            self.layout_group.setExclusive(False)
+            for m, tile in self.layout_tiles.items():
+                tile.setChecked(not cross and not joined and m == mode)
+                tile.setEnabled(not locked and not joined)
+            self.layout_group.setExclusive(True)
+            self.layout_tiles["cover"].setVisible(self.project_type != "reel")
+            for m, tile in self.canvas_mode_tiles.items():
+                tile.setChecked(cross == m)
+                tile.setEnabled(self.project_type != "reel" or m == "stair")
+
+            show = not cross and not joined
+            self.mosaic_style_box.setVisible(show and mode == "mosaic")
+            self.film_style_box.setVisible(show and mode == "film")
+            self.tree_style_box.setVisible(show and mode == "tree")
+            self.polaroid_box.setVisible(show and mode == "scatter")
+            for combo, key in ((self.combo_mosaic, "mosaic"), (self.combo_film, "film"), (self.combo_tree, "tree")):
+                value = s["style"] if mode == key else getattr(self, self.STYLED_MODES[key])
+                idx = combo.findData(value)
+                if idx >= 0 and idx != combo.currentIndex():
+                    combo.setCurrentIndex(idx)
+            for box in (self.mosaic_style_box, self.film_style_box, self.tree_style_box, self.polaroid_box):
+                box.setEnabled(not locked)
+            for slider, value in ((self.slider_polaroid_shadow, s["shadow"]), (self.slider_polaroid_depth, s["depth"]),
+                                  (self.slider_gap, self.layout_gap if cross else s["gap"]),
+                                  (self.slider_margin, self.layout_margin if cross else s["margin"])):
+                if slider.value() != int(value):
+                    slider.setValue(int(value))
+            self.slider_gap.setEnabled(not locked)
+            self.slider_margin.setEnabled(not locked)
+
+            can_join = 0 <= k < n - 1 and not cross and not locked and not sc.page_locked(k + 1)
+            self.chk_page_join.setVisible(n > 1)
+            self.chk_page_join.setChecked(sc.joined(k))
+            self.chk_page_join.setEnabled(can_join or sc.joined(k) and not locked and not cross)
+            self.chk_page_join.update()
+            self.btn_apply_all.setEnabled(not locked and not joined and n > 1)
+            self.btn_clear_page.setEnabled(not locked)
+            self.per_page_box.setEnabled(not cross)
+            self.btn_redistribute.setEnabled(not cross)
+
+            if locked:
+                note = "Pagina bloccata: sbloccala col lucchetto per cambiarla."
+            elif cross:
+                name = sc.layout_names.get(cross, cross)
+                note = (f"Tutte le pagine seguono «{name}» (Tutto il progetto). Scegli una disposizione "
+                        "per tornare alle pagine separate.")
+            elif joined:
+                note = f"Pagine {a + 1}–{b + 1} unite «a cavallo»: le foto attraversano le giunzioni."
+            else:
+                note = ""
+            self.lbl_page_note.setText(note)
+            self.lbl_page_note.setVisible(bool(note))
+        finally:
+            self._syncing_page_panel = False
+
+    def _on_canvas_mode_button(self, mode: str):
+        """«A cavallo» o «Scala» su tutto il progetto; di nuovo sullo stesso pulsante si torna alle pagine."""
+        if self.current_layout_mode == mode:
+            self.current_layout_mode = self.page_default_mode
+            self.statusBar().showMessage("Pagine di nuovo separate: ognuna con la sua disposizione", 5000)
+        else:
+            self._layout_seed = random.randrange(1 << 30)
+            self.current_layout_mode = mode
+        self._relayout_keep()
+        self._sync_page_panel()
+        self._schedule_commit()
+
     def _relayout_keep(self, *_):
+        """Ridispone tutte le pagine (ognuna con le sue impostazioni)."""
         if self._restoring:
             return
         if self.get_canvas_photos():
-            self.apply_auto_layout(self.current_layout_mode)
+            self.apply_auto_layout()
             self._schedule_commit()
+
+    def _relayout_pages(self, pages):
+        """Ridispone solo queste pagine (con il loro gruppo «a cavallo»)."""
+        if self._restoring or not self.get_canvas_photos():
+            return
+        self.apply_auto_layout(pages=pages)
+        self._schedule_commit()
 
     def _layout_photos(self) -> List[PhotoItem]:
         """Foto ordinate dalla disposizione automatica: tutte tranne quelle libere e quelle delle pagine bloccate."""
         return [p for p in self.get_canvas_photos() if not p.free and not p.page_locked]
 
-    def apply_auto_layout(self, mode: str):
+    def _photo_page(self, p: PhotoItem) -> int:
+        """Pagina di una foto: quella in cui si trova (fuori dalla tela, la più vicina)."""
+        return max(0, min(self.scene.num_frames - 1, self._page_of(p)))
+
+    def _layout_page_map(self, photos: Optional[List[PhotoItem]] = None) -> Dict[int, List[PhotoItem]]:
+        """Foto ordinate di ogni pagina, {pagina: foto nell'ordine della disposizione}."""
+        out: Dict[int, List[PhotoItem]] = {}
+        for p in (self._layout_photos() if photos is None else photos):
+            out.setdefault(self._photo_page(p), []).append(p)
+        return out
+
+    def _page_photo_counts_snapshot(self) -> List[Optional[int]]:
+        """Quante foto ordinate ha ogni pagina (salvato nel progetto, per chi lo riapre altrove)."""
+        if self._canvas_mode() or not self.get_canvas_photos():
+            return []
+        by_page = self._layout_page_map()
+        counts = [None if self.scene.page_locked(k) else len(by_page.get(k, []))
+                  for k in range(self.scene.num_frames)]
+        while counts and counts[-1] is None:
+            counts.pop()
+        return counts
+
+    def apply_auto_layout(self, mode: Optional[str] = None, pages=None):
+        """
+        Ridispone le foto: ognuna resta nella pagina in cui si trova, e ogni pagina usa le sue impostazioni.
+        `mode`: disposizione comune a tutte le pagine (None = quella di adesso).
+        `pages`: solo queste pagine, con il loro gruppo «a cavallo» (None = tutte).
+        """
+        if mode is not None:
+            self.current_layout_mode = mode
+            if mode not in self.CROSS_PAGE_MODES:
+                self.page_default_mode = mode
         photos = self._layout_photos()
         if not photos:
             return
-        self.current_layout_mode = mode
-        rng = random.Random(self._layout_seed)
-        gap = float(self.slider_gap.value())
-        margin = float(self.slider_margin.value())
+        cross = self._canvas_mode()
+        if cross:
+            pages = None  # «A cavallo» e «Scala» attraversano tutte le pagine
+        by_page = {} if cross else self._layout_page_map(photos)
+        wanted = None if pages is None else set(pages)
+        groups = [g for g in self.scene.seam_groups() if not self.scene.page_locked(g[0])
+                  and (wanted is None or any(g[0] <= f <= g[1] for f in wanted))]
+        todo = photos if cross else [p for a, b in groups for f in range(a, b + 1) for p in by_page.get(f, [])]
 
         # Il bordo bianco "Polaroid" aggiunto in automatico (progetti vecchi) e le cornici Polaroid e
         # Pellicola si tolgono: le rimettono quelle disposizioni dove servono
-        for p in photos:
+        for p in todo:
             if p.auto_border:
                 p.border_width = 0.0
                 p.auto_border = False
@@ -179,17 +409,16 @@ class LayoutMixin:
                 p.frame = ""
                 p.update()
 
-        if mode == "scrl_seam":
-            need = 3 if self.cover_page else 2  # Con la copertina, la pagina 1 non conta
-            if self.scene.num_frames < need and self.project_type != "reel":
+        if cross == "scrl_seam":
+            if self.scene.num_frames < 2 and self.project_type != "reel":
                 # "A cavallo" richiede almeno 2 pagine: le aggiunge e ricorda quante ce n'erano prima
                 # (non in un reel, che ha una pagina sola)
-                frames = max(2, math.ceil(len(photos) / 4)) + need - 2
+                frames = max(2, math.ceil(len(photos) / 4))
                 self._seam_added_frames = (self.scene.num_frames, frames)
                 self._set_frames_silently(frames)
                 self.statusBar().showMessage(
                     f"«A cavallo» ha bisogno di più pagine: ne ho impostate {frames}. "
-                    "Scegliendo un'altra disposizione torni al formato di prima.", 8000)
+                    "Tornando alle pagine separate torni al formato di prima.", 8000)
         elif self._seam_added_frames is not None:
             # Si lascia "A cavallo": ripristina il numero di pagine originale, se non è stato cambiato a mano
             # (e se non toglie pagine bloccate)
@@ -197,76 +426,156 @@ class LayoutMixin:
             self._seam_added_frames = None
             if self.scene.num_frames == added and not any(self.scene.page_locked(k) for k in range(before, added)):
                 self._set_frames_silently(before)
+                by_page = self._layout_page_map(photos)  # Le foto delle pagine tolte vanno nell'ultima
+                groups = [g for g in self.scene.seam_groups() if not self.scene.page_locked(g[0])]
                 self.statusBar().showMessage(f"Formato ripristinato: {before} pagina" if before == 1
                                              else f"Formato ripristinato: {before} pagine", 5000)
         fw = self.scene.frame_w
-        if mode in self.CROSS_PAGE_MODES:
-            # Tutta la tela continua («A cavallo» o «Scala»), saltando le pagine bloccate e la copertina
-            if self._cover_active():
-                self._place_cover(photos[0])
-                photos = photos[1:]
+        if cross:
+            # Tutta la tela continua, saltando le pagine bloccate
+            gap, margin = float(self.layout_gap), float(self.layout_margin)
             for (a, b), chunk in self._free_stretches(photos):
                 area = self._safe_rect(self._pages_rect(a, b).adjusted(margin, margin, -margin, -margin))
                 seams = [k * fw for k in range(a + 1, b + 1)]
-                if mode == "stair":
+                if cross == "stair":
                     self._layout_stair(chunk, area, seams)
                 else:
                     self._layout_seam(chunk, area, gap, seams)
         else:
-            per_page = self.spin_per_page.value()
-            if self.chk_per_frame.isChecked() and per_page > 0:
-                # Numero fisso di foto per pagina: le pagine si adeguano (tenendo quelle con testi e forme)
-                needed = len(self._page_photo_counts(len(photos)))
-                # Restano anche le pagine con testi, forme o foto libere
-                text_pages = [self._page_of(t) + 1 for t in self.get_canvas_texts() + self.get_canvas_shapes()]
-                text_pages += [self._page_of(p) + 1 for p in self.get_canvas_photos() if p.free or p.page_locked]
-                text_pages += [k + 1 for k in range(self.scene.num_frames) if self.scene.page_locked(k)]
-                frames = max([1, needed] + [p for p in text_pages if p <= self.spin_frames.maximum()])
-                if frames != self.scene.num_frames:
-                    self._set_frames_silently(frames)
-            if self.chk_per_frame.isChecked():
-                counts = self._page_photo_counts(len(photos))
-                if len(counts) > self.scene.num_frames:
-                    # Tutte le pagine bloccate o piene: le foto in più vanno in una pagina nuova
-                    self._set_frames_silently(len(counts))
-                    self.statusBar().showMessage("Le altre pagine sono bloccate: ho aggiunto una pagina per le foto "
-                                                 "nuove", 6000)
-                chunks, start = [], 0
-                for count in counts:
-                    chunks.append(photos[start:start + count])
-                    start += count
-                cover = self._cover_active()
-                for first, last in self.scene.seam_groups():
-                    chunk = [p for f in range(first, min(last + 1, len(chunks))) for p in chunks[f]]
-                    if not chunk:
-                        continue
-                    if cover and first == 0:
-                        for p in chunk:  # Una foto sola (la pagina 1 ne riceve una)
-                            self._place_cover(p)
-                        continue
-                    frame_rect = QRectF(first * fw, 0, (last - first + 1) * fw, self.scene.frame_h)
-                    area = self._safe_rect(frame_rect.adjusted(margin, margin, -margin, -margin))
-                    if last > first:
-                        # Pagine unite «a cavallo»: righe continue che attraversano solo le loro giunzioni
-                        self._layout_seam(chunk, area, gap, [k * fw for k in range(first + 1, last + 1)])
-                        continue
-                    # Una pagina può avere la sua disposizione (clic destro → Disposizione di questa pagina)
-                    own = self.scene.page_layouts[first] if first < len(self.scene.page_layouts) else None
-                    if own:
-                        self._layout_in_rect(own["mode"], chunk, area, gap, rng, own.get("style"))
+            for a, b in groups:
+                chunk = [p for f in range(a, b + 1) for p in by_page.get(f, [])]
+                if not chunk:
+                    continue
+                s = self._page_settings(a)
+                gap, margin = float(s["gap"]), float(s["margin"])
+                rect = self._pages_rect(a, b)
+                if b > a:
+                    # Pagine unite «a cavallo»: righe continue che attraversano solo le loro giunzioni
+                    area = self._safe_rect(rect.adjusted(margin, margin, -margin, -margin))
+                    self._layout_seam(chunk, area, gap, [k * fw for k in range(a + 1, b + 1)])
+                elif s["mode"] == "cover":
+                    if len(chunk) == 1:
+                        self._place_cover(chunk[0], a)
                     else:
-                        self._layout_in_rect(mode, chunk, area, gap, rng)
-            else:
-                # Tela continua, saltando le pagine bloccate e la copertina
-                if self._cover_active():
-                    self._place_cover(photos[0])
-                    photos = photos[1:]
-                for (a, b), chunk in self._free_stretches(photos):
-                    area = self._safe_rect(self._pages_rect(a, b).adjusted(margin, margin, -margin, -margin))
-                    self._layout_in_rect(mode, chunk, area, gap, rng)
-
+                        self._layout_grid(chunk, rect, 0.0)  # Più foto: a tutta pagina, senza spazi
+                else:
+                    # Ogni pagina ha il suo caso: rifarne una non cambia le altre
+                    page_rng = random.Random(f"{s['seed'] if s['seed'] is not None else self._layout_seed}-{a}")
+                    area = self._safe_rect(rect.adjusted(margin, margin, -margin, -margin))
+                    self._layout_in_rect(s["mode"], chunk, area, gap, page_rng, s["style"])
+            # L'ordine delle foto segue le pagine: la prima foto di ogni pagina è la sua prima
+            ordered = sorted(photos, key=lambda p: (self._photo_page(p), p.layout_index, p.uid))
+            for i, p in enumerate(ordered):
+                p.layout_index = i
         self.scene.update()
         self._sync_inspector_from_item(self._get_primary_selected())
+
+    def _place_in_pages(self, chunks: Dict[int, List[PhotoItem]]):
+        """
+        Porta le foto nelle pagine indicate, {pagina: foto}, in fondo alle foto che ci sono già (la
+        disposizione poi le mette al loro posto).
+        """
+        fw, fh = self.scene.frame_w, self.scene.frame_h
+        index = max([p.layout_index for p in self.get_canvas_photos()], default=0) + 1
+        for page in sorted(chunks):
+            for p in chunks[page]:
+                p.setRotation(0.0)
+                p.setPos((page + 0.5) * fw - p.cell_w / 2.0, fh / 2.0 - p.cell_h / 2.0)
+                p.layout_index = index
+                index += 1
+
+    def _add_photos_to_pages(self, new: List[PhotoItem], page: Optional[int] = None) -> Optional[int]:
+        """
+        Foto appena messe sulla tela: nella pagina `page`, altrimenti nella pagina corrente; su una tela
+        senza altre foto si dividono tra tutte le pagine. Ritorna la pagina usata (None se divise).
+        """
+        new = [p for p in new if not p.free]
+        if not new:
+            return None
+        if self._canvas_mode():
+            self.apply_auto_layout()
+            return None
+        others = [p for p in self._layout_photos() if p not in new]
+        if page is None and not others and self.scene.num_frames > 1:
+            self._distribute(new, 0)
+            return None
+        k = self._current_page() if page is None else max(0, min(self.scene.num_frames - 1, page))
+        if self.scene.page_locked(k):
+            free = [f for f in range(self.scene.num_frames) if not self.scene.page_locked(f)]
+            if free:
+                k = min(free, key=lambda f: abs(f - k))
+            else:
+                self._set_frames_silently(self.scene.num_frames + 1)
+                k = self.scene.num_frames - 1
+            self.statusBar().showMessage(f"La pagina scelta è bloccata: le foto sono andate nella pagina {k + 1}",
+                                         6000)
+        self._place_in_pages({k: new})
+        self.apply_auto_layout(pages=[k])
+        return k
+
+    def _distribute(self, photos: List[PhotoItem], per_page: int):
+        """
+        Divide le foto tra le pagine non bloccate, nell'ordine: `per_page` foto per pagina (le pagine si
+        calcolano da sole) oppure, con 0, in parti uguali tra le pagine che ci sono. La copertina ne ha una.
+        """
+        if per_page > 0:
+            needed = len(self._page_photo_counts(len(photos), per_page))
+            # Restano anche le pagine con testi, forme, foto libere o bloccate
+            keep = [self._page_of(t) + 1 for t in self.get_canvas_texts() + self.get_canvas_shapes()]
+            keep += [self._page_of(p) + 1 for p in self.get_canvas_photos() if p.free or p.page_locked]
+            keep += [k + 1 for k in range(self.scene.num_frames) if self.scene.page_locked(k)]
+            frames = max([1, needed] + [p for p in keep if p <= self.spin_frames.maximum()])
+            if frames != self.scene.num_frames:
+                self._set_frames_silently(frames)
+        counts = self._page_photo_counts(len(photos), per_page)
+        if len(counts) > self.scene.num_frames:
+            # Tutte le pagine bloccate o piene: le foto in più vanno in una pagina nuova
+            self._set_frames_silently(len(counts))
+        chunks, start = {}, 0
+        for page, count in enumerate(counts):
+            if count:
+                chunks[page] = photos[start:start + count]
+            start += count
+        self._place_in_pages(chunks)
+        self.apply_auto_layout()
+
+    def redistribute_photos(self):
+        """Tutto il progetto → Ridistribuisci: tutte le foto ordinate, di nuovo divise tra le pagine."""
+        photos = sorted(self._layout_photos(), key=lambda p: (self._photo_page(p), p.layout_index, p.uid))
+        if not photos:
+            self.statusBar().showMessage("Non ci sono foto da dividere tra le pagine", 4000)
+            return
+        if self._canvas_mode():
+            self.statusBar().showMessage("Con «A cavallo» o «Scala» le foto attraversano già tutte le pagine", 5000)
+            return
+        per_page = self.spin_per_page.value()
+        self._distribute(photos, per_page)
+        n = self.scene.num_frames
+        self.statusBar().showMessage(f"Foto ridistribuite: {per_page} per pagina, {n} pagine" if per_page else
+                                     f"Foto ridistribuite in parti uguali tra le {n} pagine", 5000)
+        self._schedule_commit()
+
+    def _clear_page(self, k: Optional[int] = None):
+        """Svuota pagina: toglie foto, testi e forme della pagina corrente (Ctrl+Z li riporta)."""
+        k = self._current_page() if k is None else k
+        if self.scene.page_locked(k):
+            self.statusBar().showMessage(f"La pagina {k + 1} è bloccata: sbloccala prima", 5000)
+            return
+        everything = {id(it): it for it in self._all_elements() + self.get_canvas_captions()}
+        inside = [it for it in everything.values() if self._page_of(it) == k and not it.page_locked]
+        if not inside:
+            self.statusBar().showMessage(f"La pagina {k + 1} è già vuota", 3000)
+            return
+        for it in inside:
+            self.scene.removeItem(it)
+        self._update_canvas_count()
+        self.statusBar().showMessage(f"Pagina {k + 1} svuotata (Ctrl+Z per annullare)", 4000)
+        self._schedule_commit()
+
+    # ================= ALGORITMI DI LAYOUT E RIORGANIZZAZIONE =================
+    def _place_cover(self, p: PhotoItem, page: int):
+        """La foto di copertina: tutta la pagina, senza margini."""
+        self._place(p, float(page * self.scene.frame_w), 0.0, float(self.scene.frame_w), float(self.scene.frame_h))
 
     def _pages_rect(self, first: int, last: int) -> QRectF:
         fw = self.scene.frame_w
@@ -280,7 +589,7 @@ class LayoutMixin:
         n = self.scene.num_frames
         runs, start = [], None
         for k in range(n + 1):
-            free = k < n and not self._page_reserved(k)
+            free = k < n and not self.scene.page_locked(k)
             if free and start is None:
                 start = k
             elif not free and start is not None:
@@ -300,26 +609,22 @@ class LayoutMixin:
             first = end
         return out
 
-    def _page_photo_counts(self, n: int) -> List[int]:
+    def _page_photo_counts(self, n: int, per_page: int) -> List[int]:
         """
-        Quante foto vanno in ogni pagina, nell'ordine delle pagine. Le pagine con un numero fissato
-        (clic destro → Foto in questa pagina) lo rispettano; le altre prendono "Foto per pagina"
-        oppure, su Auto, si dividono in parti uguali le foto rimaste. La copertina ne ha una.
+        Quante foto vanno in ogni pagina per dividerne n (Ridistribuisci): `per_page` per pagina
+        oppure, con 0, in parti uguali tra le pagine che ci sono. Le pagine bloccate non ne ricevono,
+        una copertina ne ha una.
         """
-        fixed = self.scene.page_counts
-        per_page = self.spin_per_page.value()
-        cover = self._cover_active()
-
         def fixed_at(i: int) -> Optional[int]:
             if self.scene.page_locked(i):
                 return 0  # Pagina bloccata: le sue foto restano com'erano, non ne riceve altre
-            if i == 0 and cover:
+            if self._page_group(i) == (i, i) and self._page_settings(i)["mode"] == "cover":
                 return 1
-            return fixed[i] if i < len(fixed) else None
+            return None
 
         def put_extra(counts: List[int], extra: int):
             # Le foto in più vanno nell'ultima pagina non bloccata, altrimenti in una pagina nuova
-            free = [i for i in range(len(counts)) if not self._page_reserved(i)]
+            free = [i for i in range(len(counts)) if not self.scene.page_locked(i)]
             if free:
                 counts[free[-1]] += extra
             else:
@@ -353,14 +658,6 @@ class LayoutMixin:
         elif left:
             put_extra(counts, left)  # Tutte le pagine sono fissate
         return counts
-
-    def _on_per_page_changed(self, *_):
-        if self._restoring:
-            return
-        if self.spin_per_page.value() == 0:
-            self.statusBar().showMessage("Foto per pagina su Auto: le foto si dividono tra le pagine impostate", 4000)
-        self._relayout_keep()
-        self._schedule_commit()
 
     def _set_frames_silently(self, frames: int):
         """Cambia il numero di pagine senza far scattare un secondo relayout (mai oltre il massimo: un reel ne ha una)."""
@@ -895,9 +1192,18 @@ class LayoutMixin:
         p.layout_index = layout_index
 
     def shuffle_canvas_photos(self):
-        """Rimescola l'ordine delle foto mantenendo esattamente le posizioni e dimensioni correnti."""
-        photos = self._layout_photos()
+        """
+        Rimescola l'ordine delle foto della pagina corrente mantenendo esattamente le posizioni e le
+        dimensioni (con «A cavallo» o «Scala», di tutta la tela).
+        """
+        if self._canvas_mode():
+            photos = self._layout_photos()
+        else:
+            a, b = self._page_group(self._current_page())
+            by_page = self._layout_page_map()
+            photos = [p for f in range(a, b + 1) for p in by_page.get(f, [])]
         if len(photos) < 2:
+            self.statusBar().showMessage("Nella pagina ci sono meno di due foto da rimescolare", 4000)
             return
         slots = [self._slot(p) for p in photos]
         shuffled = slots[:]
@@ -909,95 +1215,68 @@ class LayoutMixin:
         self._schedule_commit()
 
     # ---------- Foto spostate da una pagina all'altra ----------
-    def _photo_pages(self) -> dict:
-        """Pagina in cui la disposizione mette ogni foto ordinata: {uid: pagina}."""
-        ordered = self._layout_photos()
-        pages, start = {}, 0
-        for f, count in enumerate(self._page_photo_counts(len(ordered))):
-            for p in ordered[start:start + count]:
-                pages[p.uid] = f
-            start += count
-        return pages
-
-    def _pages_split(self) -> bool:
-        """Le foto si dividono per pagina (altrimenti non ha senso spostarle da una pagina all'altra)."""
-        return (self.chk_per_frame.isChecked() and self.current_layout_mode not in self.CROSS_PAGE_MODES
-                and self.scene.num_frames > 1)
-
-    def _move_photos_to_page(self, photos: List[PhotoItem], target: int):
+    def _move_photos_to_page(self, photos: List[PhotoItem], target: int, quiet: bool = False) -> bool:
         """
-        Mette le foto nella pagina `target` (in fondo alle sue foto). Le pagine toccate fissano il
-        loro nuovo numero di foto, così il prossimo ridisegno non le riporta dov'erano.
+        Mette le foto nella pagina `target` (in fondo alle sue foto) e ridispone solo le pagine toccate.
         """
-        if not self._pages_split() or not (0 <= target < self.scene.num_frames):
+        if self._canvas_mode() or not (0 <= target < self.scene.num_frames):
             return False
         if self.scene.page_locked(target):
             self.statusBar().showMessage(f"La pagina {target + 1} è bloccata: sbloccala prima", 5000)
             return False
-        ordered = self._layout_photos()
-        current = self._photo_pages()
-        movers = [p for p in photos if not p.free and current.get(p.uid, target) != target]
+        group = self._page_group(target)
+        movers = [p for p in photos if not p.free and not p.page_locked
+                  and not group[0] <= self._photo_page(p) <= group[1]]
         if not movers:
             return False
-        by_page: List[List[PhotoItem]] = [[] for _ in range(self.scene.num_frames)]
-        for p in ordered:
-            if p not in movers:
-                by_page[min(current.get(p.uid, 0), self.scene.num_frames - 1)].append(p)
-        by_page[target].extend(movers)
-        counts = self.scene.page_counts
-        counts.extend([None] * (self.scene.num_frames - len(counts)))
-        for f in {current[p.uid] for p in movers} | {target}:
-            counts[f] = len(by_page[f])
-        self._trim_page_lists()
-        for i, p in enumerate(p for page in by_page for p in page):
-            p.layout_index = i
-        self._relayout_keep()
-        self.statusBar().showMessage(
-            (f"Foto spostata nella pagina {target + 1}" if len(movers) == 1
-             else f"{len(movers)} foto spostate nella pagina {target + 1}"), 4000)
-        self._schedule_commit()
+        sources = {self._photo_page(p) for p in movers}
+        self._place_in_pages({target: movers})
+        self.apply_auto_layout(pages=sources | {target})
+        if not quiet:
+            self.statusBar().showMessage(
+                (f"Foto spostata nella pagina {target + 1}" if len(movers) == 1
+                 else f"{len(movers)} foto spostate nella pagina {target + 1}"), 4000)
+            self._schedule_commit()
         return True
-
-    def _insert_into_page(self, new: List[PhotoItem], target: int, current: dict):
-        """
-        Foto appena create messe in fondo alla pagina `target`; `current` è la pagina delle foto
-        già ordinate (letta prima di crearle). La pagina fissa il suo nuovo numero di foto.
-        """
-        n = self.scene.num_frames
-        by_page: List[List[PhotoItem]] = [[] for _ in range(n)]
-        for p in self._layout_photos():
-            if p not in new:
-                by_page[min(current.get(p.uid, n - 1), n - 1)].append(p)
-        by_page[target].extend(new)
-        counts = self.scene.page_counts
-        counts.extend([None] * (n - len(counts)))
-        counts[target] = len(by_page[target])
-        self._trim_page_lists()
-        for i, p in enumerate(p for page in by_page for p in page):
-            p.layout_index = i
-        self._relayout_keep()
 
     def _on_photo_dropped(self, item: PhotoItem):
         """Foto trascinata e rilasciata su un'altra pagina: passa a quella pagina e ci resta."""
         dragged = [p for p in self._selected_photos() if not p.free] or ([item] if not item.free else [])
-        locked = [self._page_of(p) for p in dragged if self.scene.page_locked(self._page_of(p))]
-        if locked:
-            # Su una pagina bloccata non entra niente: la foto torna al suo posto
-            self._relayout_keep()
-            self.statusBar().showMessage(f"La pagina {locked[0] + 1} è bloccata: sbloccala prima", 5000)
+        if not dragged or self._canvas_mode():
             return
-        if not self._pages_split():
-            return
-        current = self._photo_pages()
-        group = {f: g for g in self.scene.seam_groups() for f in range(g[0], g[1] + 1)}
-        targets = {}
+        n = self.scene.num_frames
+        origin = self.scene.press_pages  # Pagina di ogni foto quando è cominciato il trascinamento
+        sources, targets = set(), set()
+        back: Dict[int, List[PhotoItem]] = {}
+        locked_hit, moved = 0, 0
         for p in dragged:
             page = self._page_of(p)
-            # Dentro lo stesso gruppo «a cavallo» la foto non cambia pagina: attraversa già le giunzioni
-            if 0 <= page < self.scene.num_frames and group[page] != group.get(current.get(p.uid, page)):
-                targets.setdefault(page, []).append(p)
-        for page, photos in targets.items():
-            self._move_photos_to_page(photos, page)
+            old = origin.get(id(p), page)
+            if not (0 <= page < n) or not (0 <= old < n):
+                continue  # Lasciata fuori dalla tela: resta dov'è
+            if self._page_group(page) == self._page_group(old):
+                continue  # Stessa pagina (o stesso gruppo «a cavallo»): la foto resta dove l'hai messa
+            if self.scene.page_locked(page):
+                back.setdefault(old, []).append(p)  # Su una pagina bloccata non entra niente: torna indietro
+                locked_hit = page
+                continue
+            sources.add(old)
+            targets.add(page)
+            moved += 1
+            p.layout_index = max(q.layout_index for q in self.get_canvas_photos()) + 1  # In fondo alla pagina
+        if back:
+            self._place_in_pages(back)
+            sources |= set(back)
+        if not (sources or targets):
+            return
+        self.apply_auto_layout(pages=sources | targets)
+        if back:
+            self.statusBar().showMessage(f"La pagina {locked_hit + 1} è bloccata: sbloccala prima", 5000)
+        elif len(targets) == 1:
+            t = next(iter(targets))
+            self.statusBar().showMessage(f"Foto spostata nella pagina {t + 1}" if moved == 1
+                                         else f"{moved} foto spostate nella pagina {t + 1}", 4000)
+        self._schedule_commit()
 
     def _toggle_free_selected(self):
         """Foto libera ↔ foto nella disposizione, per le foto selezionate."""
@@ -1005,11 +1284,12 @@ class LayoutMixin:
         if not photos:
             return
         make_free = not all(p.free for p in photos)
+        pages = {self._photo_page(p) for p in photos}
         for p in photos:
             p.set_free(make_free)
             if make_free:
                 p.setZValue(self._max_z() + 1.0)  # Davanti alle foto ordinate
-        self._relayout_keep()
+        self._relayout_pages(pages)
         if make_free:
             self.statusBar().showMessage("Foto libera: spostala dove vuoi, la disposizione non la tocca più", 5000)
         else:

@@ -819,9 +819,8 @@ class InspectorMixin:
         # Gestione della pagina sotto il cursore
         n = self.scene.num_frames
         movable = [p for p in self._selected_photos() if not p.free]
-        if movable and self._pages_split():
-            current = self._photo_pages()
-            here = {current.get(p.uid) for p in movable}
+        if movable and n > 1 and not self._canvas_mode():
+            here = {self._photo_page(p) for p in movable}
             move_menu = menu.addMenu(make_icon("page", THEME["text"], 16), "Sposta nella pagina")
             for f in range(n):
                 act = move_menu.addAction(f"Pagina {f + 1}" + ("  (bloccata)" if self.scene.page_locked(f) else ""))
@@ -852,9 +851,9 @@ class InspectorMixin:
         sub = page_menu.addMenu("Disposizione di questa pagina")
         self._fill_page_layout_menu(sub, k)
         sub.setEnabled(not page_locked)
-        sub = page_menu.addMenu("Foto in questa pagina")
-        self._fill_page_count_menu(sub, k)
-        sub.setEnabled(not page_locked)
+        a = page_menu.addAction(make_icon("trash", THEME["text"], 16), "Svuota questa pagina",
+                                lambda: self._clear_page(k))
+        a.setEnabled(not page_locked)
         page_menu.addSeparator()
         page_menu.addAction(make_icon("export", THEME["text"], 16), "Esporta questa pagina…",
                             lambda: self.export([k]))

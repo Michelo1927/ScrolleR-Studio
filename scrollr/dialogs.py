@@ -1190,14 +1190,19 @@ class ShortcutsDialog(QDialog):
 
 
 class BackgroundDialog(QDialog):
-    """Sfondo della tela: tinta unita, sfumatura o foto sfocata. Le modifiche si vedono subito sulla tela."""
+    """
+    Sfondo della pagina corrente (con una pagina sola, della tela): tinta unita, sfumatura o foto sfocata.
+    Le modifiche si vedono subito sulla tela; «Applica a tutte» lo dà a tutte le pagine.
+    """
     DIRECTIONS = [("vertical", "Dall'alto in basso"), ("horizontal", "Da sinistra a destra"), ("diagonal", "In diagonale")]
 
     def __init__(self, win: "MainWindow"):
         super().__init__(win)
         self.win = win
         sc = win.scene
-        self.setWindowTitle("Sfondo della tela")
+        page = win._background_page()
+        bg = sc.page_background(page) if page is not None else sc.common_background()
+        self.setWindowTitle(f"Sfondo della pagina {page + 1}" if page is not None else "Sfondo della tela")
         self.setMinimumWidth(360)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)
@@ -1212,7 +1217,7 @@ class BackgroundDialog(QDialog):
             group.addButton(rb)
             self.radios[key] = rb
             lay.addWidget(rb)
-        self.radios[sc.bg_mode if sc.bg_mode in self.radios else "solid"].setChecked(True)
+        self.radios[bg["mode"] if bg["mode"] in self.radios else "solid"].setChecked(True)
         has_photos = bool(win.loaded_library)
         self.radios["blur"].setEnabled(has_photos)
         if not has_photos:
@@ -1240,8 +1245,8 @@ class BackgroundDialog(QDialog):
         self.combo_dir = QComboBox()
         for key, text in self.DIRECTIONS:
             self.combo_dir.addItem(text, key)
-        self.combo_dir.setCurrentIndex(max(0, [k for k, _ in self.DIRECTIONS].index(sc.bg_direction)
-                                           if sc.bg_direction in dict(self.DIRECTIONS) else 0))
+        self.combo_dir.setCurrentIndex(max(0, [k for k, _ in self.DIRECTIONS].index(bg["direction"])
+                                           if bg["direction"] in dict(self.DIRECTIONS) else 0))
         self.combo_dir.currentIndexChanged.connect(self._apply)
         dl.addWidget(self.combo_dir, 1)
         cl.addWidget(self.dir_row)
@@ -1258,17 +1263,17 @@ class BackgroundDialog(QDialog):
         self.combo_photo.setIconSize(QSize(28, 28))
         for path in win.loaded_library:
             self.combo_photo.addItem(QIcon(rounded_thumb(IMAGE_CACHE.preview(path), 28)), os.path.basename(path), path)
-        start = sc.bg_blur_path or win._default_blur_photo()
+        start = bg["blur_path"] or win._default_blur_photo()
         idx = self.combo_photo.findData(start)
         self.combo_photo.setCurrentIndex(max(0, idx))
         self.combo_photo.currentIndexChanged.connect(self._apply)
         prow.addWidget(self.combo_photo, 1)
         pl.addLayout(prow)
         self.slider_blur = win._make_slider(pl, "Sfocatura", 0, 100, 50, resettable=True)
-        self.slider_blur.setValue(sc.bg_blur_amount)
+        self.slider_blur.setValue(int(bg["blur_amount"]))
         self.slider_blur.valueChanged.connect(self._apply)
         self.slider_dim = win._make_slider(pl, "Scurisci", 0, 80, 15, "%", resettable=True)
-        self.slider_dim.setValue(sc.bg_dim)
+        self.slider_dim.setValue(int(bg["dim"]))
         self.slider_dim.valueChanged.connect(self._apply)
         lay.addWidget(self.photo_box)
 
@@ -1278,18 +1283,30 @@ class BackgroundDialog(QDialog):
         done.setCursor(Qt.CursorShape.PointingHandCursor)
         done.clicked.connect(self.accept)
         foot = QHBoxLayout()
+        if page is not None:
+            to_all = QPushButton("Applica a tutte le pagine")
+            to_all.setObjectName("Ghost")
+            to_all.setCursor(Qt.CursorShape.PointingHandCursor)
+            to_all.setToolTip("Questo sfondo per tutte le pagine (non quelle bloccate)")
+            to_all.clicked.connect(self._apply_to_all)
+            foot.addWidget(to_all)
         foot.addStretch()
         foot.addWidget(done)
         lay.addLayout(foot)
 
         for rb in self.radios.values():
             rb.toggled.connect(self._apply)
-        self._c1 = QColor(sc.bg_color)
-        self._c2 = QColor(sc.bg_color2)
+        self._c1 = QColor(bg["color"])
+        self._c2 = QColor(bg["color2"])
         self._apply()
 
     def _mode(self) -> str:
         return next((k for k, rb in self.radios.items() if rb.isChecked()), "solid")
+
+    def _apply_to_all(self):
+        self._apply()
+        self.win._apply_background_to_all()
+        self.accept()
 
     def _pick(self, which: int):
         initial = self._c1 if which == 1 else self._c2

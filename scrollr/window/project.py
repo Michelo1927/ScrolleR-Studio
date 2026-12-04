@@ -34,7 +34,7 @@ class ProjectMixin:
                                         "2 o più = carosello continuo da pubblicare a pagine.")
             self.btn_frames_less.setToolTip("Una pagina in meno")
             self.btn_frames_more.setToolTip("Una pagina in più")
-        self.chk_cover.setVisible(not reel)  # Un reel ha una pagina sola: niente copertina
+        self._sync_page_panel()  # Un reel ha una pagina sola: niente copertina né «A cavallo»
         act = getattr(self, "act_convert_type", None)
         if act is not None:
             act.setText("Converti in carosello" if reel else "Converti in reel")
@@ -98,10 +98,16 @@ class ProjectMixin:
         canvas = dict(snap["canvas"])
         if canvas.get("bg_blur_path"):
             canvas["bg_blur_rel"] = rel(canvas["bg_blur_path"])
+        if canvas.get("page_bgs"):
+            canvas["page_bgs"] = [dict(bg, blur_rel=rel(bg["blur_path"])) if bg and bg.get("blur_path") else bg
+                                  for bg in canvas["page_bgs"]]
         return {
             "version": PROJECT_VERSION,
             "canvas": canvas,
             "library": [{"path": p, "rel": rel(p)} for p in self.loaded_library + self._missing_library],
+            # Cartella collegata alla libreria: solo se c'è, così i progetti senza restano identici
+            **({"library_folder": {"path": self.library_folder, "rel": rel(self.library_folder)}}
+               if self.library_folder else {}),
             "items": [dict(s, rel=rel(s["path"])) for s in snap["items"]],
             "texts": snap.get("texts", []),
             "shapes": snap.get("shapes", []),
@@ -135,6 +141,7 @@ class ProjectMixin:
             return False
         self.project_path = path
         self._saved_snapshot = snap
+        self._saved_library_folder = self.library_folder
         self._autosave_error = ""
         self._last_saved_at = datetime.now()
         self._update_title()
@@ -170,6 +177,9 @@ class ProjectMixin:
         self.loaded_library.clear()
         self.list_library.clear()
         self._missing_library = []
+        self._unwatch_library_folder()
+        self.library_folder = self._saved_library_folder = ""
+        self._update_folder_ui()
         self._update_library_ui()
         self._reset_history("Nuovo progetto")
         self._forget_preview_pages()
@@ -220,6 +230,10 @@ class ProjectMixin:
             s["path"] = resolve(s)
         if canvas.get("bg_blur_path"):
             canvas["bg_blur_path"] = resolve({"path": canvas["bg_blur_path"], "rel": canvas.get("bg_blur_rel")})
+        page_bgs = canvas.get("page_bgs") if isinstance(canvas.get("page_bgs"), list) else []
+        for bg in page_bgs:
+            if isinstance(bg, dict) and bg.get("blur_path"):
+                bg["blur_path"] = resolve({"path": bg["blur_path"], "rel": bg.pop("blur_rel", None)})
         lib_paths = [resolve(e) for e in library]
         all_paths = list(dict.fromkeys(lib_paths + [s["path"] for s in items]))
 
@@ -238,6 +252,22 @@ class ProjectMixin:
 
         self._restore_snapshot({"canvas": canvas, "items": items, "texts": texts, "shapes": shapes,
                                 **({"captions": captions} if captions else {})})
+        # Cartella collegata: si rilegge (le foto arrivate nel frattempo entrano in libreria) e si torna a seguirla
+        self._unwatch_library_folder()
+        self.library_folder = ""
+        linked = data.get("library_folder")
+        if isinstance(linked, dict) and linked.get("path"):
+            folder = linked["path"]
+            if not os.path.isdir(folder) and linked.get("rel"):
+                candidate = os.path.normpath(os.path.join(base_dir, linked["rel"].replace("\\", "/")))
+                if os.path.isdir(candidate):
+                    folder = candidate
+            if os.path.isdir(folder):
+                self.link_library_folder(folder)
+            else:
+                self.library_folder = normalize_path(folder)  # Resta collegata: si vede «non trovata»
+                self._update_folder_ui()
+        self._saved_library_folder = self.library_folder
         # Progetti di prima della divisione carosello/reel: sono caroselli, i video oltre 60 s usano il primo minuto
         trimmed = self._keep_videos_in_limit()
         self._reset_history("Lavoro recuperato" if recovered else "Progetto aperto")

@@ -139,7 +139,8 @@ class UiMixin:
                 ("shape", "Forma", "Aggiungi una forma: rettangolo, cerchio, stella, linea, freccia…", lambda: None),
             ]),
             ("Ordine", [
-                ("shuffle", "Rimescola", "Cambia a caso quale foto va in quale posizione", self.shuffle_canvas_photos),
+                ("shuffle", "Rimescola", "Cambia a caso quale foto va in quale posizione, nella pagina corrente",
+                 self.shuffle_canvas_photos),
                 ("swap", "Scambia", kb("Scambia di posto le 2 foto selezionate\n(Ctrl+clic per selezionare la seconda)"),
                  self.swap_two_selected_photos),
             ]),
@@ -244,7 +245,7 @@ class UiMixin:
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = QRectF(1.5, 1.5, size - 3, size - 3)
-        self.scene.paint_canvas_background(p, rect)
+        self.scene.paint_canvas_background(p, rect, self._current_page())  # Lo sfondo della pagina corrente
         p.setPen(QPen(QColor("#000000"), 1.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRect(rect)
@@ -380,7 +381,8 @@ class UiMixin:
         self.btn_bg_color.setObjectName("IconButton")
         self.btn_bg_color.setText("Sfondo")
         self.btn_bg_color.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.btn_bg_color.setToolTip("Sfondo della tela: tinta unita, sfumatura o foto sfocata")
+        self.btn_bg_color.setToolTip("Sfondo della pagina corrente: tinta unita, sfumatura o foto sfocata\n"
+                                     "(nella finestra: «Applica a tutte» per tutte le pagine)")
         self.btn_bg_color.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_bg_color.clicked.connect(self._open_background_dialog)
         bar.addWidget(self.btn_bg_color)
@@ -526,6 +528,7 @@ class UiMixin:
         make("Raccogli progetto in una cartella…", self.collect_project, None, m_file)
         make("Ricollega foto mancanti…", self.relink_missing_photos, None, m_file)
         m_file.addSeparator()
+        make("Collega una cartella alla libreria…", lambda *_: self.link_library_folder(), None, m_file)
         make("Esporta…", lambda *_: self.export(), QKeySequence("Ctrl+E"), m_file)
         m_file.addSeparator()
         make("Esci", self.close, QKeySequence.StandardKey.Quit, m_file)
@@ -554,7 +557,7 @@ class UiMixin:
         make("Specchia orizzontalmente", lambda: self._flip_selected("h"), None, m_edit)
         make("Specchia verticalmente", lambda: self._flip_selected("v"), None, m_edit)
         m_edit.addSeparator()
-        make("Rimescola ordine foto", self.shuffle_canvas_photos, None, m_edit)
+        make("Rimescola le foto della pagina corrente", self.shuffle_canvas_photos, None, m_edit)
         make("Scambia 2 selezionate", self.swap_two_selected_photos, None, m_edit)
 
         m_insert = menubar.addMenu("&Inserisci")
@@ -578,11 +581,10 @@ class UiMixin:
              lambda: self._toggle_page_joined(self._current_page()), None, m_pages)
         self.menu_page_layout = m_pages.addMenu("Disposizione della pagina corrente")
         self.menu_page_layout.aboutToShow.connect(self._rebuild_current_page_layout_menu)
-        self.menu_page_count = m_pages.addMenu("Foto nella pagina corrente")
-        self.menu_page_count.aboutToShow.connect(self._rebuild_current_page_count_menu)
+        make("Svuota la pagina corrente", lambda: self._clear_page(), None, m_pages)
         m_pages.addSeparator()
         make("Elimina la pagina corrente…", lambda: self._delete_page(self._current_page()), None, m_pages)
-        hint = m_pages.addAction("(Pagina corrente = quella dell'elemento selezionato o al centro della vista)")
+        hint = m_pages.addAction("(Pagina corrente = quella evidenziata: clicca una pagina per sceglierla)")
         hint.setEnabled(False)
 
         m_view = menubar.addMenu("&Vista")

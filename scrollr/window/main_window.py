@@ -58,6 +58,8 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         ("strips_v", "Colonne", "Una foto per colonna, a tutta altezza"),
         ("scatter", "Polaroid", "Foto sparse e leggermente inclinate, nel cartoncino bianco delle Polaroid"),
         ("film", "Pellicola", "Fotogrammi su strisce di pellicola fotografica, con le perforazioni"),
+        ("cover", "Copertina", "Una foto sola, a tutta pagina e senza margini: la slide che fa fermare chi scorre.\n"
+                               "Le altre foto della pagina passano alla pagina dopo"),
         ("scrl_seam", "A cavallo", "Righe continue su tutto il carosello: ogni giunzione tra le pagine\n"
                                     "è attraversata da una foto, così scorrendo le pagine restano legate"),
         ("stair", "Scala", "Foto accavallate in diagonale che scendono pagina dopo pagina:\n"
@@ -92,11 +94,18 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         self.setWindowIcon(app_icon())
 
         self.loaded_library: List[str] = []
-        self.current_layout_mode = "grid"  # una chiave di LAYOUTS
+        self.library_folder = ""                        # Cartella collegata alla libreria (vuota = nessuna)
+        self._saved_library_folder = ""                 # Quella salvata nel file del progetto
+        self._folder_pending: dict = {}                 # File nuovi della cartella in attesa che la copia finisca
+        self._folder_tries: dict = {}                   # Tentativi di lettura dei file che non si aprono
+        self.current_layout_mode = "grid"  # una chiave di LAYOUTS («A cavallo» o «Scala» = su tutta la tela)
+        self.page_default_mode = "grid"    # Disposizione delle pagine senza una propria (mai su tutta la tela)
+        self.layout_gap = 16               # Spaziatura e margine delle pagine senza impostazioni proprie
+        self.layout_margin = 24
+        self._syncing_page_panel = False   # Il pannello Pagina si sta allineando: i suoi segnali non valgono
         self.mosaic_style = "auto"  # chiave di MOSAIC_STYLES
         self.film_style = "auto"  # chiave di FILM_STYLES
         self.tree_style = "balanced"  # chiave di TREE_STYLES
-        self.cover_page = False  # Copertina: la prima pagina ha una foto sola, a tutta pagina
         self._layout_seed = random.randrange(1 << 30)
         # Pagine aggiunte in automatico da "A cavallo": (pagine di prima, pagine impostate dal layout)
         self._seam_added_frames: Optional[Tuple[int, int]] = None
@@ -133,6 +142,8 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
 
         self.scene = CollageScene(self)
         self.scene.layout_names = {mode: name for mode, name, _ in self.LAYOUTS}
+        self.scene.page_mode_of = lambda k: self._canvas_mode() or self._page_settings(k)["mode"]
+        self.scene.page_clicked.connect(self._set_active_page)
         self.scene.selectionChanged.connect(self._on_selection_changed)
         self.view = CanvasView(self.scene, self)
         self.view.files_dropped.connect(self._on_files_dropped)
@@ -173,7 +184,7 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         self._build_update_notice()
         self._build_actions()
         self._update_library_ui()
-        self._sync_layout_tiles()
+        self._sync_page_panel()
         self._sync_inspector_from_item(None)
         self._commit_history()
         self._saved_snapshot = self._history[-1]
@@ -207,8 +218,10 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
             self._show_current_frame_size()
             self.statusBar().showMessage("Ci sono pagine bloccate: sbloccale prima di cambiare il formato", 6000)
             return
+        by_page = {} if self._canvas_mode() else self._layout_page_map()  # Ogni foto resta nella sua pagina
         self.scene.frame_w, self.scene.frame_h = w, h
         self.scene.update_canvas_rect()
+        self._place_in_pages(by_page)
         self._relayout_keep()
         self.fit_canvas_in_view()
         self._schedule_commit()
@@ -238,15 +251,37 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
             self.statusBar().showMessage(f"La pagina {locked[0] + 1} è bloccata: sbloccala prima", 5000)
             return
         self._seam_added_frames = None  # Scelta manuale dell'utente: da ora vale la sua
-        if self.spin_per_page.value() > 0:
-            # Con un numero fisso di foto per pagina le pagine si calcolano da sole: torna su Auto
-            self.spin_per_page.blockSignals(True)
-            self.spin_per_page.setValue(0)
-            self.spin_per_page.blockSignals(False)
-            self.statusBar().showMessage("Pagine scelte a mano: Foto per pagina torna su Auto", 5000)
-        self.scene.num_frames = value
-        self.scene.update_canvas_rect()
-        self._relayout_keep()
+        before = self.scene.num_frames
+        self._trim_page_lists_to_frames()  # Le pagine nuove non ereditano impostazioni di pagine tolte
+        if self._canvas_mode():
+            self.scene.num_frames = value
+            self.scene.update_canvas_rect()
+            self._relayout_keep()  # «A cavallo» e «Scala» si stendono sulle pagine nuove
+        elif value > before:
+            # Pagine nuove in fondo, vuote: le altre restano come sono
+            self.scene.num_frames = value
+            self.scene.update_canvas_rect()
+        else:
+            # Le foto delle pagine tolte vanno nell'ultima pagina che resta (non bloccata)
+            moving = [p for k, photos in self._layout_page_map().items() if k >= value for p in photos]
+            keep = [k for k in range(value) if not self.scene.page_locked(k) and not self.scene.joined(k)]
+            if moving and not keep:
+                self.spin_frames.blockSignals(True)
+                self.spin_frames.setValue(before)
+                self.spin_frames.blockSignals(False)
+                self.statusBar().showMessage("Le pagine che restano sono tutte bloccate: non c'è posto per le "
+                                             "foto delle pagine da togliere", 6000)
+                return
+            self.scene.num_frames = value
+            self.scene.update_canvas_rect()
+            self._trim_page_lists_to_frames()
+            if moving:
+                self._place_in_pages({keep[-1]: moving})
+                self.apply_auto_layout(pages=[keep[-1]])
+                self.statusBar().showMessage(
+                    f"Le foto delle pagine tolte ({len(moving)}) sono passate nella pagina {keep[-1] + 1}", 6000)
+        self.scene.active_page = min(self.scene.active_page, self.scene.num_frames - 1)
+        self._sync_page_panel()
         self.fit_canvas_in_view()
         self._schedule_commit()
 
@@ -264,18 +299,61 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         if self._snapshot()["canvas"] != before:
             self._schedule_commit()
 
+    def _background_page(self) -> Optional[int]:
+        """Pagina di cui la finestra Sfondo cambia lo sfondo (None = quello comune, con una pagina sola)."""
+        return self._current_page() if self.scene.num_frames > 1 else None
+
     def _apply_background(self, mode: str, color: QColor, color2: QColor, direction: str,
                           blur_path: str, blur_amount: int, dim: int):
+        """Sfondo scelto nella finestra Sfondo: della pagina corrente (con una pagina sola, quello comune)."""
         sc = self.scene
-        sc.bg_mode = mode
-        sc.bg_color = QColor(color)
-        sc.bg_color2 = QColor(color2)
-        sc.bg_direction = direction
-        sc.bg_blur_path = blur_path if mode == "blur" else (sc.bg_blur_path or "")
-        sc.bg_blur_amount = int(blur_amount)
-        sc.bg_dim = int(dim)
+        k = self._background_page()
+        if k is None:
+            sc.bg_mode = mode
+            sc.bg_color = QColor(color)
+            sc.bg_color2 = QColor(color2)
+            sc.bg_direction = direction
+            sc.bg_blur_path = blur_path if mode == "blur" else (sc.bg_blur_path or "")
+            sc.bg_blur_amount = int(blur_amount)
+            sc.bg_dim = int(dim)
+        elif not sc.page_locked(k):
+            before = sc.page_background(k)
+            bg = {"mode": mode, "color": QColor(color).name(QColor.NameFormat.HexArgb),
+                  "color2": QColor(color2).name(QColor.NameFormat.HexArgb), "direction": direction,
+                  "blur_path": blur_path if mode == "blur" else (before.get("blur_path") or ""),
+                  "blur_amount": int(blur_amount), "dim": int(dim)}
+            own = None if bg == sc.common_background() else bg  # Uguale a quello comune: niente sfondo proprio
+            sc.page_bgs.extend([None] * (k + 1 - len(sc.page_bgs)))
+            sc.page_bgs[k] = own
+            self._trim_page_lists()
         self._refresh_bg_swatches()
         sc.update()
+
+    def _apply_background_to_all(self):
+        """Lo sfondo della pagina corrente diventa quello di tutte le pagine (non di quelle bloccate)."""
+        sc = self.scene
+        k = self._current_page()
+        bg = sc.page_background(k)
+        # Le pagine bloccate tengono lo sfondo che hanno adesso
+        sc.page_bgs.extend([None] * (sc.num_frames - len(sc.page_bgs)))
+        for f in range(sc.num_frames):
+            if sc.page_locked(f) and not sc.own_background(f):
+                sc.page_bgs[f] = sc.page_background(f)
+        sc.bg_mode = bg["mode"]
+        sc.bg_color = QColor(bg["color"])
+        sc.bg_color2 = QColor(bg["color2"])
+        sc.bg_direction = bg["direction"]
+        sc.bg_blur_path = bg["blur_path"] or ""
+        sc.bg_blur_amount = int(bg["blur_amount"])
+        sc.bg_dim = int(bg["dim"])
+        for f in range(len(sc.page_bgs)):
+            if not sc.page_locked(f):
+                sc.page_bgs[f] = None
+        self._trim_page_lists()
+        self._refresh_bg_swatches()
+        sc.update()
+        locked = " (non quelle bloccate)" if self._any_page_locked() else ""
+        self.statusBar().showMessage(f"Stesso sfondo su tutte le pagine{locked}", 4000)
 
     def _default_blur_photo(self) -> str:
         """Foto proposta per lo sfondo sfocato: quella selezionata, altrimenti la prima della tela o della libreria."""

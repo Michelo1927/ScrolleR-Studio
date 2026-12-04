@@ -3,7 +3,7 @@ import math
 from typing import List, Optional
 
 from PyQt6.QtCore import Qt, QEvent, QPoint, QPointF, QRectF, QSize, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import QFrame, QGridLayout, QScrollArea, QWidget
 
 from scrollr.canvas.scene import CollageScene
@@ -88,11 +88,16 @@ class PageTileView(CanvasView):
         painter.fillRect(QRectF(vp.left(), page_px.bottom(), vp.width(), vp.bottom() - page_px.bottom()), back)
         painter.fillRect(QRectF(vp.left(), page_px.top(), page_px.left() - vp.left(), page_px.height()), back)
         painter.fillRect(QRectF(page_px.right(), page_px.top(), vp.right() - page_px.right(), page_px.height()), back)
+        if self.index == sc.active_page and sc.num_frames > 1:
+            # Pagina corrente: bordo del colore di accento
+            painter.setPen(QPen(QColor(THEME["accent"]), 2.0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(page_px.adjusted(-1, -1, 1, 1))
         # Etichetta della pagina, in pixel dello schermo: solo se la parte da ridisegnare arriva sopra la pagina
         if rect.top() < page.top():
             painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
             painter.setFont(ui_font(11))
-            sc.draw_page_label(painter, QPointF(top_left.x() + 1, top_left.y() - 8), self.index)
+            sc.draw_page_label(painter, QPointF(top_left.x() + 1, top_left.y() - 8), self.index, page_px.width())
         painter.restore()
 
 

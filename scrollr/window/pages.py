@@ -2,6 +2,7 @@
 import hashlib
 import math
 import os
+import random
 from typing import Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import Qt, QRectF
@@ -29,10 +30,40 @@ class PagesMixin:
         return int(math.floor(self._element_rect(it).center().x() / self.scene.frame_w))
 
     def _current_page(self) -> int:
-        sel = self._selected_elements()
-        x = (self._element_rect(sel[0]).center().x() if sel
-             else self._visible_center_scene().x())
-        return max(0, min(self.scene.num_frames - 1, int(math.floor(x / self.scene.frame_w))))
+        """La pagina corrente: quella evidenziata, scelta cliccandola (o con le frecce del pannello Pagina)."""
+        return max(0, min(self.scene.num_frames - 1, self.scene.active_page))
+
+    def _set_active_page(self, k: int, show: bool = False):
+        """Rende k la pagina corrente; con `show` la porta anche in vista se è fuori dallo schermo."""
+        k = max(0, min(self.scene.num_frames - 1, k))
+        changed = k != self.scene.active_page
+        self.scene.active_page = k
+        if changed:
+            self.scene.update()
+            self._sync_page_panel()
+            self._refresh_bg_swatches()
+        if show:
+            self._show_page(k)
+
+    def _step_active_page(self, step: int):
+        self._set_active_page(self._current_page() + step, show=True)
+
+    def _show_page(self, k: int):
+        """Porta la pagina k in vista se non si vede (senza cambiare lo zoom)."""
+        if self._grid_mode():
+            return
+        page = QRectF(k * self.scene.frame_w, 0, self.scene.frame_w, self.scene.frame_h)
+        visible = self.view.mapToScene(self.view.viewport().rect()).boundingRect()
+        if not visible.contains(page.center()):
+            self.view.centerOn(page.center())
+
+    def _trim_page_lists_to_frames(self):
+        """Toglie le impostazioni delle pagine che non ci sono più (le pagine nuove partono da quelle comuni)."""
+        n = self.scene.num_frames
+        for values in self._page_lists():
+            del values[n:]
+        del self.scene.page_seams[max(0, n - 1):]
+        self._trim_page_lists()
 
     def _insert_page_at(self, i: int):
         """Inserisce una pagina vuota in posizione i (0 = all'inizio): le pagine da i in poi scorrono a destra."""
@@ -56,19 +87,16 @@ class PagesMixin:
             seams = self.scene.page_seams
             seams.extend([None] * (i + 1 - len(seams)))
             seams[i] = True
-        if self.get_canvas_photos():
-            # La pagina nuova resta vuota (copertina, testo…): il prossimo ridisegno non ci sposta foto
-            counts = self.scene.page_counts
-            counts.extend([None] * (i + 1 - len(counts)))
-            counts[i] = 0
         self._seam_added_frames = None
         self._set_frames_silently(n + 1)
+        self.scene.active_page = i
         if inside:
-            self._relayout_keep()
+            self._relayout_pages([i])
             self.statusBar().showMessage(f"Nuova pagina {i + 1} aggiunta alle pagine «a cavallo»", 5000)
         else:
-            self.statusBar().showMessage(f"Nuova pagina {i + 1} aggiunta, vuota. Per riempirla di foto: "
-                                         "clic destro → Foto in questa pagina → Automatico", 6000)
+            self.statusBar().showMessage(f"Nuova pagina {i + 1} aggiunta, vuota: trascinaci delle foto o "
+                                         "aggiungile dalla libreria", 6000)
+        self._sync_page_panel()
         self._schedule_commit()
 
     def _insert_page_after(self, k: int):
@@ -77,8 +105,8 @@ class PagesMixin:
     def _duplicate_page(self, k: int):
         """
         Copia la pagina k subito dopo di lei, con foto, testi, forme e impostazioni della pagina.
-        Con una disposizione per ogni pagina le foto copiate restano nella disposizione della pagina nuova;
-        con la tela continua diventano foto libere, così la copia resta identica.
+        Le foto copiate restano nella disposizione della pagina nuova; con «A cavallo» o «Scala» su tutta
+        la tela diventano foto libere, così la copia resta identica.
         """
         n = self.scene.num_frames
         if not (0 <= k < n):
@@ -90,8 +118,7 @@ class PagesMixin:
             self.statusBar().showMessage(f"La pagina {k + 1} è «a cavallo» e bloccata: sbloccala prima", 5000)
             return
         self._flush_pending_commit()
-        split = self._pages_split()
-        current = self._photo_pages() if split else {}
+        split = not self._canvas_mode() and not self.scene.joined(k) and not self.scene.joined(k - 1)
         inside = [it for it in self._all_elements() if self._page_of(it) == k]
         fw = self.scene.frame_w
         # Le pagine dopo k scorrono a destra; le impostazioni della pagina k valgono anche per la copia
@@ -131,22 +158,12 @@ class PagesMixin:
             copies.append(dup)
 
         if split:
-            # Ordine delle foto per pagina, con le copie nella pagina nuova: ogni pagina fissa le sue
-            by_page = [[] for _ in range(n + 1)]
-            for p in self._layout_photos():
-                if p in copies:
-                    by_page[k + 1].append(p)
-                else:
-                    page = current.get(p.uid, n - 1)
-                    by_page[page + 1 if page > k else page].append(p)
-            counts = self.scene.page_counts
-            counts.extend([None] * (n + 1 - len(counts)))
-            counts[k] = len(by_page[k])
-            counts[k + 1] = len(by_page[k + 1])
-            self._trim_page_lists()
-            for i, p in enumerate(p for page in by_page for p in page):
-                p.layout_index = i
-            self._relayout_keep()
+            # Le copie in fondo all'ordine delle foto: la disposizione le tiene nella pagina nuova
+            index = max([p.layout_index for p in self.get_canvas_photos()], default=0) + 1
+            for i, p in enumerate(sorted((c for c in copies if isinstance(c, PhotoItem)), key=lambda c: c.layout_index)):
+                p.layout_index = index + i
+        self.scene.active_page = k + 1
+        self._sync_page_panel()
         self.scene.clearSelection()
         self._update_canvas_count()
         self.statusBar().showMessage(f"Pagina {k + 1} duplicata: la copia è la pagina {k + 2}", 4000)
@@ -229,6 +246,8 @@ class PagesMixin:
         self._trim_page_lists()
         self._seam_added_frames = None
         self._set_frames_silently(n - 1)
+        self.scene.active_page = min(k, self.scene.num_frames - 1)
+        self._sync_page_panel()
         self._update_canvas_count()
         self.statusBar().showMessage(f"Pagina {k + 1} eliminata", 3000)
         self._schedule_commit()
@@ -285,6 +304,8 @@ class PagesMixin:
         photos = sorted(self.get_canvas_photos(), key=lambda p: (self._page_of(p), p.layout_index, p.uid))
         for i, p in enumerate(photos):
             p.layout_index = i
+        self.scene.active_page = new_pos.get(self.scene.active_page, self.scene.active_page)
+        self._sync_page_panel()
         self.scene.update()
         self._schedule_commit()
         return True
@@ -309,25 +330,12 @@ class PagesMixin:
     # ---------- Impostazioni pagina per pagina (numero di foto, disposizione) ----------
     def _page_lists(self) -> list:
         """Elenchi con un valore per pagina (None = come le altre), da tenere allineati alle pagine."""
-        return [self.scene.page_counts, self.scene.page_layouts, self.scene.page_seams, self.scene.page_locks]
+        return [self.scene.page_layouts, self.scene.page_seams, self.scene.page_locks, self.scene.page_bgs]
 
     def _trim_page_lists(self):
         for values in self._page_lists():
             while values and values[-1] is None:
                 values.pop()
-
-    def _apply_page_setting(self):
-        """Dopo una scelta su una singola pagina: ridispone, accendendo la divisione per pagina se serve."""
-        if self.current_layout_mode in self.CROSS_PAGE_MODES:
-            name = self.scene.layout_names.get(self.current_layout_mode, "")
-            self.statusBar().showMessage(f"Con «{name}» le scelte per singola pagina non valgono: "
-                                         "scegli un'altra disposizione nel pannello", 6000)
-        elif not self.chk_per_frame.isChecked():
-            self.chk_per_frame.setChecked(True)  # Senza, le foto non si dividono per pagina
-        else:
-            self._relayout_keep()
-        self.scene.update()
-        self._schedule_commit()
 
     # ---------- Lucchetto ----------
     def _set_page_lock(self, k: int, on: bool):
@@ -346,16 +354,12 @@ class PagesMixin:
         for it in inside:
             it.set_page_locked(on)
         if not on:
-            # Le foto tornano nella disposizione là dove sono: ogni pagina sbloccata fissa il suo numero di foto
+            # Le foto tornano nella disposizione là dove sono, nell'ordine delle pagine
             photos = sorted(self._layout_photos(), key=lambda p: (self._page_of(p), p.layout_index, p.uid))
             for i, p in enumerate(photos):
                 p.layout_index = i
-            if self._pages_split():
-                counts = self.scene.page_counts
-                counts.extend([None] * (b + 1 - len(counts)))
-                for f in range(a, b + 1):
-                    counts[f] = sum(1 for p in photos if self._page_of(p) == f)
         self._trim_page_lists()
+        self._sync_page_panel()
         self.scene.update()
         pages = f"Pagina {a + 1}" if a == b else f"Pagine {a + 1}–{b + 1}"
         if on:
@@ -383,8 +387,16 @@ class PagesMixin:
         seams.extend([None] * (k + 1 - len(seams)))
         seams[k] = True if on else None
         self._trim_page_lists()
-        self._apply_page_setting()
-        if self.current_layout_mode not in self.CROSS_PAGE_MODES:
+        if self._canvas_mode():
+            name = self.scene.layout_names.get(self.current_layout_mode, "")
+            self.statusBar().showMessage(f"Con «{name}» su tutta la tela le pagine «a cavallo» valgono quando "
+                                         "torni alle pagine separate", 6000)
+        else:
+            self._relayout_pages([k, k + 1])
+        self._sync_page_panel()
+        self.scene.update()
+        self._schedule_commit()
+        if not self._canvas_mode():
             if on:
                 a, b = next(g for g in self.scene.seam_groups() if g[0] <= k <= g[1])
                 self.statusBar().showMessage(f"Pagine {a + 1}–{b + 1} unite «a cavallo»: le foto attraversano "
@@ -411,15 +423,24 @@ class PagesMixin:
         menu.setToolTipsVisible(True)
 
     def _set_page_layout(self, k: int, mode: Optional[str], style: Optional[str] = None):
-        """Disposizione propria della pagina k (None = come le altre) e ridispone."""
+        """Disposizione della pagina k (None = torna alle impostazioni comuni) e ridispone solo lei."""
         if self.scene.page_locked(k):
             self.statusBar().showMessage(f"La pagina {k + 1} è bloccata: sbloccala prima", 5000)
             return
-        layouts = self.scene.page_layouts
-        layouts.extend([None] * (k + 1 - len(layouts)))
-        layouts[k] = {"mode": mode, "style": style} if mode else None
-        self._trim_page_lists()
-        self._apply_page_setting()
+        if self._canvas_mode():
+            self.current_layout_mode = self.page_default_mode  # Si torna alle pagine separate
+            self.apply_auto_layout()
+        if mode is None:
+            a, b = self._page_group(k)
+            for f in range(a, min(b + 1, len(self.scene.page_layouts))):
+                self.scene.page_layouts[f] = None
+            self._trim_page_lists()
+            self._relayout_pages([k])
+            self._sync_page_panel()
+            return
+        if mode == "cover":
+            self._make_room_for_cover(k)
+        self._set_page_settings(k, mode=mode, style=style, seed=random.randrange(1 << 30))
 
     def _fill_page_layout_menu(self, menu: QMenu, k: int):
         """Voci "Come le altre / Griglia / Mosaico (con gli stili) / …" per la pagina k."""
@@ -428,12 +449,9 @@ class PagesMixin:
         if self.scene.joined(k - 1) or self.scene.joined(k):
             note = menu.addAction("(Pagina «a cavallo»: vale quando la separi)")
             note.setEnabled(False)
-        elif k == 0 and self._cover_active():
-            note = menu.addAction("(Copertina accesa: vale quando la spegni)")
-            note.setEnabled(False)
-        same = menu.addAction(f"Come le altre ({names.get(self.current_layout_mode, '')})")
+        same = menu.addAction(f"Quella comune a tutte ({names.get(self._default_page_mode(), '')})")
         same.setCheckable(True)
-        same.setChecked(current is None)
+        same.setChecked(not current)
         same.triggered.connect(lambda: self._set_page_layout(k, None))
         menu.addSeparator()
         for mode, text, tip in self.LAYOUTS:
@@ -484,36 +502,6 @@ class PagesMixin:
     def _rebuild_current_page_layout_menu(self):
         self.menu_page_layout.clear()
         self._fill_page_layout_menu(self.menu_page_layout, self._current_page())
-
-    def _set_page_count(self, k: int, value: Optional[int]):
-        """Fissa quante foto vanno nella pagina k (None = automatico) e ridispone."""
-        if self.scene.page_locked(k):
-            self.statusBar().showMessage(f"La pagina {k + 1} è bloccata: sbloccala prima", 5000)
-            return
-        counts = self.scene.page_counts
-        counts.extend([None] * (k + 1 - len(counts)))
-        counts[k] = value
-        self._trim_page_lists()
-        self._apply_page_setting()
-
-    def _fill_page_count_menu(self, menu: QMenu, k: int):
-        """Voci "Automatico / Nessuna / 1…12" per scegliere quante foto vanno nella pagina k."""
-        current = self.scene.page_counts[k] if k < len(self.scene.page_counts) else None
-        per_page = self.spin_per_page.value()
-        auto = menu.addAction(f"Automatico ({per_page} per pagina)" if per_page else "Automatico (parti uguali)")
-        auto.setCheckable(True)
-        auto.setChecked(current is None)
-        auto.triggered.connect(lambda: self._set_page_count(k, None))
-        menu.addSeparator()
-        for v in range(0, 13):
-            act = menu.addAction("Nessuna foto" if v == 0 else ("1 foto" if v == 1 else f"{v} foto"))
-            act.setCheckable(True)
-            act.setChecked(current == v)
-            act.triggered.connect(lambda _c=False, val=v: self._set_page_count(k, val))
-
-    def _rebuild_current_page_count_menu(self):
-        self.menu_page_count.clear()
-        self._fill_page_count_menu(self.menu_page_count, self._current_page())
 
     # ---------- Anteprima carosello ----------
     def _render_page_previews(self, max_side: int = 1200) -> List[QPixmap]:

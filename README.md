@@ -48,12 +48,21 @@ Photos can be cut out by hand: in the crop window, **Shape** mode lets you click
 original photo untouched, can be edited again at any time, and makes the photo's border and shadow follow the
 subject like a sticker. **Save shape as PNG** writes the subject alone, at full resolution, with a transparent background.
 
-Photos are arranged automatically by one of eleven **layouts**: Grid, Mosaic, **Justified** (full-width rows that keep
-each photo's real proportions), **Tree** (the page split in two, then each half again, until every photo has a box close
+Every page has its own photos and its own **layout**: Grid, Mosaic, **Justified** (full-width rows that keep each
+photo's real proportions), **Tree** (the page split in two, then each half again, until every photo has a box close
 to its own shape; the *Golden* style turns it into a golden-ratio spiral), **Bento** (boxes of different sizes on a
-grid: big, wide, tall and small), Rows, Columns, Polaroid, Film strip, Straddle (continuous rows across the page seams)
-and **Stair** (overlapping photos stepping down diagonally, the last one of each page spilling into the next).
-**Full-page cover** puts the first photo alone on page 1, edge to edge, and lays out the others from page 2.
+grid: big, wide, tall and small), Rows, Columns, Polaroid, Film strip and **Cover** (one photo alone, edge to edge;
+the page's other photos move to the next page). Click a page to make it the current one (it is outlined): the
+**Page** panel on the left changes only that page (layout, style, spacing, margin, straddle with the next page,
+clear the page), and **Apply to all** gives its settings to every page that is not locked. Photos stay on their page
+until you drag them to another one. Under **Whole project**, Straddle (continuous rows across all the page seams) and
+**Stair** (overlapping photos stepping down diagonally, the last one of each page spilling into the next) span every
+page, and **Redistribute** splits all the photos again among the pages, in equal parts or N per page.
+The **Background** (solid, gradient or blurred photo) also belongs to the current page, with *Apply to all pages*.
+
+The library can follow a **folder**: *Folder…* next to *Add photos* links one, the library shows all its photos and
+videos (not those in subfolders) in the order they arrived, and files added to the folder later appear by themselves,
+in the library only. The link is saved with the project.
 
 ## Download
 
@@ -178,8 +187,9 @@ scrollr/
   window/
     main_window.py      MainWindow: state, canvas format, drag & drop
     ui.py, panels.py    UI construction
-    library.py          photo library
-    layouts.py          automatic layouts (grid, mosaic, justified, tree, bento, polaroid, film strip, straddle, stair…), cover
+    library.py          photo library, linked folder
+    layouts.py          automatic layouts (grid, mosaic, justified, tree, bento, polaroid, film strip, cover, straddle,
+                        stair…), per-page settings and the Page panel
     inspector.py        editing selected items, align and distribute
     text.py, pages.py   carousel texts and pages
     shapes.py           inserting shapes and editing their fill, border and opacity

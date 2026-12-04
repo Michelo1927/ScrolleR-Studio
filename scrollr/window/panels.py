@@ -31,9 +31,33 @@ class PanelsMixin:
         self.lbl_library_count = self._label("", "Hint")
         self._section_header(lay, "Foto e video" if VIDEO_SUPPORTED else "Foto", self.lbl_library_count)
 
-        lay.addWidget(self._button("Aggiungi foto e video" if VIDEO_SUPPORTED else "Aggiungi foto",
-                                   self.open_file_dialog, "plus",
-                                   tooltip=kb("Ctrl+O — puoi anche trascinarli sulla tela")))
+        add_row = QHBoxLayout()
+        add_row.setSpacing(6)
+        add_row.addWidget(self._button("Aggiungi foto e video" if VIDEO_SUPPORTED else "Aggiungi foto",
+                                       self.open_file_dialog, "plus",
+                                       tooltip=kb("Ctrl+O — puoi anche trascinarli sulla tela")), 1)
+        self.btn_link_folder = self._button("Cartella…", lambda *_: self.link_library_folder(), "folder",
+                                            tooltip="Collega una cartella: nella libreria compaiono tutte le sue "
+                                                    "foto e i suoi video,\ne quelli che ci aggiungi dopo arrivano "
+                                                    "da soli (solo in libreria, non sulla tela)")
+        add_row.addWidget(self.btn_link_folder)
+        lay.addLayout(add_row)
+        # Cartella collegata: nome (percorso nel suggerimento) e Scollega
+        self.folder_box = QWidget()
+        fb = QHBoxLayout(self.folder_box)
+        fb.setContentsMargins(2, 0, 0, 0)
+        fb.setSpacing(6)
+        folder_icon = QLabel()
+        folder_icon.setPixmap(icon_pixmap("folder", THEME["accent"], 16))
+        fb.addWidget(folder_icon)
+        self.lbl_folder = self._label("", "FieldLabel")
+        self.lbl_folder.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        fb.addWidget(self.lbl_folder, 1)
+        btn_unlink = self._button("Scollega", lambda *_: self.unlink_library_folder(), obj="Ghost",
+                                  tooltip="La libreria resta com'è, ma non segue più la cartella")
+        fb.addWidget(btn_unlink)
+        self.folder_box.setVisible(False)
+        lay.addWidget(self.folder_box)
 
         self.library_stack = QStackedWidget()
         drop = DropZone()
@@ -112,26 +136,35 @@ class PanelsMixin:
         lay.addWidget(self._divider())
         lay.addSpacing(2)
 
-        # --- Disposizione ---
-        self._section_header(lay, "Disposizione")
+        # --- Pagina corrente: disposizione, spaziatura e margine valgono solo per lei ---
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(2)
+        self.lbl_page_title = self._label("Pagina 1", "SectionTitle")
+        head.addWidget(self.lbl_page_title)
+        self.lbl_page_of = self._label("", "Hint")
+        head.addWidget(self.lbl_page_of)
+        head.addStretch()
+        self.btn_page_prev = self._icon_button("chevron_left", "Pagina precedente", lambda: self._step_active_page(-1))
+        self.btn_page_next = self._icon_button("chevron_right", "Pagina successiva", lambda: self._step_active_page(1))
+        self.btn_page_lock = self._icon_button("lock", "", lambda: self._toggle_page_lock(self._current_page()))
+        for b in (self.btn_page_prev, self.btn_page_next, self.btn_page_lock):
+            b.setIconSize(QSize(16, 16))
+            head.addWidget(b)
+        lay.addLayout(head)
+        self.lbl_page_note = self._label("", "Hint")
+        self.lbl_page_note.setWordWrap(True)
+        self.lbl_page_note.setVisible(False)
+        lay.addWidget(self.lbl_page_note)
+
         tiles = QGridLayout()
         tiles.setSpacing(4)
         self.layout_group = QButtonGroup(self)
         self.layout_group.setExclusive(True)
         self.layout_tiles: Dict[str, QToolButton] = {}
-        for i, (mode, text, tip) in enumerate(self.LAYOUTS):
-            tile = QToolButton()
-            tile.setObjectName("LayoutTile")
-            tile.setText(text)
-            tile.setToolTip(tip)
-            icon_name = "seam" if mode == "scrl_seam" else mode
-            tile.setIcon(make_icon(icon_name, THEME["muted"], 22, on_color=THEME["text"]))
-            tile.setIconSize(QSize(22, 22))
-            tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            tile.setCheckable(True)
-            tile.setCursor(Qt.CursorShape.PointingHandCursor)
-            tile.setFixedHeight(50)
-            tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        page_modes = [m for m in self.LAYOUTS if m[0] not in self.CROSS_PAGE_MODES]
+        for i, (mode, text, tip) in enumerate(page_modes):
+            tile = self._layout_tile(mode, text, tip + "\n(Solo per la pagina corrente)")
             tile.clicked.connect(lambda _checked=False, m=mode: self._on_layout_button(m))
             self.layout_group.addButton(tile)
             self.layout_tiles[mode] = tile
@@ -203,25 +236,51 @@ class PanelsMixin:
         self.polaroid_box.setVisible(False)
         lay.addWidget(self.polaroid_box)
 
-        self.chk_cover = ToggleSwitch("Copertina a tutta pagina")
-        self.chk_cover.setToolTip(
-            "La prima foto da sola nella pagina 1, a tutta pagina e senza margini:\n"
-            "è la slide che fa fermare chi scorre. Le altre foto vanno nelle pagine dopo."
-        )
-        self.chk_cover.toggled.connect(self._on_cover_toggled)
-        lay.addWidget(self.chk_cover)
+        lay.addSpacing(4)
+        self.slider_gap = self._make_slider(lay, "Spaziatura", 0, 80, 16, " px", resettable=True)
+        self.slider_gap.valueChanged.connect(self._on_page_spacing_changed)
+        self.slider_margin = self._make_slider(lay, "Margine", 0, 120, 24, " px", resettable=True)
+        self.slider_margin.valueChanged.connect(self._on_page_spacing_changed)
 
-        self.chk_per_frame = ToggleSwitch("Una disposizione per ogni pagina")
-        self.chk_per_frame.setChecked(True)
-        self.chk_per_frame.setToolTip(
-            "Con più pagine, distribuisce le foto tra le pagine senza tagliarle sulle giunzioni.\n"
-            "Spegni per disporre le foto su tutta la tela continua.\n"
-            "(A cavallo e Scala usano sempre la tela continua.)"
-        )
-        self.chk_per_frame.toggled.connect(self._relayout_keep)
-        lay.addWidget(self.chk_per_frame)
+        self.chk_page_join = ToggleSwitch("A cavallo con la pagina dopo")
+        self.chk_page_join.setToolTip("Unisce questa pagina alla successiva: righe di foto continue che\n"
+                                      "attraversano la giunzione, così scorrendo le pagine restano legate")
+        self.chk_page_join.toggled.connect(self._on_page_join_toggled)
+        lay.addWidget(self.chk_page_join)
 
-        # Foto per pagina: Auto = divise in parti uguali tra le pagine, N = pagine calcolate da sole
+        page_btns = QHBoxLayout()
+        page_btns.setSpacing(6)
+        self.btn_apply_all = self._button("Applica a tutte", self._apply_page_to_all, obj="Ghost",
+                                          tooltip="Disposizione, spaziatura e margine di questa pagina\n"
+                                                  "per tutte le pagine (non quelle bloccate)")
+        self.btn_clear_page = self._button("Svuota pagina", lambda: self._clear_page(), obj="Ghost",
+                                           tooltip="Toglie foto, testi e forme di questa pagina (Ctrl+Z li riporta)")
+        page_btns.addWidget(self.btn_apply_all)
+        page_btns.addWidget(self.btn_clear_page)
+        lay.addLayout(page_btns)
+
+        lay.addSpacing(2)
+        lay.addWidget(self._divider())
+        lay.addSpacing(2)
+
+        # --- Tutto il progetto: disposizioni che attraversano le pagine e ridistribuzione delle foto ---
+        self._section_header(lay, "Tutto il progetto")
+        lay.addWidget(self._label("Su tutta la tela, attraverso le pagine", "FieldLabel"))
+        cross = QHBoxLayout()
+        cross.setSpacing(4)
+        self.canvas_mode_tiles: Dict[str, QToolButton] = {}
+        for mode, text, tip in self.LAYOUTS:
+            if mode not in self.CROSS_PAGE_MODES:
+                continue
+            tile = self._layout_tile(mode, text, tip + "\n(Per tutte le pagine; di nuovo per tornare alle "
+                                                      "pagine separate)")
+            tile.clicked.connect(lambda _checked=False, m=mode: self._on_canvas_mode_button(m))
+            self.canvas_mode_tiles[mode] = tile
+            cross.addWidget(tile)
+        cross.addStretch()
+        lay.addLayout(cross)
+
+        # Ridistribuisci: tutte le foto di nuovo divise tra le pagine (Auto = parti uguali)
         self.per_page_box = QWidget()
         pp = QHBoxLayout(self.per_page_box)
         pp.setContentsMargins(0, 0, 0, 0)
@@ -235,28 +294,40 @@ class PanelsMixin:
         self.spin_per_page.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.spin_per_page.setFixedWidth(56)
         self.spin_per_page.setToolTip(
-            "Auto = le foto si dividono in parti uguali tra le pagine impostate.\n"
-            "Un numero = ogni pagina ne contiene al massimo tante e le pagine si calcolano da sole.\n"
-            "Per una singola pagina: clic destro sulla pagina → Foto in questa pagina."
+            "Auto = le foto si dividono in parti uguali tra le pagine che ci sono.\n"
+            "Un numero = ogni pagina ne contiene tante e le pagine si calcolano da sole."
         )
-        self.spin_per_page.valueChanged.connect(self._on_per_page_changed)
         pp.addWidget(self._icon_button("minus", "Una foto in meno per pagina", lambda: self.spin_per_page.stepBy(-1)))
         pp.addWidget(self.spin_per_page)
         pp.addWidget(self._icon_button("plus", "Una foto in più per pagina", lambda: self.spin_per_page.stepBy(1)))
-        self.chk_per_frame.toggled.connect(self.per_page_box.setEnabled)
         lay.addWidget(self.per_page_box)
-
-        lay.addSpacing(4)
-        self.slider_gap = self._make_slider(lay, "Spaziatura", 0, 80, 16, " px", resettable=True)
-        self.slider_gap.valueChanged.connect(self._relayout_keep)
-        self.slider_margin = self._make_slider(lay, "Margine", 0, 120, 24, " px", resettable=True)
-        self.slider_margin.valueChanged.connect(self._relayout_keep)
+        self.btn_redistribute = self._button("Ridistribuisci le foto tra le pagine", self.redistribute_photos,
+                                             obj="Ghost",
+                                             tooltip="Tutte le foto, nell'ordine, di nuovo divise tra le pagine.\n"
+                                                     "Le pagine bloccate restano come sono (Ctrl+Z per annullare)")
+        lay.addWidget(self.btn_redistribute)
 
         lay.addSpacing(2)
         lay.addWidget(self._divider())
         lay.addSpacing(2)
         self._build_overlay_block(lay)
         return panel
+
+    def _layout_tile(self, mode: str, text: str, tip: str) -> QToolButton:
+        """Riquadro con icona e nome di una disposizione."""
+        tile = QToolButton()
+        tile.setObjectName("LayoutTile")
+        tile.setText(text)
+        tile.setToolTip(tip)
+        icon_name = "seam" if mode == "scrl_seam" else mode
+        tile.setIcon(make_icon(icon_name, THEME["muted"], 22, on_color=THEME["text"]))
+        tile.setIconSize(QSize(22, 22))
+        tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        tile.setCheckable(True)
+        tile.setCursor(Qt.CursorShape.PointingHandCursor)
+        tile.setFixedHeight(50)
+        tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        return tile
 
     def _build_overlay_block(self, lay: QVBoxLayout):
         """Numero di pagina e indicatore «scorri»: si aggiornano da soli quando cambiano le pagine."""

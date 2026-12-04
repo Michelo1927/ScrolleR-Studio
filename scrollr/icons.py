@@ -148,6 +148,16 @@ def icon_pixmap(name: str, color: str, size: int) -> QPixmap:
         rr(8, 9, 8, 6.5, 1.2)
         clear(13, 14.5, 8, 6.5)
         rr(13, 14.5, 8, 6.5, 1.2, brush=tint)
+    elif name == "cover":
+        # Una foto sola che riempie tutta la pagina
+        rr(5, 3, 14, 18, 1.6, brush=tint)
+        poly((5.5, 17), (9.5, 12.5), (12.5, 15.5), (14.5, 13.5), (18.5, 17))
+        p.drawEllipse(QPointF(14.6, 8), 1.5, 1.5)
+    elif name == "folder":
+        # Cartella collegata alla libreria
+        p.drawPolygon(QPolygonF([QPointF(3.5, 6.5), QPointF(9.5, 6.5), QPointF(11.5, 8.5), QPointF(20.5, 8.5),
+                                 QPointF(20.5, 18.5), QPointF(3.5, 18.5)]))
+        line(3.5, 11, 20.5, 11)
     elif name == "plus":
         line(12, 5, 12, 19)
         line(5, 12, 19, 12)

@@ -776,15 +776,17 @@ class PhotoItem(QGraphicsObject):
 
     def effective_shadow(self) -> int:
         """Ombra disegnata: quella della foto o, per le Polaroid, quella della disposizione se è più forte."""
-        if self.frame == "polaroid":
-            return max(self.shadow, int(getattr(self.scene(), "polaroid_shadow", 0) or 0))
+        scene = self.scene()
+        if self.frame == "polaroid" and hasattr(scene, "polaroid_look"):
+            return max(self.shadow, scene.polaroid_look(self)[0])  # Della pagina in cui si trova
         return self.shadow
 
     def polaroid_depth(self) -> float:
         """Rilievo 3D delle Polaroid (0..1), dalla disposizione; 0 per le altre foto."""
-        if self.frame != "polaroid":
+        scene = self.scene()
+        if self.frame != "polaroid" or not hasattr(scene, "polaroid_look"):
             return 0.0
-        return max(0, min(100, int(getattr(self.scene(), "polaroid_depth", 0) or 0))) / 100.0
+        return max(0, min(100, scene.polaroid_look(self)[1])) / 100.0
 
     SHADOW_STEPS = 12
     SHADOW_MAX_PX = 512  # Lato massimo dell'ombra pronta (~1 MB): è sfumata, ingrandita non si nota

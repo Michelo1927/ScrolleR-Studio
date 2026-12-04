@@ -7,7 +7,6 @@ from PyQt6.QtWidgets import QColorDialog
 
 from scrollr.canvas.caption_item import CaptionItem
 from scrollr.canvas.text_item import TextItem
-from scrollr.theme import is_light
 
 
 class TextMixin:
@@ -30,7 +29,7 @@ class TextMixin:
             at = None  # Da pulsante o menu Qt passa lo stato "checked" (False), non una posizione
         t = self._spawn_text_item()
         sc = self.scene
-        dark_bg = sc.bg_mode == "blur" or not is_light(sc.bg_color)
+        dark_bg = sc.page_is_dark(self._current_page())
         t.color = QColor("#FFFFFF") if dark_bg else QColor("#1A1A1A")
         t.shadow = dark_bg
         # Etichetta in contrasto col testo: scura dietro il testo bianco, chiara dietro quello scuro

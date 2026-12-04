@@ -22,7 +22,12 @@ class MissingMixin:
         paths = [p.image_path for p in self.get_canvas_photos()] + list(self._missing_library)
         if self.scene.bg_blur_path:
             paths.append(self.scene.bg_blur_path)
+        paths += self._page_bg_paths()
         return [p for p in dict.fromkeys(paths) if not IMAGE_CACHE.has(p)]
+
+    def _page_bg_paths(self) -> List[str]:
+        """Foto usate come sfondo sfocato di una pagina."""
+        return [bg["blur_path"] for bg in self.scene.page_bgs if bg and bg.get("blur_path")]
 
     def _missing_on_canvas(self) -> int:
         return sum(1 for p in self.get_canvas_photos() if p.is_missing)
@@ -144,6 +149,9 @@ class MissingMixin:
                 p.update()
         if self.scene.bg_blur_path in mapping:
             self.scene.bg_blur_path = mapping[self.scene.bg_blur_path]
+        for bg in self.scene.page_bgs:
+            if bg and bg.get("blur_path") in mapping:
+                bg["blur_path"] = mapping[bg["blur_path"]]
         self._missing_library = [p for p in self._missing_library if p not in mapping]
 
         # Libreria: il nuovo percorso prende il posto del vecchio (o si aggiunge, se era mancante)
@@ -176,6 +184,8 @@ class MissingMixin:
             canvas = dict(snap["canvas"])
             if canvas.get("bg_blur_path") in mapping:
                 canvas["bg_blur_path"] = mapping[canvas["bg_blur_path"]]
+            canvas["page_bgs"] = [dict(bg, blur_path=mapping.get(bg.get("blur_path"), bg.get("blur_path")))
+                                  if bg else bg for bg in canvas.get("page_bgs", [])]
             return {"canvas": canvas,
                     "items": [dict(s, path=mapping.get(s["path"], s["path"])) for s in snap["items"]],
                     "texts": snap.get("texts", []),
@@ -184,7 +194,7 @@ class MissingMixin:
 
         # Copie nuove degli snapshot: quello salvato resta diverso, così il progetto risulta da salvare
         self._history = [remap_snap(s) for s in self._history]
-        self.scene._blur_cache = None
+        self.scene._blur_cache = {}
         self.scene.update()
         self._update_library_ui()
         self._update_canvas_count()
@@ -199,7 +209,8 @@ class MissingMixin:
         self._flush_pending_commit()
         sources = [p for p in dict.fromkeys(
             list(self.loaded_library) + [p.image_path for p in self.get_canvas_photos()]
-            + ([self.scene.bg_blur_path] if self.scene.bg_blur_path else [])) if os.path.isfile(p)]
+            + ([self.scene.bg_blur_path] if self.scene.bg_blur_path else []) + self._page_bg_paths())
+            if os.path.isfile(p)]
         if not sources:
             QMessageBox.information(self, "Raccogli progetto", "Non ci sono foto da raccogliere.")
             return
@@ -241,6 +252,10 @@ class MissingMixin:
         for old, new in mapping.items():
             IMAGE_CACHE.alias(old, new)
         self._remap_paths(mapping)
+        if self.library_folder:
+            self._unwatch_library_folder()  # La copia raccolta non segue la cartella di partenza
+            self.library_folder = ""
+            self._update_folder_ui()
         project_file = os.path.join(target, os.path.basename(target) + PROJECT_EXT)
         if not self._write_project(project_file):
             return

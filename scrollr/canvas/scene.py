@@ -1,7 +1,7 @@
 """Scena del collage: pagine, sfondo, numeri di pagina, guide e snap."""
 from typing import Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import Qt, QRectF, QPointF
+from PyQt6.QtCore import Qt, QRectF, QPointF, pyqtSignal
 from PyQt6.QtGui import (
     QPixmap, QPainter, QPen, QColor, QBrush, QFont, QFontMetricsF, QPainterPath, QPolygonF, QTransform, QLinearGradient
 )
@@ -44,6 +44,8 @@ class CollageScene(QGraphicsScene):
     La scena è più grande della tela, così si può fare pan/zoom e recuperare foto finite fuori.
     """
     DOT_SPACING = 24
+    LABEL_HEIGHT = 22  # Pixel sullo schermo sopra la pagina in cui sta la sua etichetta (cliccabile)
+    page_clicked = pyqtSignal(int)  # Clic su una pagina o sulla sua etichetta: diventa la pagina corrente
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -54,15 +56,19 @@ class CollageScene(QGraphicsScene):
         self.frame_w = 1080
         self.frame_h = 1440  # Default 3:4
         self.num_frames = 1
-        # Foto fissate pagina per pagina (None = automatico); vale con "Una disposizione per ogni pagina"
+        # Foto ordinate di ogni pagina, scritte nel progetto per chi lo riapre altrove (il desktop non le usa)
         self.page_counts: List[Optional[int]] = []
-        # Disposizione propria di una pagina, es. {"mode": "mosaic", "style": "left"} (None = come le altre)
+        # Impostazioni proprie di una pagina, es. {"mode": "mosaic", "style": "left", "gap": 16, "margin": 24,
+        # "shadow": 0, "depth": 0} (None = quelle comuni a tutte le pagine)
         self.page_layouts: List[Optional[dict]] = []
         # True in posizione k: le pagine k e k+1 sono unite «a cavallo» (le foto attraversano la giunzione)
         self.page_seams: List[Optional[bool]] = []
         # True in posizione k: pagina k bloccata col lucchetto (niente la cambia finché non si sblocca)
         self.page_locks: List[Optional[bool]] = []
         self.layout_names: Dict[str, str] = {}   # Nomi delle disposizioni per le etichette delle pagine
+        self.page_mode_of = None                  # Funzione pagina → disposizione in uso (dalla finestra)
+        self.active_page = 0                      # Pagina corrente: evidenziata, la modifica il pannello Pagina
+        self.press_pages: Dict[int, int] = {}     # Pagina di ogni foto selezionata all'ultimo clic (trascinamenti)
         self.bg_color = QColor("#FFFFFF")
         # Sfondo: "solid" = tinta unita, "gradient" = sfumatura tra due colori, "blur" = foto sfocata
         self.bg_mode = "solid"
@@ -71,6 +77,9 @@ class CollageScene(QGraphicsScene):
         self.bg_blur_path = ""
         self.bg_blur_amount = 50
         self.bg_dim = 15
+        # Sfondo proprio di una pagina, {"mode", "color", "color2", "direction", "blur_path", "blur_amount", "dim"}
+        # con i colori in #AARRGGBB (None = lo sfondo comune, che sotto le altre pagine continua da una all'altra)
+        self.page_bgs: List[Optional[dict]] = []
         # Numero di pagina e indicatore «scorri», disegnati sopra tutto ed esportati con le pagine
         self.page_numbers = False
         self.page_number_format = "slash"   # "slash" = 1/5, "of" = 1 di 5, "plain" = 1, "padded" = 01/05
@@ -82,7 +91,7 @@ class CollageScene(QGraphicsScene):
         # Disposizione Polaroid: ombra (0..100) e rilievo 3D (0..100) dei cartoncini
         self.polaroid_shadow = 0
         self.polaroid_depth = 0
-        self._blur_cache: Optional[Tuple[tuple, QPixmap]] = None
+        self._blur_cache: Dict[tuple, QPixmap] = {}  # Foto sfocate pronte, per foto, sfocatura e scurimento
         self.show_guides = True
         self.is_reel = False             # Progetto reel: sulle pagine 9:16 la guida mostra la zona sicura
         self.is_exporting = False
@@ -128,45 +137,77 @@ class CollageScene(QGraphicsScene):
             self._snap_x, self._snap_y = xs, ys
             self.update()
 
-    def blurred_background(self) -> Optional[QPixmap]:
-        """Foto di sfondo sfocata e scurita (calcolata su una versione piccola: è sfocata comunque)."""
-        if not self.bg_blur_path:
+    def common_background(self) -> dict:
+        """Lo sfondo comune a tutte le pagine, nella forma di uno sfondo di pagina."""
+        return {"mode": self.bg_mode, "color": self.bg_color.name(QColor.NameFormat.HexArgb),
+                "color2": self.bg_color2.name(QColor.NameFormat.HexArgb), "direction": self.bg_direction,
+                "blur_path": self.bg_blur_path, "blur_amount": self.bg_blur_amount, "dim": self.bg_dim}
+
+    def own_background(self, k: int) -> Optional[dict]:
+        """Lo sfondo proprio della pagina k (None = usa quello comune)."""
+        own = self.page_bgs[k] if 0 <= k < len(self.page_bgs) else None
+        return own if own else None
+
+    def page_background(self, k: int) -> dict:
+        """Lo sfondo in uso nella pagina k."""
+        bg = self.common_background()
+        own = self.own_background(k)
+        if own:
+            bg.update({key: v for key, v in own.items() if key in bg and v is not None})
+        return bg
+
+    def page_is_dark(self, k: int) -> bool:
+        """La pagina k ha uno sfondo scuro (o una foto sfocata): i testi nuovi vengono bianchi."""
+        bg = self.page_background(k)
+        return bg["mode"] == "blur" or not is_light(QColor(bg["color"]))
+
+    def blurred_background(self, path: Optional[str] = None, amount: Optional[int] = None,
+                           dim: Optional[int] = None) -> Optional[QPixmap]:
+        """Foto sfocata e scurita (calcolata su una versione piccola: è sfocata comunque); senza valori, quella comune."""
+        path = self.bg_blur_path if path is None else path
+        amount = self.bg_blur_amount if amount is None else amount
+        dim = self.bg_dim if dim is None else dim
+        if not path:
             return None
-        key = (self.bg_blur_path, self.bg_blur_amount, self.bg_dim)
-        if self._blur_cache is not None and self._blur_cache[0] == key:
-            return self._blur_cache[1]
-        src = IMAGE_CACHE.preview(self.bg_blur_path)
+        key = (path, amount, dim)
+        if key in self._blur_cache:
+            return self._blur_cache[key]
+        src = IMAGE_CACHE.preview(path)
         if src.isNull():
             try:
-                src = IMAGE_CACHE.load(self.bg_blur_path)
+                src = IMAGE_CACHE.load(path)
             except Exception:
                 return None
         img = qimage_to_pil(src.toImage()).convert("RGB")
         img.thumbnail((480, 480))
-        if self.bg_blur_amount > 0:
-            img = img.filter(ImageFilter.GaussianBlur(radius=self.bg_blur_amount / 4.0))
-        if self.bg_dim > 0:
-            img = ImageEnhance.Brightness(img).enhance(1.0 - self.bg_dim / 100.0)
+        if amount > 0:
+            img = img.filter(ImageFilter.GaussianBlur(radius=amount / 4.0))
+        if dim > 0:
+            img = ImageEnhance.Brightness(img).enhance(1.0 - dim / 100.0)
         pm = QPixmap.fromImage(pil_to_qimage(img))
-        self._blur_cache = (key, pm)
+        if len(self._blur_cache) > 24:
+            self._blur_cache.clear()
+        self._blur_cache[key] = pm
         return pm
 
-    def paint_canvas_background(self, painter: QPainter, rect: QRectF):
-        if self.bg_mode == "gradient":
-            if self.bg_direction == "horizontal":
+    def _paint_background(self, painter: QPainter, rect: QRectF, bg: dict):
+        """Disegna lo sfondo `bg` (tinta unita, sfumatura o foto sfocata) che riempie `rect`."""
+        color = QColor(bg["color"])
+        if bg["mode"] == "gradient":
+            if bg["direction"] == "horizontal":
                 grad = QLinearGradient(rect.topLeft(), rect.topRight())
-            elif self.bg_direction == "diagonal":
+            elif bg["direction"] == "diagonal":
                 grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
             else:
                 grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-            grad.setColorAt(0.0, self.bg_color)
-            grad.setColorAt(1.0, self.bg_color2)
+            grad.setColorAt(0.0, color)
+            grad.setColorAt(1.0, QColor(bg["color2"]))
             painter.fillRect(rect, QBrush(grad))
             return
-        if self.bg_mode == "blur":
-            pm = self.blurred_background()
+        if bg["mode"] == "blur":
+            pm = self.blurred_background(bg["blur_path"], int(bg["blur_amount"]), int(bg["dim"]))
             if pm is not None and pm.width() > 0 and pm.height() > 0:
-                # Copre tutta la tela (anche un carosello lungo) tagliando il necessario
+                # Copre tutto il riquadro (anche un carosello lungo) tagliando il necessario
                 scale = max(rect.width() / pm.width(), rect.height() / pm.height())
                 src_w, src_h = rect.width() / scale, rect.height() / scale
                 src = QRectF((pm.width() - src_w) / 2.0, (pm.height() - src_h) / 2.0, src_w, src_h)
@@ -175,7 +216,21 @@ class CollageScene(QGraphicsScene):
                 painter.drawPixmap(rect, pm, src)
                 painter.restore()
                 return
-        painter.fillRect(rect, self.bg_color)
+        painter.fillRect(rect, color)
+
+    def paint_canvas_background(self, painter: QPainter, rect: QRectF, page: Optional[int] = None):
+        """
+        Sfondo della tela in `rect`: quello comune su tutta la tela e, sopra, quello proprio delle pagine
+        che ne hanno uno. Con `page`, solo lo sfondo in uso in quella pagina (il campione del pulsante Sfondo).
+        """
+        if page is not None:
+            self._paint_background(painter, rect, self.page_background(page))
+            return
+        self._paint_background(painter, rect, self.common_background())
+        for k in range(min(self.num_frames, len(self.page_bgs))):
+            if self.own_background(k):
+                page_rect = QRectF(k * self.frame_w, 0, self.frame_w, self.frame_h)
+                self._paint_background(painter, page_rect, self.page_background(k))
 
     def drawBackground(self, painter: QPainter, rect: QRectF):
         if self.skip_background:
@@ -221,37 +276,74 @@ class CollageScene(QGraphicsScene):
         return groups
 
     def page_label(self, i: int) -> str:
-        """Etichetta sopra la pagina i: numero, disposizione propria e foto fissate."""
+        """Etichetta sopra la pagina i: numero e disposizione (il lucchetto, se bloccata, lo disegna a parte)."""
         label = f"Pagina {i + 1}" if self.num_frames > 1 else f"{self.frame_w} × {self.frame_h} px"
         group = next(g for g in self.seam_groups() if g[0] <= i <= g[1])
-        own = self.page_layouts[i] if i < len(self.page_layouts) else None
-        if self.page_locked(i):
-            label += "  ·  Bloccata"
-        if group[0] != group[1]:
+        mode = self.page_mode_of(i) if self.page_mode_of is not None else None
+        if group[0] != group[1] and mode not in ("scrl_seam", "stair"):
             label += f"  ·  A cavallo {group[0] + 1}–{group[1] + 1}"
-        elif own:
-            label += "  ·  " + self.layout_names.get(own["mode"], own["mode"])
-        fixed = self.page_counts[i] if i < len(self.page_counts) else None
-        if fixed is not None:
-            label += "  ·  Vuota" if fixed == 0 else (f"  ·  {fixed} foto" if fixed != 1 else "  ·  1 foto")
+        elif mode:
+            label += "  ·  " + self.layout_names.get(mode, mode)
         return label
 
-    def draw_page_label(self, painter: QPainter, pos: QPointF, i: int):
-        """Etichetta della pagina i in pixel dello schermo; una pagina bloccata ha davanti il lucchetto."""
-        painter.setPen(QColor(THEME["muted"]))
+    def draw_page_label(self, painter: QPainter, pos: QPointF, i: int, width: float = 0.0):
+        """
+        Etichetta della pagina i in pixel dello schermo, accorciata alla larghezza della pagina; una pagina
+        bloccata ha davanti il lucchetto, la pagina corrente è evidenziata.
+        """
+        current = i == self.active_page and self.num_frames > 1
+        font = QFont(painter.font())
+        font.setWeight(QFont.Weight.DemiBold if current else QFont.Weight.Normal)
+        painter.setFont(font)
+        painter.setPen(QColor(THEME["accent"] if current else THEME["muted"]))
         if self.page_locked(i):
             if self._lock_icon is None:
                 self._lock_icon = icon_pixmap("lock", THEME["accent"], 12)
             painter.drawPixmap(QPointF(pos.x(), pos.y() - 11), self._lock_icon)
             pos = QPointF(pos.x() + 16, pos.y())
-        painter.drawText(pos, self.page_label(i))
+            width -= 16
+        text = self.page_label(i)
+        if width > 0:
+            text = QFontMetricsF(font).elidedText(text, Qt.TextElideMode.ElideRight, max(0.0, width - 4))
+        painter.drawText(pos, text)
+
+    def page_at(self, pos: QPointF) -> Optional[int]:
+        """Pagina sotto il punto: sulla pagina o sulla sua etichetta, sopra la pagina (None = altrove)."""
+        if not 0 <= pos.x() < self.frame_w * self.num_frames:
+            return None
+        label = self.LABEL_HEIGHT / max(1e-6, self.display_scale)
+        if -label <= pos.y() <= self.frame_h:
+            return int(pos.x() // self.frame_w)
+        return None
+
+    def polaroid_look(self, item) -> Tuple[int, int]:
+        """Ombra e rilievo (0..100) delle Polaroid nella pagina dell'elemento: della pagina o comuni."""
+        # Il riquadro della foto, non boundingRect: quello dipende dall'ombra, che dipende da qui
+        page = int(item.mapRectToScene(QRectF(0, 0, item.cell_w, item.cell_h)).center().x() // self.frame_w)
+        own = self.page_layouts[page] if 0 <= page < len(self.page_layouts) else None
+        shadow, depth = self.polaroid_shadow, self.polaroid_depth
+        if own:
+            shadow = own.get("shadow", shadow) if own.get("shadow") is not None else shadow
+            depth = own.get("depth", depth) if own.get("depth") is not None else depth
+        return int(shadow or 0), int(depth or 0)
 
     def mousePressEvent(self, event):
         # Ricorda la pagina cliccata (su un elemento o sul vuoto): Incolla mette lì gli elementi copiati
         x = event.scenePos().x()
         if self.canvas_rect().contains(event.scenePos()):
             self.last_click_page = max(0, min(self.num_frames - 1, int(x // self.frame_w)))
+        page = self.page_at(event.scenePos())
+        on_label = page is not None and event.scenePos().y() < 0
+        if page is not None and event.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
+            self.page_clicked.emit(page)
+        if on_label and event.button() == Qt.MouseButton.LeftButton:
+            event.accept()  # Clic sull'etichetta: sceglie la pagina, non comincia una selezione
+            return
         super().mousePressEvent(event)
+        # Pagina di partenza delle foto selezionate: dopo un trascinamento si sa da quale pagina vengono
+        self.press_pages = {id(it): int(it.mapRectToScene(QRectF(0, 0, it.cell_w, it.cell_h)).center().x()
+                                        // self.frame_w)
+                            for it in self.selectedItems() if isinstance(it, PhotoItem)}
 
     # ---------- Numero di pagina e «scorri» ----------
     def page_number_text(self, i: int) -> str:
@@ -424,9 +516,17 @@ class CollageScene(QGraphicsScene):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
         painter.setFont(ui_font(11))
+        if self.num_frames > 1 and not self.grid_mode and 0 <= self.active_page < self.num_frames:
+            # Pagina corrente: un bordo del colore di accento intorno alla pagina
+            page_dev = t.mapRect(QRectF(self.active_page * self.frame_w, 0, self.frame_w, self.frame_h))
+            painter.setPen(QPen(QColor(THEME["accent"]), 2.0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(page_dev.adjusted(-1, -1, 1, 1))
         for i in range(self.num_frames if not self.grid_mode else 0):
             top_left = t.map(QPointF(i * self.frame_w, 0))
-            self.draw_page_label(painter, QPointF(top_left.x() + 1, top_left.y() - 8), i)
+            page_w = t.map(QPointF((i + 1) * self.frame_w, 0)).x() - top_left.x()
+            painter.setFont(ui_font(11))
+            self.draw_page_label(painter, QPointF(top_left.x() + 1, top_left.y() - 8), i, page_w)
 
         if not has_photos and not self.grid_mode:
             canvas_dev = t.mapRect(canvas_rect)

@@ -29,19 +29,20 @@ class HistoryMixin:
                 "frame_h": self.scene.frame_h,
                 "num_frames": self.scene.num_frames,
                 "bg_color": self.scene.bg_color.name(QColor.NameFormat.HexArgb),
-                "gap": self.slider_gap.value(),
-                "margin": self.slider_margin.value(),
-                "per_frame": self.chk_per_frame.isChecked(),
-                "per_page": self.spin_per_page.value(),
-                "page_counts": list(self.scene.page_counts),
+                "gap": self.layout_gap,          # Spaziatura e margine comuni (le pagine possono avere i loro)
+                "margin": self.layout_margin,
+                "per_frame": True,               # Ogni pagina ha le sue foto (la tela continua non c'è più)
+                "per_page": 0,
+                "page_counts": self._page_photo_counts_snapshot(),
                 "page_layouts": [dict(x) if x else None for x in self.scene.page_layouts],
                 "page_seams": list(self.scene.page_seams),
                 "page_locks": list(self.scene.page_locks),
                 "layout_mode": self.current_layout_mode,
+                "page_mode": self.page_default_mode,
                 "mosaic_style": self.mosaic_style,
                 "film_style": self.film_style,
                 "tree_style": self.tree_style,
-                "cover_page": self.cover_page,
+                "cover_page": False,             # Ora la copertina è la disposizione di una pagina
                 "polaroid_shadow": self.scene.polaroid_shadow,
                 "polaroid_depth": self.scene.polaroid_depth,
                 "layout_seed": self._layout_seed,
@@ -51,6 +52,7 @@ class HistoryMixin:
                 "bg_blur_path": self.scene.bg_blur_path,
                 "bg_blur_amount": self.scene.bg_blur_amount,
                 "bg_dim": self.scene.bg_dim,
+                "page_bgs": [dict(x) if x else None for x in self.scene.page_bgs],
                 "page_numbers": self.scene.page_numbers,
                 "page_number_format": self.scene.page_number_format,
                 "page_number_pos": self.scene.page_number_pos,
@@ -75,23 +77,17 @@ class HistoryMixin:
         self._seam_added_frames = None
         try:
             c = snap["canvas"]
-            widgets = (self.combo_ratio, self.spin_custom_w, self.spin_custom_h,
-                       self.spin_frames, self.slider_gap, self.slider_margin, self.chk_per_frame,
-                       self.spin_per_page)
+            widgets = (self.combo_ratio, self.spin_custom_w, self.spin_custom_h, self.spin_frames)
             for w in widgets:
                 w.blockSignals(True)
             self.combo_ratio.setCurrentIndex(c["ratio_index"])
             self.spin_custom_w.setValue(c["custom_w"])
             self.spin_custom_h.setValue(c["custom_h"])
             self.spin_frames.setValue(c["num_frames"])
-            self.slider_gap.setValue(c["gap"])
-            self.slider_margin.setValue(c["margin"])
-            self.chk_per_frame.setChecked(c["per_frame"])
-            self.spin_per_page.setValue(c.get("per_page", 0))
             for w in widgets:
                 w.blockSignals(False)
-            self.chk_per_frame.update()
-            self.per_page_box.setEnabled(c["per_frame"])
+            self.layout_gap = max(0, min(80, int(c.get("gap", 16))))
+            self.layout_margin = max(0, min(120, int(c.get("margin", 24))))
             self.custom_size_box.setVisible(self.ASPECT_RATIOS.get(self.combo_ratio.currentText()) is None)
 
             canvas_changed = (self.scene.frame_w, self.scene.frame_h, self.scene.num_frames) != \
@@ -109,6 +105,7 @@ class HistoryMixin:
             self.scene.bg_blur_path = c.get("bg_blur_path", "")
             self.scene.bg_blur_amount = c.get("bg_blur_amount", 50)
             self.scene.bg_dim = c.get("bg_dim", 15)
+            self.scene.page_bgs = [dict(x) if isinstance(x, dict) and x else None for x in c.get("page_bgs", [])]
             self.scene.page_numbers = c.get("page_numbers", False)
             self.scene.page_number_format = c.get("page_number_format", "slash")
             self.scene.page_number_pos = c.get("page_number_pos", "bc")
@@ -123,15 +120,23 @@ class HistoryMixin:
             self._refresh_bg_swatches()
             self.scene.update_canvas_rect()
             self.current_layout_mode = c["layout_mode"]
+            page_mode = c.get("page_mode") or (c["layout_mode"] if c["layout_mode"] not in self.CROSS_PAGE_MODES
+                                               else "grid")
+            self.page_default_mode = page_mode if page_mode not in self.CROSS_PAGE_MODES else "grid"
             self.mosaic_style = c.get("mosaic_style", "auto")
             film_style = c.get("film_style", "auto")
             self.film_style = film_style if film_style in ("auto", "horizontal", "vertical") else "auto"
             self.tree_style = "golden" if c.get("tree_style") == "golden" else "balanced"
-            self.cover_page = bool(c.get("cover_page", False))
+            if c.get("cover_page") and self.project_type != "reel":
+                # Progetti di prima: la copertina accesa diventa la disposizione «Copertina» della pagina 1
+                layouts = self.scene.page_layouts
+                if not self.scene.page_locked(0) and not self.scene.joined(0) and not (layouts and layouts[0]):
+                    layouts[:1] = [{"mode": "cover", "style": None, "gap": self.layout_gap,
+                                    "margin": self.layout_margin, "shadow": 0, "depth": 0}]
             self.scene.polaroid_shadow = max(0, min(100, int(c.get("polaroid_shadow", 0) or 0)))
             self.scene.polaroid_depth = max(0, min(100, int(c.get("polaroid_depth", 0) or 0)))
             self._layout_seed = c["layout_seed"]
-            self._sync_layout_tiles()
+            self.scene.active_page = min(self.scene.active_page, self.scene.num_frames - 1)
 
             existing = {p.uid: p for p in self.get_canvas_photos()}
             wanted = set()
@@ -167,17 +172,34 @@ class HistoryMixin:
                 self.fit_canvas_in_view()
         finally:
             self._restoring = False
-        self._refresh_slider_labels()
+        self._sync_page_panel()
         self._sync_inspector_from_item(self._get_primary_selected())
 
-    def _refresh_slider_labels(self):
-        # Ri-emette il valore per aggiornare le etichette (i relayout sono bloccati da _restoring)
-        self._restoring = True
-        try:
-            for s in (self.slider_gap, self.slider_margin):
-                s.valueChanged.emit(s.value())
-        finally:
-            self._restoring = False
+    def _describe_page_settings(self, before: list, after: list) -> str:
+        """Nome del passaggio quando cambiano le impostazioni di una o più pagine."""
+        n = max(len(before), len(after))
+        pages = [k for k in range(n) if (before[k] if k < len(before) else None) != (after[k] if k < len(after) else None)]
+        if len(pages) != 1:
+            return "Impostazioni delle pagine"
+        k = pages[0]
+        old = (before[k] if k < len(before) else None) or {}
+        new = (after[k] if k < len(after) else None) or {}
+        keys = {key for key in set(old) | set(new) if old.get(key) != new.get(key)}
+        if not new:
+            what = "impostazioni comuni"
+        elif "mode" in keys or "seed" in keys:
+            what = self.scene.layout_names.get(new.get("mode"), new.get("mode") or "")
+        elif "style" in keys:
+            what = "stile"
+        elif keys <= {"gap"}:
+            what = "spaziatura"
+        elif keys <= {"margin"}:
+            what = "margine"
+        elif keys <= {"shadow", "depth"}:
+            what = "Polaroid"
+        else:
+            what = "impostazioni"
+        return f"Pagina {k + 1}: {what}"
 
     def _schedule_commit(self):
         if not self._restoring:
@@ -293,17 +315,17 @@ class HistoryMixin:
             ({"mosaic_style"}, "Stile mosaico"),
             ({"film_style"}, "Verso della pellicola"),
             ({"tree_style"}, "Stile albero"),
-            ({"cover_page"}, "Copertina accesa" if cb.get("cover_page") else "Copertina spenta"),
             ({"polaroid_shadow"}, "Ombra delle Polaroid"),
             ({"polaroid_depth"}, "Rilievo delle Polaroid"),
             ({"layout_seed"}, "Foto rimescolate"),
             ({"page_locks"}, "Lucchetto delle pagine"),
             ({"page_seams"}, "Pagine a cavallo"),
-            ({"page_layouts"}, "Disposizione della pagina"),
-            ({"per_frame", "per_page", "page_counts"}, "Foto per pagina"),
+            ({"page_layouts"}, self._describe_page_settings(ca.get("page_layouts") or [], cb.get("page_layouts") or [])),
+            ({"page_mode"}, "Disposizione comune"),
             ({"gap"}, "Spaziatura"),
             ({"margin"}, "Margine"),
             ({"bg_color", "bg_mode", "bg_color2", "bg_direction", "bg_blur_path", "bg_blur_amount", "bg_dim"}, "Sfondo"),
+            ({"page_bgs"}, "Sfondo della pagina"),
             ({"page_numbers", "page_number_format", "page_number_pos", "overlay_style"}, "Numeri di pagina"),
             ({"swipe_hint", "swipe_text", "swipe_pos"}, "Indicatore «scorri»"),
             ({"export_name"}, "Nome dei file"),
@@ -419,7 +441,8 @@ class HistoryMixin:
     def _is_dirty(self) -> bool:
         if not self._history:
             return False
-        return self._history[self._history_index] != self._saved_snapshot
+        return (self._history[self._history_index] != self._saved_snapshot
+                or self.library_folder != self._saved_library_folder)
 
     def _update_title(self):
         name = os.path.basename(self.project_path) if self.project_path else "Senza titolo"

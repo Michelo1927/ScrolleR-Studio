@@ -3,7 +3,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, Tuple
 
-from PyQt6.QtCore import Qt, QRectF, QPointF, QSize
+from PyQt6.QtCore import Qt, QFileSystemWatcher, QRectF, QPointF, QSize, QTimer
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication, QFileDialog, QListWidgetItem, QMessageBox, QMenu, QProgressDialog
 
@@ -12,7 +12,7 @@ from scrollr.canvas.photo_item import PhotoItem
 from scrollr.canvas.shape_item import ShapeItem
 from scrollr.canvas.text_item import TextItem
 from scrollr.canvas.video_item import VideoItem
-from scrollr.config import IMAGE_EXTS, VIDEO_EXTS, is_video
+from scrollr.config import IMAGE_EXTS, MEDIA_EXTS, VIDEO_EXTS, is_video
 from scrollr.icons import make_icon, rounded_thumb
 from scrollr.imaging import IMAGE_CACHE, ImageCache, normalize_path
 from scrollr.theme import THEME
@@ -118,8 +118,8 @@ class LibraryMixin:
 
     def _on_library_reordered(self, *_):
         """
-        Dopo un trascinamento nella libreria l'ordine delle foto segue quello delle miniature,
-        anche sulla tela: le foto si ridispongono nel nuovo ordine (e quindi nelle pagine).
+        Dopo un trascinamento nella libreria l'ordine delle foto segue quello delle miniature, anche
+        sulla tela: ogni pagina tiene le sue foto e le ridispone nel nuovo ordine.
         """
         self.loaded_library = [self.list_library.item(i).data(Qt.ItemDataRole.UserRole)
                                for i in range(self.list_library.count())]
@@ -127,12 +127,14 @@ class LibraryMixin:
         photos = self.get_canvas_photos()
         if not photos:
             return
-        ordered = sorted(photos, key=lambda p: (position.get(p.image_path, len(position)), p.layout_index, p.uid))
+        ordered = sorted(photos, key=lambda p: (self._photo_page(p), position.get(p.image_path, len(position)),
+                                                p.layout_index, p.uid))
         if ordered == photos:
             return
+        changed = {self._photo_page(p) for p, q in zip(ordered, photos) if p is not q}
         for i, p in enumerate(ordered):
             p.layout_index = i
-        self._relayout_keep()
+        self._relayout_pages(changed)
         self.statusBar().showMessage("Foto riordinate come nella libreria", 3000)
         self._schedule_commit()
 
@@ -181,14 +183,188 @@ class LibraryMixin:
 
     def load_images_from_paths(self, paths: List[str]):
         loaded, errors = self._load_into_library(paths, "Caricamento foto…")
-        for p in loaded:
-            self._spawn_photo_item(p)
         if loaded:
-            # Dispone automaticamente tutte le foto caricate nel formato selezionato (es. 3:4)
-            self._relayout_keep()
+            # Nella pagina corrente (su una tela senza foto, divise tra tutte le pagine)
+            new = [self._spawn_photo_item(p) for p in loaded]
+            used = self._add_photos_to_pages(new)
+            if used is not None and len(new) > 1:
+                self.statusBar().showMessage(f"{len(new)} foto aggiunte alla pagina {used + 1}. Per dividerle tra "
+                                             "le pagine: Tutto il progetto → Ridistribuisci", 6000)
             self.fit_canvas_in_view()
             self._schedule_commit()
         self._report_load_errors(errors)
+
+    # ---------- Cartella collegata alla libreria ----------
+    FOLDER_SCAN_DELAY_MS = 700     # Attesa dopo un cambio nella cartella (i file arrivano a raffiche)
+    FOLDER_STABLE_MS = 1200        # Un file nuovo si legge quando la sua misura non cambia più (copia finita)
+    FOLDER_MAX_TRIES = 5           # Un file che non si riesce a leggere si lascia perdere dopo tanti tentativi
+
+    @staticmethod
+    def _folder_media(folder: str) -> List[str]:
+        """
+        Foto e video della cartella (non delle sottocartelle), in ordine di arrivo nella cartella:
+        prima quelli arrivati prima.
+        """
+        found = []
+        try:
+            with os.scandir(folder) as entries:
+                for e in entries:
+                    if e.name.startswith((".", "~$")) or os.path.splitext(e.name)[1].lower() not in MEDIA_EXTS:
+                        continue
+                    try:
+                        if not e.is_file():
+                            continue
+                        st = e.stat()
+                    except OSError:
+                        continue
+                    # Su Windows st_ctime è il momento in cui il file è stato creato (copiato) nella cartella
+                    arrived = getattr(st, "st_birthtime", None) or st.st_ctime
+                    found.append((arrived, e.name.lower(), normalize_path(e.path)))
+        except OSError:
+            return []
+        return [p for _, _, p in sorted(found)]
+
+    def link_library_folder(self, folder: Optional[str] = None):
+        """
+        Collega una cartella: nella libreria compaiono tutte le sue foto e i suoi video, e quelli che ci
+        arrivano dopo si aggiungono da soli (solo in libreria, non sulla tela).
+        """
+        if folder is None:
+            start = self.library_folder or (os.path.dirname(self.loaded_library[-1]) if self.loaded_library else "")
+            folder = QFileDialog.getExistingDirectory(self, "Collega una cartella alla libreria", start)
+            if not folder:
+                return
+        folder = normalize_path(folder)
+        if not os.path.isdir(folder):
+            return
+        self._unwatch_library_folder()
+        self.library_folder = folder
+        files = self._folder_media(folder)
+        loaded, errors = self._load_into_library([p for p in files if p not in self.loaded_library],
+                                                 "Lettura della cartella…")
+        self._folder_pending = {}
+        self._folder_tries = {}
+        for e in errors:
+            self.statusBar().showMessage(f"Non leggibile: {e}", 5000)
+        self._watch_library_folder()
+        self._update_folder_ui()
+        name = os.path.basename(folder) or folder
+        self.statusBar().showMessage(
+            f"Cartella «{name}» collegata: {media_count(*self._split_media(files))} in libreria. "
+            "Quelli che ci aggiungi compaiono da soli.", 8000)
+        self._update_title()  # Il collegamento si salva col progetto
+
+    def unlink_library_folder(self):
+        """Scollega la cartella: la libreria resta com'è, ma non segue più la cartella."""
+        if not self.library_folder:
+            return
+        name = os.path.basename(self.library_folder) or self.library_folder
+        self._unwatch_library_folder()
+        self.library_folder = ""
+        self._update_folder_ui()
+        self.statusBar().showMessage(f"Cartella «{name}» scollegata: le foto restano in libreria", 5000)
+        self._update_title()
+
+    @staticmethod
+    def _split_media(paths: List[str]) -> Tuple[int, int]:
+        videos = sum(1 for p in paths if is_video(p))
+        return len(paths) - videos, videos
+
+    def _watch_library_folder(self):
+        if getattr(self, "_folder_watcher", None) is None:
+            self._folder_watcher = QFileSystemWatcher(self)
+            self._folder_watcher.directoryChanged.connect(lambda *_: self._folder_timer.start(self.FOLDER_SCAN_DELAY_MS))
+            self._folder_timer = QTimer(self)
+            self._folder_timer.setSingleShot(True)
+            self._folder_timer.timeout.connect(self._rescan_library_folder)
+        if self.library_folder and os.path.isdir(self.library_folder):
+            self._folder_watcher.addPath(self.library_folder)
+
+    def _unwatch_library_folder(self):
+        watcher = getattr(self, "_folder_watcher", None)
+        if watcher is not None:
+            if watcher.directories():
+                watcher.removePaths(watcher.directories())
+            self._folder_timer.stop()
+
+    def _rescan_library_folder(self):
+        """La cartella è cambiata: aggiunge alla libreria i file arrivati e toglie quelli spariti."""
+        folder = self.library_folder
+        if not folder:
+            return
+        if not os.path.isdir(folder):
+            self._update_folder_ui()
+            self.statusBar().showMessage(f"La cartella collegata «{os.path.basename(folder)}» non si trova più", 8000)
+            return
+        if folder not in self._folder_watcher.directories():
+            self._folder_watcher.addPath(folder)  # Cartella ricreata o rinominata e rimessa a posto
+        files = self._folder_media(folder)
+        present = set(files)
+
+        # File nuovi: si leggono quando la copia è finita (misura uguale a quella di un attimo prima)
+        ready, waiting = [], False
+        for p in files:
+            if p in self.loaded_library or self._folder_tries.get(p, 0) >= self.FOLDER_MAX_TRIES:
+                continue
+            try:
+                size = os.path.getsize(p)
+            except OSError:
+                continue
+            if size > 0 and self._folder_pending.get(p) == size:
+                ready.append(p)
+            else:
+                self._folder_pending[p] = size
+                waiting = True
+        loaded = []
+        if ready:
+            loaded, errors = self._load_into_library(ready, "Nuove foto dalla cartella…")
+            for p in ready:
+                self._folder_pending.pop(p, None)
+            failed = [p for p in ready if p not in loaded]
+            for p in failed:  # Ancora in scrittura, o non è davvero una foto: si riprova qualche volta
+                self._folder_tries[p] = self._folder_tries.get(p, 0) + 1
+                waiting = True
+        if waiting:
+            self._folder_timer.start(self.FOLDER_STABLE_MS)
+
+        # File spariti dalla cartella: escono dalla libreria se non sono sulla tela
+        gone = [p for p in self.loaded_library
+                if os.path.dirname(p) == folder and p not in present and not os.path.exists(p)
+                and p not in self._canvas_paths]
+        if gone:
+            self._remove_library_paths(gone)
+
+        parts = []
+        if loaded:
+            parts.append(f"{media_count(*self._split_media(loaded))} dalla cartella «{os.path.basename(folder)}»")
+        if gone:
+            parts.append(f"{len(gone)} tolt{'a' if len(gone) == 1 else 'e'} dalla libreria (non sono più nella "
+                         "cartella)")
+        if parts:
+            self.statusBar().showMessage("Libreria aggiornata: " + "; ".join(parts), 6000)
+
+    def _remove_library_paths(self, paths: List[str]):
+        drop = set(paths)
+        for row in reversed(range(self.list_library.count())):
+            if self.list_library.item(row).data(Qt.ItemDataRole.UserRole) in drop:
+                self.list_library.takeItem(row)
+        self.loaded_library = [p for p in self.loaded_library if p not in drop]
+        self._update_library_ui()
+
+    def _update_folder_ui(self):
+        """Riga della cartella collegata sotto «Aggiungi foto»: nome, percorso nel suggerimento, Scollega."""
+        if not hasattr(self, "folder_box"):
+            return
+        folder = self.library_folder
+        self.folder_box.setVisible(bool(folder))
+        self.btn_link_folder.setText("Cambia…" if folder else "Cartella…")
+        if folder:
+            missing = not os.path.isdir(folder)
+            name = os.path.basename(folder) or folder
+            self.lbl_folder.setText(f"{name} (non trovata)" if missing else name)
+            self.lbl_folder.setToolTip(folder + ("\nLa cartella non si trova più: collegane un'altra o "
+                                                 "scollegala" if missing else
+                                                 "\nLe foto e i video che ci aggiungi compaiono da soli in libreria"))
 
     # ---------- Foto trascinate su una pagina ----------
     def _on_files_dropped(self, paths: List[str], scene_pos: QPointF):
@@ -210,18 +386,14 @@ class LibraryMixin:
         if on_canvas and self.scene.page_locked(page):
             self.statusBar().showMessage(f"La pagina {page + 1} è bloccata: sbloccala prima di aggiungere foto", 5000)
             return
-        if on_canvas and self._pages_split():
-            # Prima la pagina di ogni foto già ordinata, poi le nuove in fondo alla pagina scelta
-            current = self._photo_pages()
-            new = [self._spawn_photo_item(p) for p in paths]
-            self._insert_into_page(new, page, current)
+        new = [self._spawn_photo_item(p) for p in paths]
+        # Rilasciate su una pagina entrano lì; fuori dalla tela, nella pagina corrente
+        used = self._add_photos_to_pages(new, page if on_canvas else None)
+        if used is not None:
+            self._set_active_page(used)
             self.statusBar().showMessage(
-                (f"Foto aggiunta alla pagina {page + 1}" if len(new) == 1
-                 else f"{len(new)} foto aggiunte alla pagina {page + 1}"), 4000)
-        else:
-            for p in paths:
-                self._spawn_photo_item(p)
-            self._relayout_keep()
+                (f"Foto aggiunta alla pagina {used + 1}" if len(new) == 1
+                 else f"{len(new)} foto aggiunte alla pagina {used + 1}"), 4000)
         if self.scene.num_frames != frames_before:
             self.fit_canvas_in_view()
         self._schedule_commit()
@@ -246,9 +418,11 @@ class LibraryMixin:
         self._add_library_paths_to_canvas([item.data(Qt.ItemDataRole.UserRole)])
 
     def _add_library_paths_to_canvas(self, paths: List[str], free: bool = False):
-        # Le nuove foto compaiono al centro della zona visibile della tela
-        center = self._visible_center_scene()
+        """Aggiunge foto alla pagina corrente: nella sua disposizione, oppure libere al centro della pagina."""
+        k = self._current_page()
+        center = QPointF((k + 0.5) * self.scene.frame_w, self.scene.frame_h / 2.0)
         self.scene.clearSelection()
+        new = []
         for i, path in enumerate(paths):
             if not IMAGE_CACHE.has(path):
                 continue
@@ -259,8 +433,13 @@ class LibraryMixin:
                 side = min(self.scene.frame_w, self.scene.frame_h) * 0.4
                 ratio = new_item.source_ratio()
                 new_item.set_cell_size(side * min(1.0, ratio), side * min(1.0, 1.0 / ratio))
-            new_item.setPos(center - QPointF(new_item.cell_w / 2.0, new_item.cell_h / 2.0) + QPointF(i * 30, i * 30))
-            new_item.setSelected(True)
+                new_item.setPos(center - QPointF(new_item.cell_w / 2.0, new_item.cell_h / 2.0)
+                                + QPointF(i * 30, i * 30))
+            new.append(new_item)
+        if not free:
+            self._add_photos_to_pages(new, k)
+        for it in new:
+            it.setSelected(True)
         self._schedule_commit()
 
     def _show_library_context_menu(self, pos):
@@ -288,10 +467,9 @@ class LibraryMixin:
         paths = [p for p in self._library_selected_paths() if IMAGE_CACHE.has(p)]
         if not paths:
             return
-        for path in paths:
-            self._spawn_photo_item(path)
+        new = [self._spawn_photo_item(path) for path in paths]
         self.list_library.clearSelection()
-        self._relayout_keep()
+        self._add_photos_to_pages(new)
         self._schedule_commit()
 
     def _remove_selected_from_library(self):
@@ -308,14 +486,16 @@ class LibraryMixin:
         self._put_paths_on_canvas(self._library_selected_paths() or list(self.loaded_library))
 
     def _put_paths_on_canvas(self, paths: List[str]):
-        """Sostituisce le foto sulla tela con queste e le dispone con la disposizione attuale."""
+        """Sostituisce le foto sulla tela con queste, divise in parti uguali tra le pagine non bloccate."""
         paths = [p for p in paths if IMAGE_CACHE.has(p)]
         if not paths:
             return
         self._remove_all_photos(keep_locked=True)
-        for path in paths:
-            self._spawn_photo_item(path)
-        self._relayout_keep()
+        new = [self._spawn_photo_item(path) for path in paths]
+        if self._canvas_mode():
+            self.apply_auto_layout()
+        else:
+            self._distribute(new, 0)
         self._schedule_commit()
 
     def _remove_all_photos(self, keep_locked: bool = False):
