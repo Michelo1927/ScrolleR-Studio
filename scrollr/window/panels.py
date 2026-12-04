@@ -248,16 +248,35 @@ class PanelsMixin:
         self.chk_page_join.toggled.connect(self._on_page_join_toggled)
         lay.addWidget(self.chk_page_join)
 
+        # Sfondo della pagina (la finestra ha «Applica a tutte le pagine»)
+        bg_row = QHBoxLayout()
+        bg_row.setSpacing(8)
+        bg_row.addWidget(self._label("Sfondo", "FieldLabel"))
+        bg_row.addStretch()
+        self.btn_bg_color = QToolButton()
+        self.btn_bg_color.setObjectName("IconButton")
+        self.btn_bg_color.setText("Cambia…")
+        self.btn_bg_color.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_bg_color.setToolTip("Sfondo della pagina corrente: tinta unita, sfumatura o foto sfocata\n"
+                                     "(nella finestra: «Applica a tutte le pagine»)")
+        self.btn_bg_color.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_bg_color.clicked.connect(self._open_background_dialog)
+        bg_row.addWidget(self.btn_bg_color)
+        lay.addLayout(bg_row)
+
         page_btns = QHBoxLayout()
         page_btns.setSpacing(6)
-        self.btn_apply_all = self._button("Applica a tutte", self._apply_page_to_all, obj="Ghost",
-                                          tooltip="Disposizione, spaziatura e margine di questa pagina\n"
-                                                  "per tutte le pagine (non quelle bloccate)")
-        self.btn_clear_page = self._button("Svuota pagina", lambda: self._clear_page(), obj="Ghost",
+        self.btn_shuffle = self._button("Rimescola", self.shuffle_canvas_photos, "shuffle", obj="Ghost",
+                                        tooltip="Cambia a caso quale foto va in quale posizione, in questa pagina")
+        self.btn_clear_page = self._button("Svuota pagina", lambda: self._clear_page(), "trash", obj="Ghost",
                                            tooltip="Toglie foto, testi e forme di questa pagina (Ctrl+Z li riporta)")
-        page_btns.addWidget(self.btn_apply_all)
+        page_btns.addWidget(self.btn_shuffle)
         page_btns.addWidget(self.btn_clear_page)
         lay.addLayout(page_btns)
+        self.btn_apply_all = self._button("Applica a tutte le pagine", self._apply_page_to_all, obj="Ghost",
+                                          tooltip="Disposizione, spaziatura e margine di questa pagina\n"
+                                                  "per tutte le pagine (non quelle bloccate)")
+        lay.addWidget(self.btn_apply_all)
 
         lay.addSpacing(2)
         lay.addWidget(self._divider())

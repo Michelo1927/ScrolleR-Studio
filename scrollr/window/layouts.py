@@ -305,6 +305,7 @@ class LayoutMixin:
             self.chk_page_join.update()
             self.btn_apply_all.setEnabled(not locked and not joined and n > 1)
             self.btn_clear_page.setEnabled(not locked)
+            self.btn_shuffle.setEnabled(not locked)
             self.per_page_box.setEnabled(not cross)
             self.btn_redistribute.setEnabled(not cross)
 

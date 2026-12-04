@@ -1,10 +1,10 @@
 """Widget personalizzati dell'interfaccia."""
 from PyQt6.QtCore import Qt, QEvent, QObject, QRectF, QPointF, pyqtSignal, QSize
-from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QPolygonF, QFontMetricsF
+from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QIcon, QPolygonF, QFontMetricsF
 from PyQt6.QtWidgets import (
     QFrame, QCheckBox, QStyledItemDelegate, QStyle, QListWidget, QWidget, QGridLayout, QToolButton,
     QButtonGroup, QColorDialog, QApplication, QComboBox, QAbstractSlider, QAbstractSpinBox, QScrollBar,
-    QAbstractScrollArea
+    QAbstractScrollArea, QHBoxLayout
 )
 
 from scrollr.config import LIBRARY_MIME, VIDEO_SUPPORTED, is_video
@@ -306,3 +306,73 @@ class ColorSwatchRow(QWidget):
             self._pick(col)
         else:
             self.set_color(self._current)  # Annullato: torna acceso il campione di prima
+
+
+# ================= BARRA SULLA SELEZIONE =================
+class SelectionBar(QFrame):
+    """
+    Barra che compare accanto agli elementi selezionati sulla tela, con le azioni più usate
+    (ruota, livello, ritaglia, blocca, duplica, elimina…). La posizione la decide la finestra.
+    """
+    pointer_released = pyqtSignal()  # Rilasciato un tasto del mouse ovunque: la barra può ricomparire
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("SelectionBar")
+        self._lay = QHBoxLayout(self)
+        self._lay.setContentsMargins(4, 3, 4, 3)
+        self._lay.setSpacing(1)
+        self.buttons: dict = {}
+        self._sequence: list = []  # ("btn", chiave) o ("sep", widget), nell'ordine della barra
+        QApplication.instance().installEventFilter(self)
+        self.hide()
+
+    def add(self, key: str, icon: QIcon, tip: str, slot, checkable: bool = False) -> QToolButton:
+        btn = QToolButton(self)
+        btn.setObjectName("SelBarButton")
+        btn.setIcon(icon)
+        btn.setIconSize(QSize(18, 18))
+        btn.setFixedSize(30, 28)
+        btn.setToolTip(tip)
+        btn.setCheckable(checkable)
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # La tastiera resta alla tela (frecce, Canc…)
+        btn.clicked.connect(lambda _c=False: slot())
+        self._lay.addWidget(btn)
+        self.buttons[key] = btn
+        self._sequence.append(("btn", key))
+        return btn
+
+    def add_separator(self):
+        sep = QFrame(self)
+        sep.setObjectName("SelBarSep")
+        sep.setFixedSize(1, 18)
+        self._lay.addSpacing(3)
+        self._lay.addWidget(sep)
+        self._lay.addSpacing(3)
+        self._sequence.append(("sep", sep))
+
+    def show_only(self, keys):
+        """Mostra solo i pulsanti indicati; i separatori solo tra due gruppi con pulsanti visibili."""
+        keys = set(keys)
+        for key, btn in self.buttons.items():
+            btn.setVisible(key in keys)
+        seen_before = False
+        pending = None
+        for kind, item in self._sequence:
+            if kind == "sep":
+                if pending is not None:
+                    pending.setVisible(False)
+                pending = item if seen_before else None
+                item.setVisible(False)
+            elif item in keys:
+                if pending is not None:
+                    pending.setVisible(True)
+                    pending = None
+                seen_before = True
+        self.adjustSize()
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.MouseButtonRelease:
+            self.pointer_released.emit()
+        return False

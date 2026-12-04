@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import Qt, QRectF
 from PyQt6.QtGui import QPixmap, QImage, QPainter
-from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox
+from PyQt6.QtWidgets import QApplication, QMenu
 
 from scrollr.canvas.caption_item import CaptionItem
 from scrollr.canvas.photo_item import PhotoItem
@@ -101,6 +101,24 @@ class PagesMixin:
 
     def _insert_page_after(self, k: int):
         self._insert_page_at(k + 1)
+
+    def _on_page_control(self, kind: str, k: int):
+        """Pulsanti delle pagine disegnati sulla tela: «+», frecce, duplica, lucchetto, elimina, catena."""
+        n = self.scene.num_frames
+        if kind == "add":
+            self._insert_page_at(max(0, min(n, k)))
+        elif kind == "left":
+            self._move_page(k, -1)
+        elif kind == "right":
+            self._move_page(k, 1)
+        elif kind == "duplicate":
+            self._duplicate_page(k)
+        elif kind == "lock":
+            self._set_page_lock(k, not self.scene.page_locked(k))
+        elif kind == "delete":
+            self._delete_page(k)
+        elif kind == "join":
+            self._set_page_joined(k, not self.scene.joined(k))
 
     def _duplicate_page(self, k: int):
         """
@@ -222,14 +240,8 @@ class PagesMixin:
         if self.scene.page_locked(k):
             self.statusBar().showMessage(f"La pagina {k + 1} è bloccata: sbloccala prima", 5000)
             return
+        # Niente conferma: si riprende con Annulla (lo dice la barra di stato)
         inside = [it for it in self._all_elements() if self._page_of(it) == k]
-        if inside:
-            answer = QMessageBox.question(
-                self, "Eliminare la pagina?",
-                kb(f"La pagina {k + 1} contiene {len(inside)} elementi, che verranno tolti dalla tela.\n"
-                   "Puoi sempre annullare con Ctrl+Z. Continuare?"))
-            if answer != QMessageBox.StandardButton.Yes:
-                return
         fw = self.scene.frame_w
         for it in inside:
             self.scene.removeItem(it)
@@ -249,7 +261,7 @@ class PagesMixin:
         self.scene.active_page = min(k, self.scene.num_frames - 1)
         self._sync_page_panel()
         self._update_canvas_count()
-        self.statusBar().showMessage(f"Pagina {k + 1} eliminata", 3000)
+        self.statusBar().showMessage(kb(f"Pagina {k + 1} eliminata · Ctrl+Z per riaverla"), 6000)
         self._schedule_commit()
 
     def _move_page(self, k: int, direction: int):
@@ -409,18 +421,6 @@ class PagesMixin:
             self.statusBar().showMessage("È l'ultima pagina: non c'è una pagina dopo da unire", 4000)
             return
         self._set_page_joined(k, not self.scene.joined(k))
-
-    def _fill_page_join_actions(self, menu: QMenu, k: int):
-        """Voci "A cavallo con la pagina precedente / successiva" per la pagina k."""
-        n = self.scene.num_frames
-        for j, text in ((k - 1, "A cavallo con la pagina precedente"), (k, "A cavallo con la pagina successiva")):
-            act = menu.addAction(text)
-            act.setCheckable(True)
-            act.setChecked(self.scene.joined(j))
-            act.setEnabled(0 <= j < n - 1 and not (self.scene.page_locked(j) or self.scene.page_locked(j + 1)))
-            act.setToolTip("Le foto di queste pagine si dispongono a righe continue che attraversano la giunzione")
-            act.triggered.connect(lambda on, jj=j: self._set_page_joined(jj, on))
-        menu.setToolTipsVisible(True)
 
     def _set_page_layout(self, k: int, mode: Optional[str], style: Optional[str] = None):
         """Disposizione della pagina k (None = torna alle impostazioni comuni) e ridispone solo lei."""

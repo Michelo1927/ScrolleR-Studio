@@ -4,7 +4,7 @@ from typing import Optional
 
 from PyQt6.QtCore import Qt, QEvent, QPoint, QRectF, QPointF, QTimer, pyqtSignal
 from PyQt6.QtGui import QPainter
-from PyQt6.QtWidgets import QGraphicsView, QFrame
+from PyQt6.QtWidgets import QGraphicsView, QFrame, QToolTip
 
 from scrollr.canvas.photo_item import PhotoItem
 from scrollr.canvas.scene import CollageScene
@@ -176,6 +176,7 @@ class CanvasView(QGraphicsView):
         self._pan_moved = False      # Spostamento vero (non un semplice clic sul vuoto)
         self._pan_button = None
         self._space_down = False     # Spazio tenuto premuto: si trascina la vista anche sopra le foto
+        self._tip_ctrl = None        # Pulsante di pagina di cui si sta mostrando la spiegazione
 
     def update_pan_area(self, center: Optional[QPointF] = None):
         """
@@ -280,6 +281,11 @@ class CanvasView(QGraphicsView):
         event.accept()
 
     def viewportEvent(self, event):
+        if event.type() == QEvent.Type.ToolTip:
+            hit = self._control_at(QPointF(event.pos()))
+            if hit:  # Spiegazione dei pulsanti delle pagine
+                QToolTip.showText(event.globalPos(), self.scene().control_tip(hit), self.viewport())
+                return True
         # Pizzico sul trackpad del Mac: arriva come gesto nativo, non come rotella
         if event.type() == QEvent.Type.NativeGesture and event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture:
             self._pinch_zoom(1.0 + event.value(), event)
@@ -288,6 +294,34 @@ class CanvasView(QGraphicsView):
 
     def _pinch_zoom(self, factor: float, event):
         self.zoom_at(factor, event.position())
+
+    def _only_page(self) -> Optional[int]:
+        """Pagina mostrata dalla vista (None = tutte, in fila)."""
+        return None
+
+    def _control_at(self, pos) -> Optional[tuple]:
+        """Pulsante di pagina disegnato sulla tela sotto il punto della vista (vedi CollageScene.page_controls)."""
+        sc = self.scene()
+        if not hasattr(sc, "control_at"):
+            return None
+        return sc.control_at(self.viewportTransform(), QPointF(pos), self._only_page())
+
+    def _show_control_tip(self, ctrl, global_pos):
+        """Spiegazione del pulsante di pagina appena ci si passa sopra (senza l'attesa del tooltip normale)."""
+        if ctrl == self._tip_ctrl:
+            return
+        self._tip_ctrl = ctrl
+        if ctrl:
+            QToolTip.showText(global_pos, self.scene().control_tip(ctrl), self.viewport())
+        else:
+            QToolTip.hideText()
+
+    def leaveEvent(self, event):
+        self._show_control_tip(None, None)
+        sc = self.scene()
+        if hasattr(sc, "set_hover"):
+            sc.set_hover(None, None, self._only_page())
+        super().leaveEvent(event)
 
     def _element_at(self, pos) -> bool:
         # Gli elementi delle pagine bloccate non ricevono clic: lì si trascina la vista come sul vuoto
@@ -327,6 +361,13 @@ class CanvasView(QGraphicsView):
         super().focusOutEvent(event)
 
     def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and not self._space_down:
+            hit = self._control_at(event.position())
+            if hit:
+                self._show_control_tip(None, None)  # Al prossimo passaggio la spiegazione aggiornata
+                self.scene().page_control.emit(*hit)  # Pulsante di una pagina: niente selezione né spostamento
+                event.accept()
+                return
         if event.button() == Qt.MouseButton.MiddleButton or (
                 self._space_down and event.button() == Qt.MouseButton.LeftButton):
             self._start_pan(event)
@@ -366,6 +407,12 @@ class CanvasView(QGraphicsView):
             return
         super().mouseMoveEvent(event)
         if event.buttons() == Qt.MouseButton.NoButton:
+            sc = self.scene()
+            ctrl = sc.set_hover(self.viewportTransform(), event.position(), self._only_page())                 if hasattr(sc, "set_hover") else None
+            self._show_control_tip(ctrl, event.globalPosition().toPoint())
+            if ctrl:
+                self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)  # Sopra un pulsante di pagina
+                return
             # Sul vuoto la mano aperta dice che si può trascinare; con Shift la croce della selezione.
             # Sopra un elemento il cursore lo sceglie l'elemento stesso
             if not self._element_at(event.position().toPoint()):
@@ -378,6 +425,12 @@ class CanvasView(QGraphicsView):
             if not self._pan_moved and event.button() == Qt.MouseButton.LeftButton \
                     and not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
                 self.scene().clearSelection()  # Clic semplice sul vuoto: toglie la selezione
+                sc = self.scene()
+                if hasattr(sc, "page_at") and not self._space_down:
+                    # ... e sceglie la pagina cliccata (anche dall'etichetta sopra la pagina)
+                    page = sc.page_at(self.mapToScene(event.position().toPoint()))
+                    if page is not None:
+                        sc.page_clicked.emit(page)
             self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
             event.accept()
             return

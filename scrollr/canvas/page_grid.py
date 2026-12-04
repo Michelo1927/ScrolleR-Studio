@@ -3,15 +3,16 @@ import math
 from typing import List, Optional
 
 from PyQt6.QtCore import Qt, QEvent, QPoint, QPointF, QRectF, QSize, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPen
-from PyQt6.QtWidgets import QFrame, QGridLayout, QScrollArea, QWidget
+from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtWidgets import QFrame, QGridLayout, QScrollArea, QToolTip, QWidget
 
 from scrollr.canvas.scene import CollageScene
 from scrollr.canvas.view import CanvasView, hold_hires, pan_bars_by, wheel_action
 from scrollr.theme import THEME, ui_font
 
 # Margini di ogni pagina sullo schermo, in pixel: in alto c'è l'etichetta "Pagina N"
-SIDE_PX, TOP_PX, BOTTOM_PX = 10, 26, 10
+SIDE_PX, TOP_PX, BOTTOM_PX = 7, 28, 10
+GAP_PX = 28    # Spazio tra le colonne: lì stanno il «+» per aggiungere una pagina e la catena «a cavallo»
 OUTER_PX = 24  # Spazio libero minimo attorno alla griglia
 FIT_PX = 70    # Fascia di sfondo attorno alla griglia adattata alla finestra (comoda da afferrare)
 
@@ -67,6 +68,9 @@ class PageTileView(CanvasView):
     def _pan_owner(self):
         return self.grid
 
+    def _only_page(self):
+        return self.index
+
     def drawForeground(self, painter: QPainter, rect: QRectF):
         super().drawForeground(painter, rect)
         sc = self.scene()
@@ -89,15 +93,17 @@ class PageTileView(CanvasView):
         painter.fillRect(QRectF(vp.left(), page_px.top(), page_px.left() - vp.left(), page_px.height()), back)
         painter.fillRect(QRectF(page_px.right(), page_px.top(), vp.right() - page_px.right(), page_px.height()), back)
         if self.index == sc.active_page and sc.num_frames > 1:
-            # Pagina corrente: bordo del colore di accento
-            painter.setPen(QPen(QColor(THEME["accent"]), 2.0))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(page_px.adjusted(-1, -1, 1, 1))
-        # Etichetta della pagina, in pixel dello schermo: solo se la parte da ridisegnare arriva sopra la pagina
+            sc.paint_current_outline(painter, page_px)  # Pagina corrente: filo staccato dalla pagina
+        empty = sc.empty_pages() if sc.num_frames > 1 else set()
+        if self.index in empty and len(empty) < sc.num_frames:  # Pagina vuota (se non lo è tutta la tela)
+            sc.paint_empty_page(painter, page_px, self.index)
+        # Etichetta e pulsanti della pagina, in pixel dello schermo: solo se si ridisegna sopra la pagina
         if rect.top() < page.top():
             painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
             painter.setFont(ui_font(11))
-            sc.draw_page_label(painter, QPointF(top_left.x() + 1, top_left.y() - 8), self.index, page_px.width())
+            sc.draw_page_label(painter, QPointF(top_left.x() + 1, top_left.y() - 10), self.index,
+                               sc.label_room(self.index, page_px.width()))
+            sc.paint_page_controls(painter, self.viewportTransform(), self.index)
         painter.restore()
 
 
@@ -106,16 +112,103 @@ class _GridContainer(QWidget):
     Contenitore delle pagine. È opaco (dipinge da sé il fondo): così, scorrendo, Qt sposta i pixel già
     disegnati e ridisegna solo la striscia che entra; con lo sfondo dal foglio di stile ridisegnerebbe
     ogni volta tutte le pagine visibili.
+    A metà dello spazio tra due pagine, centrati in altezza, disegna il «+» per aggiungerne una e subito sotto la catena
+    per unirle «a cavallo».
     """
 
-    def __init__(self):
+    def __init__(self, grid: "PageGridView"):
         super().__init__()
+        self.grid = grid
+        self._hover = None
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
+        self.setMouseTracking(True)
+
+    def controls(self) -> list:
+        """(tipo, pagina, riquadro, utilizzabile) nello spazio a destra di ogni pagina (e a sinistra della prima)."""
+        sc = self.grid._scene
+        tiles = self.grid.tiles
+        out = []
+        if not tiles or sc.clean_render:
+            return out
+        n = len(tiles)
+        can_add = sc.max_pages > 1
+        cross = sc.cross_mode()
+        for t in tiles:
+            # Bordi veri della pagina nel contenitore: il «+» e la catena stanno a metà dello spazio tra due
+            # pagine (anche dopo l'ultima colonna, dove starebbe la pagina seguente)
+            page = t.page_rect()
+            left = t.viewport().mapTo(self, t.mapFromScene(page.topLeft()))
+            right = t.viewport().mapTo(self, t.mapFromScene(page.bottomRight()))
+            cx = right.x() + SIDE_PX + GAP_PX / 2
+            nxt = tiles[t.index + 1] if t.index + 1 < n else None
+            if nxt is not None and nxt.geometry().top() == t.geometry().top():  # Pagina dopo nella stessa riga
+                cx = (right.x() + nxt.viewport().mapTo(self, nxt.mapFromScene(nxt.page_rect().topLeft())).x()) / 2
+            mid = (left.y() + right.y()) / 2
+            if can_add:
+                out.append(("add", t.index + 1, QRectF(cx - 9, mid - 22, 18, 18), n < sc.max_pages))
+                if t.index == 0:
+                    lx = left.x() - SIDE_PX - GAP_PX / 2
+                    out.append(("add", 0, QRectF(lx - 9, mid - 22, 18, 18), n < sc.max_pages))
+            if t.index < n - 1 and not cross:
+                out.append(("join", t.index, QRectF(cx - 11, mid - 1, 22, 22), True))
+        return out
+
+    def _hit(self, pos):
+        for kind, k, r, enabled in self.controls():
+            if enabled and r.adjusted(-2, -2, 2, 2).contains(QPointF(pos)):
+                return kind, k
+        return None
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.fillRect(event.rect(), QColor(THEME["backdrop"]))
+        sc = self.grid._scene
+        for kind, k, r, enabled in self.controls():
+            if r.intersects(QRectF(event.rect())):
+                sc.paint_control(p, kind, k, r, enabled, self._hover == (kind, k))
         p.end()
+
+    def mouseMoveEvent(self, event):
+        hit = self._hit(event.position().toPoint()) if event.buttons() == Qt.MouseButton.NoButton else None
+        if hit != self._hover:
+            self._hover = hit
+            self.update()
+            # Spiegazione subito, senza l'attesa del tooltip normale
+            if hit:
+                QToolTip.showText(event.globalPosition().toPoint(), self.grid._scene.control_tip(hit), self)
+            else:
+                QToolTip.hideText()
+        if hit:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.unsetCursor()
+        event.ignore()  # Lo spostamento della griglia lo gestisce la vista
+
+    def leaveEvent(self, event):
+        if self._hover is not None:
+            self._hover = None
+            self.update()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        hit = self._hit(event.position().toPoint()) if event.button() == Qt.MouseButton.LeftButton else None
+        if hit:
+            self._hover = None  # Al prossimo passaggio la spiegazione aggiornata (es. pagine ora unite)
+            QToolTip.hideText()
+            self.grid._scene.page_control.emit(*hit)
+            event.accept()
+            return
+        event.ignore()
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ToolTip:
+            hit = self._hit(event.pos())
+            if hit:
+                QToolTip.showText(event.globalPos(), self.grid._scene.control_tip(hit), self)
+            else:
+                QToolTip.hideText()
+            return True
+        return super().event(event)
 
 
 class PageGridView(QScrollArea):
@@ -141,13 +234,21 @@ class PageGridView(QScrollArea):
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self._container = _GridContainer()
+        self._container = _GridContainer(self)
         self._container.setObjectName("PageGrid")
         self._layout = QGridLayout(self._container)
         self._layout.setContentsMargins(OUTER_PX, OUTER_PX, OUTER_PX, OUTER_PX)
-        self._layout.setSpacing(0)
+        self._layout.setHorizontalSpacing(GAP_PX)
+        self._layout.setVerticalSpacing(0)
         self._layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWidget(self._container)
+        scene.changed.connect(self._refresh_controls)
+
+    def _refresh_controls(self, *_):
+        """Ridisegna solo i pulsanti tra le pagine (pagine unite, aggiunte o tolte, bloccate)."""
+        if self.tiles and self.isVisible():
+            for _kind, _k, r, _en in self._container.controls():
+                self._container.update(r.toAlignedRect().adjusted(-2, -2, 2, 2))
 
     # ---------- Costruzione ----------
     def sync(self):
@@ -243,7 +344,7 @@ class PageGridView(QScrollArea):
         best = None
         for cols in range(1, n + 1):
             rows = math.ceil(n / cols)
-            s = min((avail_w - cols * 2 * SIDE_PX) / (cols * sc.frame_w),
+            s = min((avail_w - cols * 2 * SIDE_PX - (cols - 1) * GAP_PX) / (cols * sc.frame_w),
                     (avail_h - rows * (TOP_PX + BOTTOM_PX)) / (rows * sc.frame_h))
             if best is None or s > best[0] + 1e-9:
                 best = (s, cols)
@@ -272,7 +373,7 @@ class PageGridView(QScrollArea):
             mx, my = self._margins
             rows = math.ceil(len(self.tiles) / self.columns)
             t = self.tiles[0]
-            size = QSize(2 * mx + self.columns * t.width(), 2 * my + rows * t.height())
+            size = QSize(2 * mx + self.columns * t.width() + (self.columns - 1) * GAP_PX, 2 * my + rows * t.height())
         self._container.setMinimumSize(size)
         self._container.resize(size.expandedTo(self.viewport().size()))
         self._layout.activate()

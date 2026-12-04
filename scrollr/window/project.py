@@ -26,14 +26,7 @@ class ProjectMixin:
         reel = self.project_type == "reel"
         self.scene.is_reel = reel
         self.spin_frames.setMaximum(1 if reel else self.MAX_PAGES)
-        for w in (self.spin_frames, self.btn_frames_less, self.btn_frames_more):
-            w.setEnabled(not reel)
-            w.setToolTip("Un reel ha una sola pagina" if reel else "")
-        if not reel:
-            self.spin_frames.setToolTip("1 = un solo collage nel formato scelto.\n"
-                                        "2 o più = carosello continuo da pubblicare a pagine.")
-            self.btn_frames_less.setToolTip("Una pagina in meno")
-            self.btn_frames_more.setToolTip("Una pagina in più")
+        self.scene.max_pages = 1 if reel else self.MAX_PAGES  # Niente «+» tra le pagine di un reel
         self._sync_page_panel()  # Un reel ha una pagina sola: niente copertina né «A cavallo»
         act = getattr(self, "act_convert_type", None)
         if act is not None:

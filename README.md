@@ -41,7 +41,7 @@ temporary file first and then swapped, so a failed save never damages the projec
 Everything about exporting is in one **Export** window (Ctrl+E, or the Export button): **Separate pages** (click the
 thumbnails to choose which) or **Whole collage** (all pages in a single image), PNG or JPG (with its quality),
 standard (1×) or high definition (2×), the file name and the folder. The choices are remembered for the next time,
-and right-clicking a page → *Export this page* opens the same window with only that page chosen.
+and right-clicking a page → *Export page N* opens the same window with only that page chosen.
 
 Photos can be cut out by hand: in the crop window, **Shape** mode lets you click points around the subject
 (or drag to draw freehand) and everything outside becomes transparent, with a soft edge. The cut-out keeps the
@@ -58,7 +58,21 @@ clear the page), and **Apply to all** gives its settings to every page that is n
 until you drag them to another one. Under **Whole project**, Straddle (continuous rows across all the page seams) and
 **Stair** (overlapping photos stepping down diagonally, the last one of each page spilling into the next) span every
 page, and **Redistribute** splits all the photos again among the pages, in equal parts or N per page.
-The **Background** (solid, gradient or blurred photo) also belongs to the current page, with *Apply to all pages*.
+The **Background** (solid, gradient or blurred photo) also belongs to the current page (*Background* in the Page
+panel, or right-click the page), with *Apply to all pages*.
+
+Pages are managed right on the canvas. Under every seam there is a **+**, which adds a page there, and just below
+it a **chain**, which joins the two pages "straddled" or splits them again (a + also sits under the outer edge of the
+first and last page); in the grid view both sit in the gap between pages. Next to the label of the current page, and
+of the page under the mouse, small buttons move it left or right, duplicate it, lock it or delete it (no
+confirmation: Ctrl+Z brings it back). Hovering any of these buttons explains it at once. Clicking a page, or its
+label, makes it the current one; it is outlined a few pixels outside its edge.
+
+Selecting photos, texts or shapes shows a small **bar** just above them (below, if there is no room): rotate 90°,
+straighten, bring to front, send to back, crop or cut out, free photo, **Swap** (with two photos selected), lock,
+duplicate and delete. *Text* and *Shape* are in the top bar, *Shuffle* in the Page panel; the right-click menu keeps
+the less frequent actions (flip, reset framing, copy and paste style, move to another page) and everything is also in
+the Edit, Insert and Pages menus.
 
 The library can follow a **folder**: *Folder…* next to *Add photos* links one, the library shows all its photos and
 videos (not those in subfolders) in the order they arrived, and files added to the folder later appear by themselves,
@@ -167,7 +181,7 @@ scrollr/
   shapes.py             graphic shapes: list and geometry (used by the canvas and the icons)
   imaging.py            photo loading (EXIF, ICC → sRGB), color adjustments, cache
   video.py              videos with PyAV: info, frames, audio, MP4 writing
-  widgets.py            ToggleSwitch, DropZone, library delegate
+  widgets.py            ToggleSwitch, DropZone, library delegate, the bar that follows the selection
   dialogs.py            new project formats, carousel preview, page order, Export window, background dialog
   start_dialog.py       start window at launch: recent projects with thumbnails, new project, open project
   crop_dialog.py        "Crop photo" window: crop area with handles and aspect ratios, or a hand-drawn cut-out shape
@@ -181,9 +195,9 @@ scrollr/
     caption_item.py     subtitles of a video: a text item whose phrase changes with the video's time
     shape_item.py       shapes, lines and arrows (resize handles, rotate handle, endpoints)
     snap.py             magnetic snapping shared by photos and shapes
-    scene.py            pages, background, guides
+    scene.py            pages, background, guides, page buttons drawn on the canvas (+, move, lock, chain…)
     view.py             zoom, pan, scroll bars, file drag & drop
-    page_grid.py        pages shown as a grid (one view per page of the same canvas)
+    page_grid.py        pages shown as a grid (one view per page of the same canvas, + and chain in the gaps)
   window/
     main_window.py      MainWindow: state, canvas format, drag & drop
     ui.py, panels.py    UI construction

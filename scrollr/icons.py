@@ -330,6 +330,24 @@ def icon_pixmap(name: str, color: str, size: int) -> QPixmap:
     elif name == "fit_contain":
         rr(4, 4, 16, 16, 1.4)
         rr(4, 8, 16, 8, 0.6, brush=tint)
+    elif name == "unlock":
+        rr(5.5, 11, 13, 9.5, 1.8)
+        p.drawArc(QRectF(8.2, 3.5, 7.6, 11), 0, 180 * 16)
+        line(15.8, 9, 15.8, 11)
+    elif name in ("link", "unlink"):
+        # Due anelli di catena in diagonale: uniti («a cavallo») o staccati
+        p.save()
+        p.translate(12, 12)
+        p.rotate(-45)
+        if name == "link":
+            rr(-10, -3.6, 11, 7.2, 3.6)
+            rr(-1, -3.6, 11, 7.2, 3.6)
+        else:
+            rr(-11, -3.6, 8.5, 7.2, 3.6)
+            rr(2.5, -3.6, 8.5, 7.2, 3.6)
+            line(0, -6.5, 0, -4.8)
+            line(0, 4.8, 0, 6.5)
+        p.restore()
     elif name == "page":
         rr(5.5, 3.5, 13, 17, 1.6)
         line(9, 9, 15, 9)

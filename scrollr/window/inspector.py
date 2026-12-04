@@ -35,6 +35,7 @@ class InspectorMixin:
             return
         self._expand_group_selection()
         self._sync_inspector_from_item(self._get_primary_selected())
+        self._update_tool_states()  # Barra sopra la selezione: pulsanti giusti e nuova posizione
 
     # ---------- Gruppi ----------
     def _expand_group_selection(self):
@@ -189,6 +190,8 @@ class InspectorMixin:
         self._schedule_commit()
 
     def _on_item_geometry_changed(self, item):
+        if item.isSelected():
+            self._queue_selection_bar()
         primary = self._get_primary_selected()
         if item is primary or (primary is None and isinstance(item, ShapeItem) and item.isSelected()):
             self._sync_inspector_from_item(primary)
@@ -766,7 +769,6 @@ class InspectorMixin:
         has_photo = n_photos > 0
         elements = self._selected_elements()
         has_el = bool(elements)
-        locked = has_el and all(it.locked for it in elements)
         k = max(0, min(self.scene.num_frames - 1, int(math.floor(scene_pt.x() / self.scene.frame_w))))
         menu = QMenu(self)
         act = menu.addAction(make_icon("duplicate", THEME["text"], 16), "Copia", self._copy_selected)
@@ -780,43 +782,39 @@ class InspectorMixin:
         menu.addSeparator()
         menu.addAction(make_icon("text", THEME["text"], 16), "Aggiungi un testo qui", lambda: self.add_text(scene_pt))
         self._fill_shape_menu(menu.addMenu(make_icon("shape", THEME["text"], 16), "Aggiungi una forma qui"), scene_pt)
+        # Ruota, livello, ritaglia, blocca, duplica ed elimina stanno nella barra sopra la selezione:
+        # qui restano le azioni meno frequenti e quelle legate al punto cliccato
         entries = [
             None,
             *([("image", "Ricollega foto…", self._relink_selected_photo, True), None]
               if any(p.is_missing for p in self._selected_photos()) else []),
-            ("front", "Porta davanti", self._bring_to_front, has_el),
-            ("back", "Manda dietro", self._send_to_back, has_el),
-            ("lock", "Sblocca posizione" if locked else "Blocca posizione", self._toggle_lock_selected, has_el),
-            None,
-            ("scatter", "Rimetti nella disposizione" if has_photo and all(p.free for p in self._selected_photos())
-             else "Rendi foto libera (fuori dalla disposizione)", self._toggle_free_selected, has_photo),
-            ("swap", "Scambia le 2 foto selezionate", self.swap_two_selected_photos, n_photos == 2),
-            ("crop", "Ritaglia o scontorna foto…", self._crop_photo, has_photo),
+            *([("swap", "Scambia le 2 foto selezionate", self.swap_two_selected_photos, True)]
+              if n_photos == 2 else []),
             *([("captions", "Sottotitoli…", self.add_captions_to_video, True)]
               if self._selected_videos() or self._selected_captions() else []),
             *([("download", "Salva sagoma come PNG…", self._save_cutout_png, True),
                ("reset", "Togli sagoma", self._remove_cutout_selected, True)]
               if any(p.has_cutout for p in self._selected_photos()) else []),
-            ("reset", "Reimposta zoom e posizione", self._reset_selected_framing, has_photo),
-            ("ratio", self._ratio_button_text(long=True), self._restore_selected_original_ratio, has_photo),
-            ("flip_h", "Specchia orizzontalmente", lambda: self._flip_selected("h"), has_photo),
-            ("flip_v", "Specchia verticalmente", lambda: self._flip_selected("v"), has_photo),
-            ("duplicate", "Copia stile", self._copy_style, n_photos >= 1),
-            ("plus", "Incolla stile", self._paste_style, has_photo and self._style_clipboard is not None),
-            ("duplicate", "Duplica", self._duplicate_selected, has_el),
-            None,
-            ("trash", "Elimina", self._delete_selected, has_el),
+            *([("reset", "Reimposta zoom e posizione", self._reset_selected_framing, True),
+               ("ratio", self._ratio_button_text(long=True), self._restore_selected_original_ratio, True),
+               ("flip_h", "Specchia orizzontalmente", lambda: self._flip_selected("h"), True),
+               ("flip_v", "Specchia verticalmente", lambda: self._flip_selected("v"), True),
+               None,
+               ("duplicate", "Copia stile", self._copy_style, True),
+               ("plus", "Incolla stile", self._paste_style, self._style_clipboard is not None)]
+              if has_photo else []),
         ]
         for entry in entries:
             if entry is None:
-                menu.addSeparator()
+                if not menu.actions()[-1].isSeparator():
+                    menu.addSeparator()
                 continue
             icon, text, slot, enabled = entry
             act = menu.addAction(make_icon(icon, THEME["text"], 16), text)
             act.setEnabled(enabled)
             act.triggered.connect(slot)
 
-        # Gestione della pagina sotto il cursore
+        # Foto in un'altra pagina
         n = self.scene.num_frames
         movable = [p for p in self._selected_photos() if not p.free]
         if movable and n > 1 and not self._canvas_mode():
@@ -827,37 +825,12 @@ class InspectorMixin:
                 act.setEnabled(here != {f} and not self.scene.page_locked(f))
                 act.triggered.connect(lambda _c=False, t=f: self._move_photos_to_page(
                     [p for p in self._selected_photos() if not p.free], t))
+        # La pagina cliccata: aggiungere, spostare, unire, bloccare ed eliminare si fa coi pulsanti sulla tela
         menu.addSeparator()
-        page_menu = menu.addMenu(make_icon("page", THEME["text"], 16), f"Pagina {k + 1}")
-        page_locked = self.scene.page_locked(k)
-        a = page_menu.addAction(make_icon("lock", THEME["text"], 16),
-                                "Sblocca questa pagina" if page_locked else "Blocca questa pagina",
-                                lambda: self._set_page_lock(k, not page_locked))
-        a.setToolTip("Blocca la pagina così com'è: foto, disposizione e modifiche non cambiano più")
-        page_menu.setToolTipsVisible(True)
-        page_menu.addSeparator()
-        page_menu.addAction("Aggiungi una pagina prima di questa", lambda: self._insert_page_at(k))
-        page_menu.addAction("Aggiungi una pagina dopo questa", lambda: self._insert_page_after(k))
-        page_menu.addAction(make_icon("duplicate", THEME["text"], 16), "Duplica questa pagina",
-                            lambda: self._duplicate_page(k))
-        a = page_menu.addAction("Sposta a sinistra", lambda: self._move_page(k, -1))
-        a.setEnabled(k > 0)
-        a = page_menu.addAction("Sposta a destra", lambda: self._move_page(k, 1))
-        a.setEnabled(k < n - 1)
-        a = page_menu.addAction("Riordina le pagine…", self.reorder_pages_dialog)
+        menu.addAction(make_icon("image", THEME["text"], 16), f"Sfondo della pagina {k + 1}…",
+                       lambda: (self._set_active_page(k), self._open_background_dialog()))
+        menu.addAction(make_icon("export", THEME["text"], 16), f"Esporta la pagina {k + 1}…",
+                       lambda: self.export([k]))
+        a = menu.addAction(make_icon("page", THEME["text"], 16), "Riordina le pagine…", self.reorder_pages_dialog)
         a.setEnabled(n > 1)
-        page_menu.addSeparator()
-        self._fill_page_join_actions(page_menu, k)
-        sub = page_menu.addMenu("Disposizione di questa pagina")
-        self._fill_page_layout_menu(sub, k)
-        sub.setEnabled(not page_locked)
-        a = page_menu.addAction(make_icon("trash", THEME["text"], 16), "Svuota questa pagina",
-                                lambda: self._clear_page(k))
-        a.setEnabled(not page_locked)
-        page_menu.addSeparator()
-        page_menu.addAction(make_icon("export", THEME["text"], 16), "Esporta questa pagina…",
-                            lambda: self.export([k]))
-        page_menu.addSeparator()
-        a = page_menu.addAction("Elimina questa pagina…", lambda: self._delete_page(k))
-        a.setEnabled(n > 1 and not page_locked)
         menu.exec(view.mapToGlobal(pos))

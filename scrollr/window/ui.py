@@ -1,20 +1,23 @@
 """Costruzione dell'interfaccia: barre, strumenti, azioni e helper per i widget."""
 import os
-from typing import Dict, Optional
+from typing import Optional
 
-from PyQt6.QtCore import Qt, QRectF, QSize, QKeyCombination, QUrl
+from PyQt6.QtCore import Qt, QPoint, QPointF, QRect, QRectF, QSize, QKeyCombination, QTimer, QUrl
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QAction, QActionGroup, QIcon, QKeySequence, QDesktopServices
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QSpinBox, QSlider, QFrame,
-    QMenu, QSplitter, QToolButton, QScrollArea, QAbstractSpinBox, QSizePolicy, QMessageBox, QStackedWidget
+    QMenu, QSplitter, QToolButton, QScrollArea, QAbstractSpinBox, QSizePolicy, QMessageBox, QStackedWidget,
+    QApplication
 )
 
 from scrollr import __version__
 from scrollr.config import REPO_URL, VIDEO_SUPPORTED
+from scrollr.canvas.photo_item import PhotoItem
 from scrollr.dialogs import ShortcutsDialog
 from scrollr.icons import icon_pixmap, make_icon
 from scrollr.keys import HISTORY_KEY, kb
 from scrollr.theme import THEME
+from scrollr.widgets import SelectionBar
 
 
 class UiMixin:
@@ -123,87 +126,130 @@ class UiMixin:
         dock.setMaximumWidth(content.maximumWidth())
         return dock
 
-    def _build_tool_strip(self) -> QWidget:
+    # ================= BARRA SULLA SELEZIONE =================
+    def _build_selection_bar(self, parent: QWidget):
         """
-        Colonna strumenti a sinistra: tutte le azioni sulle foto della tela, ognuna con icona ED etichetta.
-        I pulsanti che richiedono una selezione si spengono quando non servono (vedi _update_tool_states).
+        Barra che compare sopra (o sotto) gli elementi selezionati, con le azioni su foto, testi e forme.
+        I comandi stanno dove si guarda; tutti si trovano anche nei menu Modifica e Inserisci.
         """
-        strip = self._styled(QWidget(), "ToolStrip")
-        strip.setFixedWidth(76)
-        lay = QVBoxLayout(strip)
-        lay.setContentsMargins(4, 6, 4, 8)
-        lay.setSpacing(1)
-        groups = [
-            ("Inserisci", [
-                ("text", "Testo", kb("Aggiungi un testo sulla tela: titolo, didascalia, numero (Ctrl+T)"), self.add_text),
-                ("shape", "Forma", "Aggiungi una forma: rettangolo, cerchio, stella, linea, freccia…", lambda: None),
-            ]),
-            ("Ordine", [
-                ("shuffle", "Rimescola", "Cambia a caso quale foto va in quale posizione, nella pagina corrente",
-                 self.shuffle_canvas_photos),
-                ("swap", "Scambia", kb("Scambia di posto le 2 foto selezionate\n(Ctrl+clic per selezionare la seconda)"),
-                 self.swap_two_selected_photos),
-            ]),
-            ("Ruota", [
-                ("rot_left", "90° sx", "Ruota la foto di 90° a sinistra", lambda: self._rotate_selected_by(-90)),
-                ("rot_right", "90° dx", "Ruota la foto di 90° a destra", lambda: self._rotate_selected_by(90)),
-                ("level", "Dritta", "Raddrizza la foto (angolo 0°)", lambda: self._set_selected_rotation(0)),
-            ]),
-            ("Livello", [
-                ("front", "Davanti", "Porta la foto sopra le altre", self._bring_to_front),
-                ("back", "Dietro", "Manda la foto sotto le altre", self._send_to_back),
-            ]),
-            ("Foto", [
-                ("duplicate", "Duplica", kb("Crea una copia della foto (Ctrl+D)"), self._duplicate_selected),
-                ("trash", "Elimina", kb("Togli la foto dalla tela (Canc)"), self._delete_selected),
-            ]),
-        ]
-        self._tool_buttons: Dict[str, QToolButton] = {}
-        for gi, (caption, items) in enumerate(groups):
-            if gi:
-                lay.addSpacing(3)
-                sep = self._styled(QFrame(), "ToolSep")
-                sep.setFixedHeight(1)
-                lay.addWidget(sep)
-                lay.addSpacing(2)
-            cap = self._label(caption, "ToolCaption")
-            cap.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-            lay.addWidget(cap)
-            for icon, text, tip, slot in items:
-                btn = self._icon_button(icon, tip, slot, text, obj="ToolButton")
-                color = THEME["danger"] if icon == "trash" else THEME["text"]
-                btn.setIcon(make_icon(icon, color, 18))
-                btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-                if icon == "trash":
-                    btn.setProperty("danger", True)
-                btn.setFixedSize(66, 44)
-                if icon == "shape":
-                    # Un clic apre l'elenco delle forme
-                    shape_menu = QMenu(btn)
-                    self._fill_shape_menu(shape_menu)
-                    btn.setMenu(shape_menu)
-                    btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-                lay.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
-                self._tool_buttons[icon] = btn
-        lay.addStretch()
-        return strip
+        bar = SelectionBar(parent)
+        t = THEME["text"]
+        bar.add("rot_left", make_icon("rot_left", t), "Ruota di 90° a sinistra", lambda: self._rotate_selected_by(-90))
+        bar.add("rot_right", make_icon("rot_right", t), "Ruota di 90° a destra", lambda: self._rotate_selected_by(90))
+        bar.add("level", make_icon("level", t), "Raddrizza (angolo 0°)", lambda: self._set_selected_rotation(0))
+        bar.add_separator()
+        bar.add("front", make_icon("front", t), "Porta davanti, sopra gli altri elementi", self._bring_to_front)
+        bar.add("back", make_icon("back", t), "Manda dietro, sotto gli altri elementi", self._send_to_back)
+        bar.add_separator()
+        bar.add("crop", make_icon("crop", t), kb("Ritaglia o scontorna la foto… (Ctrl+Shift+R)"), self._crop_photo)
+        bar.add("free", make_icon("scatter", t, on_color=THEME["accent"]), "",
+                lambda: (self._toggle_free_selected(), self._update_tool_states()), checkable=True)
+        bar.add("swap", make_icon("swap", t), kb("Scambia di posto le 2 foto selezionate\n"
+                                                 "(Ctrl+clic per selezionare la seconda)"),
+                self.swap_two_selected_photos)
+        bar.add_separator()
+        bar.add("lock", make_icon("unlock", t), "",
+                lambda: (self._toggle_lock_selected(), self._update_tool_states()), checkable=True)
+        bar.add("duplicate", make_icon("duplicate", t), kb("Duplica (Ctrl+D)"), self._duplicate_selected)
+        bar.add("trash", make_icon("trash", THEME["danger"]), kb("Elimina dalla tela (Canc)"), self._delete_selected)
+        bar.pointer_released.connect(self._queue_selection_bar)
+        self.sel_bar = bar
+        self._selbar_timer = QTimer(self)
+        self._selbar_timer.setSingleShot(True)
+        self._selbar_timer.setInterval(0)
+        self._selbar_timer.timeout.connect(self._place_selection_bar)
+        # La barra segue la selezione quando la vista scorre o cambia zoom
+        for view in (self.view, self.page_grid):
+            view.horizontalScrollBar().valueChanged.connect(self._queue_selection_bar)
+            view.verticalScrollBar().valueChanged.connect(self._queue_selection_bar)
+            view.zoom_changed.connect(self._queue_selection_bar)
+
+    def _queue_selection_bar(self, *_):
+        timer = getattr(self, "_selbar_timer", None)
+        if timer is not None:
+            timer.start()
 
     def _update_tool_states(self):
-        """Accende solo gli strumenti utilizzabili adesso, e spiega nella barra di stato cosa serve."""
-        if not hasattr(self, "_tool_buttons"):
+        """Pulsanti della barra sulla selezione adatti a ciò che è selezionato, poi la barra si riposiziona."""
+        bar = getattr(self, "sel_bar", None)
+        if bar is None:
             return
-        n_sel = len(self._selected_elements())
-        n_photos_sel = len(self._selected_photos())
-        n_canvas = len(self.get_canvas_photos())
-        for icon, btn in self._tool_buttons.items():
-            if icon in ("text", "shape"):
-                btn.setEnabled(True)
-            elif icon == "shuffle":
-                btn.setEnabled(n_canvas >= 2)
-            elif icon == "swap":
-                btn.setEnabled(n_photos_sel == 2)
-            else:
-                btn.setEnabled(n_sel > 0)
+        elements = self._selected_elements()
+        photos = self._selected_photos()
+        keys = ["rot_left", "rot_right", "level", "front", "back", "lock", "duplicate", "trash"]
+        if photos:
+            keys += ["crop", "free"]
+            if len(photos) == 2:
+                keys.append("swap")
+        bar.show_only(keys)
+        locked = bool(elements) and all(it.locked for it in elements)
+        lock = bar.buttons["lock"]
+        lock.setChecked(locked)
+        lock.setIcon(make_icon("lock" if locked else "unlock", THEME["accent"] if locked else THEME["text"]))
+        lock.setToolTip("Sblocca la posizione" if locked else
+                        kb("Blocca la posizione: l'elemento non si sposta più trascinandolo (Ctrl+L)"))
+        free = bar.buttons["free"]
+        is_free = bool(photos) and all(p.free for p in photos)
+        free.setChecked(is_free)
+        free.setToolTip("Rimetti nella disposizione della pagina" if is_free else
+                        "Rendi libera: esce dalla disposizione e resta dove la metti")
+        bar.buttons["crop"].setEnabled(len(photos) == 1)
+        self._queue_selection_bar()
+
+    def _selection_scene_rect(self) -> QRectF:
+        """Riquadro sulla tela degli elementi selezionati (le foto senza maniglie né ombra)."""
+        rect = QRectF()
+        for it in self._selected_elements():
+            r = it.mapRectToScene(QRectF(0, 0, it.cell_w, it.cell_h)) if isinstance(it, PhotoItem) \
+                else it.sceneBoundingRect()
+            rect = rect.united(r)
+        return rect
+
+    def _place_selection_bar(self):
+        """Mette la barra sopra la selezione (sotto, se sopra non c'è posto); nascosta mentre si trascina."""
+        bar = getattr(self, "sel_bar", None)
+        if bar is None:
+            return
+        elements = self._selected_elements()
+        area = bar.parentWidget()
+        if not elements or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            bar.hide()
+            return
+        rect = self._selection_scene_rect()
+        if self._grid_mode():
+            k = max(0, min(self.scene.num_frames - 1, int(rect.center().x() // self.scene.frame_w)))
+            tiles = self.page_grid.tiles
+            if k >= len(tiles):
+                bar.hide()
+                return
+            view = tiles[k]
+            visible = QRect(self.page_grid.viewport().mapTo(area, QPoint(0, 0)), self.page_grid.viewport().size())
+        else:
+            view = self.view
+            visible = QRect(view.viewport().mapTo(area, QPoint(0, 0)), view.viewport().size())
+
+        def to_area(pt: QPointF) -> QPoint:
+            return view.viewport().mapTo(area, view.mapFromScene(pt))
+
+        top_left, bottom_right = to_area(rect.topLeft()), to_area(rect.bottomRight())
+        sel = QRect(top_left, bottom_right).normalized()
+        if not sel.intersects(visible):
+            bar.hide()
+            return
+        bar.adjustSize()
+        w, h = bar.width(), bar.height()
+        # Le forme hanno il pallino per ruotare sopra: lì la barra sta più in alto
+        gap_above = 34 if any(not isinstance(it, PhotoItem) for it in elements) else 14
+        y = sel.top() - gap_above - h
+        if y < visible.top() + 6:
+            y = sel.bottom() + 14
+            if y + h > visible.bottom() - 6:
+                y = visible.top() + 6  # Selezione più alta della finestra: in cima alla vista
+        x = sel.center().x() - w // 2
+        x = max(visible.left() + 6, min(visible.right() - 6 - w, x))
+        bar.move(x, y)
+        bar.show()
+        bar.raise_()
 
     def _build_document_area(self) -> QWidget:
         """Finestra documento: scheda col nome del progetto e zoom sopra la tela."""
@@ -226,6 +272,7 @@ class UiMixin:
         self.canvas_stack.addWidget(self.view)
         self.canvas_stack.addWidget(self.page_grid)
         lay.addWidget(self.canvas_stack, 1)
+        self._build_selection_bar(area)
         return area
 
     def _update_doc_tab(self):
@@ -265,12 +312,12 @@ class UiMixin:
         options.setLayout(self._build_top_bar())
         root.addWidget(options)
 
-        # Da sinistra: Libreria | colonna strumenti | documento | Proprietà
+        # Da sinistra: Libreria | documento | Proprietà. Gli strumenti sugli elementi stanno nella barra
+        # che compare sopra la selezione; Testo e Forma nella barra in alto
         workspace = QWidget()
         ws = QHBoxLayout(workspace)
         ws.setContentsMargins(0, 0, 0, 0)
         ws.setSpacing(0)
-        ws.addWidget(self._build_tool_strip())
         ws.addWidget(self._build_document_area(), 1)
 
         # I due pannelli si allargano trascinandone il bordo (la larghezza scelta si ricorda)
@@ -356,36 +403,29 @@ class UiMixin:
         self.custom_size_box.setVisible(False)
         bar.addWidget(self.custom_size_box)
 
-        bar.addSpacing(6)
-        # Numero di pagine (1 = collage singolo, 2+ = carosello)
-        bar.addWidget(self._label("Pagine"))
+        # Numero di pagine: nascosto, le pagine si aggiungono col «+» sulla tela e si tolgono dal cestino
+        # della pagina (resta il valore su cui si basa il resto dell'app)
         self.spin_frames = QSpinBox()
         self.spin_frames.setRange(1, self.MAX_PAGES)
         self.spin_frames.setValue(1)
-        self.spin_frames.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-        self.spin_frames.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.spin_frames.setFixedWidth(44)
-        self.spin_frames.setToolTip("1 = un solo collage nel formato scelto.\n2 o più = carosello continuo da pubblicare a pagine.")
         self.spin_frames.valueChanged.connect(self._on_frames_changed)
-        stepper = QHBoxLayout()
-        stepper.setSpacing(2)
-        self.btn_frames_less = self._icon_button("minus", "Una pagina in meno", lambda: self.spin_frames.stepBy(-1))
-        self.btn_frames_more = self._icon_button("plus", "Una pagina in più", lambda: self.spin_frames.stepBy(1))
-        stepper.addWidget(self.btn_frames_less)
-        stepper.addWidget(self.spin_frames)
-        stepper.addWidget(self.btn_frames_more)
-        bar.addLayout(stepper)
+        self.spin_frames.setVisible(False)
+        bar.addWidget(self.spin_frames)
 
-        bar.addSpacing(6)
-        self.btn_bg_color = QToolButton()
-        self.btn_bg_color.setObjectName("IconButton")
-        self.btn_bg_color.setText("Sfondo")
-        self.btn_bg_color.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.btn_bg_color.setToolTip("Sfondo della pagina corrente: tinta unita, sfumatura o foto sfocata\n"
-                                     "(nella finestra: «Applica a tutte» per tutte le pagine)")
-        self.btn_bg_color.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_bg_color.clicked.connect(self._open_background_dialog)
-        bar.addWidget(self.btn_bg_color)
+        bar.addSpacing(4)
+        bar.addWidget(self._vsep())
+        bar.addSpacing(4)
+
+        # Inserisci: testo e forme (le altre azioni stanno nella barra sopra la selezione)
+        bar.addWidget(self._icon_button("text", kb("Aggiungi un testo sulla tela: titolo, didascalia, numero (Ctrl+T)"),
+                                        self.add_text, "Testo"))
+        btn_shape = self._icon_button("shape", "Aggiungi una forma: rettangolo, cerchio, stella, linea, freccia…",
+                                      lambda: None, "Forma")
+        shape_menu = QMenu(btn_shape)
+        self._fill_shape_menu(shape_menu)
+        btn_shape.setMenu(shape_menu)
+        btn_shape.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        bar.addWidget(btn_shape)
 
         bar.addSpacing(4)
         bar.addWidget(self._vsep())
@@ -583,7 +623,8 @@ class UiMixin:
         self.menu_page_layout.aboutToShow.connect(self._rebuild_current_page_layout_menu)
         make("Svuota la pagina corrente", lambda: self._clear_page(), None, m_pages)
         m_pages.addSeparator()
-        make("Elimina la pagina corrente…", lambda: self._delete_page(self._current_page()), None, m_pages)
+        make("Sfondo della pagina corrente…", self._open_background_dialog, None, m_pages)
+        make("Elimina la pagina corrente", lambda: self._delete_page(self._current_page()), None, m_pages)
         hint = m_pages.addAction("(Pagina corrente = quella evidenziata: clicca una pagina per sceglierla)")
         hint.setEnabled(False)
 

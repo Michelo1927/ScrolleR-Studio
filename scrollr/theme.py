@@ -134,18 +134,10 @@ def build_stylesheet() -> str:
             padding-left: 6px;
         }
 
-        /* ---- Barra opzioni, colonna strumenti, pannelli ---- */
+        /* ---- Barra opzioni, barra sulla selezione, pannelli ---- */
         #OptionsBar {
             background-color: @frame;
             border-bottom: 1px solid @line;
-        }
-        #ToolStrip {
-            background-color: @frame;
-            border-right: 1px solid @line;
-        }
-        #ToolSep {
-            background-color: @edge;
-            margin: 0 6px;
         }
         #Dock {
             background-color: @panel;
@@ -336,38 +328,28 @@ def build_stylesheet() -> str:
         QToolButton#IconButton:pressed {
             background-color: @field;
         }
-        QToolButton#ToolButton {
+        #SelectionBar {
+            background-color: @panel;
+            border: 1px solid @edge;
+            border-radius: 6px;
+        }
+        #SelBarSep {
+            background-color: @edge;
+        }
+        QToolButton#SelBarButton {
             border: 1px solid transparent;
-            border-radius: 3px;
-            color: @text;
-            font-size: 11px;
-            padding: 3px 0 2px 0;
+            border-radius: 4px;
+            padding: 0;
         }
-        QToolButton#ToolButton::menu-indicator {
-            image: none;
-            width: 0;
-        }
-        QToolButton#ToolButton:disabled {
-            color: @faint;
-        }
-        QToolButton#ToolButton[danger="true"] {
-            color: @danger;
-        }
-        QToolButton#ToolButton[danger="true"]:disabled {
-            color: @faint;
-        }
-        #ToolCaption {
-            color: @faint;
-            font-size: 10px;
-            font-weight: 600;
-            padding: 2px 0 1px 0;
-        }
-        QToolButton#ToolButton:hover {
+        QToolButton#SelBarButton:hover {
             background-color: @hover;
         }
-        QToolButton#ToolButton:pressed {
+        QToolButton#SelBarButton:pressed {
             background-color: @field;
-            border-color: @line;
+        }
+        QToolButton#SelBarButton:checked {
+            background-color: @field;
+            border-color: @accent;
         }
         QToolButton#ColorChip {
             border: 1px solid transparent;

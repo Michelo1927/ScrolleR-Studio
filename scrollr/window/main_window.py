@@ -144,6 +144,7 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         self.scene.layout_names = {mode: name for mode, name, _ in self.LAYOUTS}
         self.scene.page_mode_of = lambda k: self._canvas_mode() or self._page_settings(k)["mode"]
         self.scene.page_clicked.connect(self._set_active_page)
+        self.scene.page_control.connect(self._on_page_control)
         self.scene.selectionChanged.connect(self._on_selection_changed)
         self.view = CanvasView(self.scene, self)
         self.view.files_dropped.connect(self._on_files_dropped)

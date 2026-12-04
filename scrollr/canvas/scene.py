@@ -44,8 +44,12 @@ class CollageScene(QGraphicsScene):
     La scena è più grande della tela, così si può fare pan/zoom e recuperare foto finite fuori.
     """
     DOT_SPACING = 24
-    LABEL_HEIGHT = 22  # Pixel sullo schermo sopra la pagina in cui sta la sua etichetta (cliccabile)
+    LABEL_HEIGHT = 26  # Pixel sullo schermo sopra la pagina in cui sta la sua etichetta (cliccabile)
+    CTRL_PX = 18       # Lato dei pulsanti delle pagine disegnati sulla tela, in pixel dello schermo
     page_clicked = pyqtSignal(int)  # Clic su una pagina o sulla sua etichetta: diventa la pagina corrente
+    # Pulsante di una pagina sulla tela: ("add", posizione), ("left"/"right"/"duplicate"/"lock"/"delete", pagina),
+    # ("join", pagina a sinistra della giunzione)
+    page_control = pyqtSignal(str, int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -69,6 +73,10 @@ class CollageScene(QGraphicsScene):
         self.page_mode_of = None                  # Funzione pagina → disposizione in uso (dalla finestra)
         self.active_page = 0                      # Pagina corrente: evidenziata, la modifica il pannello Pagina
         self.press_pages: Dict[int, int] = {}     # Pagina di ogni foto selezionata all'ultimo clic (trascinamenti)
+        self.max_pages = 30                       # Pagine possibili (un reel ne ha una): senza «+» al massimo
+        self.hover_page: Optional[int] = None     # Pagina sotto il mouse: mostra i suoi pulsanti
+        self.hover_ctrl: Optional[Tuple[str, int]] = None  # Pulsante di pagina sotto il mouse
+        self._ctrl_icons: Dict[tuple, QPixmap] = {}
         self.bg_color = QColor("#FFFFFF")
         # Sfondo: "solid" = tinta unita, "gradient" = sfumatura tra due colori, "blur" = foto sfocata
         self.bg_mode = "solid"
@@ -307,6 +315,194 @@ class CollageScene(QGraphicsScene):
             text = QFontMetricsF(font).elidedText(text, Qt.TextElideMode.ElideRight, max(0.0, width - 4))
         painter.drawText(pos, text)
 
+    # ---------- Pulsanti delle pagine sulla tela ----------
+    CONTROL_TIPS = {
+        "add": "Aggiungi una pagina vuota in questo punto",
+        "left": "Sposta questa pagina di un posto a sinistra",
+        "right": "Sposta questa pagina di un posto a destra",
+        "duplicate": "Duplica questa pagina, con foto, testi e impostazioni",
+        "lock": "Blocca questa pagina: foto e disposizione non cambiano più finché non la sblocchi",
+        "unlock": "Sblocca questa pagina",
+        "delete": "Elimina questa pagina (Ctrl+Z per riaverla)",
+        "join": "Unisci «a cavallo»: le foto si dispongono a righe che attraversano la giunzione",
+        "split": "Separa le due pagine «a cavallo»",
+    }
+
+    def cross_mode(self) -> bool:
+        """«A cavallo» o «Scala» su tutta la tela: le giunzioni non si uniscono una per una."""
+        return self.page_mode_of is not None and self.num_frames > 1 \
+            and self.page_mode_of(0) in ("scrl_seam", "stair")
+
+    def _page_actions(self, i: int) -> List[Tuple[str, bool]]:
+        """Pulsanti accanto all'etichetta della pagina i, da sinistra: (tipo, utilizzabile)."""
+        n = self.num_frames
+        locked = self.page_locked(i)
+        items: List[Tuple[str, bool]] = []
+        if n > 1:
+            items += [("left", i > 0), ("right", i < n - 1)]
+        if self.max_pages > 1:
+            items.append(("duplicate", n < self.max_pages))
+        items.append(("lock", True))
+        if n > 1:
+            items.append(("delete", not locked))
+        return items
+
+    def page_actions_width(self) -> float:
+        return len(self._page_actions(0)) * (self.CTRL_PX + 2)
+
+    def page_controls(self, t: QTransform, only: Optional[int] = None) -> List[tuple]:
+        """
+        Pulsanti delle pagine in pixel dello schermo (t: dalla tela allo schermo): (tipo, pagina, riquadro,
+        utilizzabile). Sopra a destra di ogni pagina (la corrente e quella sotto il mouse): sposta, duplica,
+        blocca, elimina. In fila, sotto ogni giunzione, il «+» e subito sotto la catena «a cavallo»
+        (un «+» anche sotto il bordo sinistro della prima pagina e il destro dell'ultima).
+        A scacchiera «+» e catena li disegna la griglia, tra le pagine (`only` = la pagina della vista).
+        """
+        out: List[tuple] = []
+        if self.is_exporting or self.clean_render:
+            return out
+        n, b = self.num_frames, self.CTRL_PX
+        for i in range(n):
+            if only is not None and i != only:
+                continue
+            if i != self.active_page and i != self.hover_page:
+                continue
+            top = t.map(QPointF(i * self.frame_w, 0)).y()
+            x = t.map(QPointF((i + 1) * self.frame_w, 0)).x() - 2
+            for kind, enabled in reversed(self._page_actions(i)):
+                x -= b
+                out.append((kind, i, QRectF(x, top - b - 5, b, b), enabled))
+                x -= 2
+        if not self.grid_mode:
+            top = t.map(QPointF(0, 0)).y()
+            bottom = t.map(QPointF(0, self.frame_h)).y()
+            if self.max_pages > 1:
+                for i in range(n + 1):
+                    cx = t.map(QPointF(i * self.frame_w, 0)).x()
+                    out.append(("add", i, QRectF(cx - 9, bottom + 6, 18, 18), n < self.max_pages))
+            if not self.cross_mode():
+                for i in range(1, n):
+                    cx = t.map(QPointF(i * self.frame_w, 0)).x()
+                    out.append(("join", i - 1, QRectF(cx - 11, bottom + 27, 22, 22), True))
+        return out
+
+    def control_at(self, t: QTransform, pos: QPointF, only: Optional[int] = None) -> Optional[Tuple[str, int]]:
+        for kind, k, r, enabled in self.page_controls(t, only):
+            if enabled and r.adjusted(-2, -2, 2, 2).contains(pos):
+                return kind, k
+        return None
+
+    def control_tip(self, hit: Tuple[str, int]) -> str:
+        kind, k = hit
+        if kind == "lock" and self.page_locked(k):
+            kind = "unlock"
+        elif kind == "join" and self.joined(k):
+            kind = "split"
+        tip = self.CONTROL_TIPS.get(kind, "")
+        if kind in ("join", "split"):
+            tip += f" (pagine {k + 1} e {k + 2})"
+        return kb(tip)
+
+    def set_hover(self, t: Optional[QTransform], pos: Optional[QPointF], only: Optional[int] = None):
+        """Mouse sopra una vista della tela: pagina e pulsante sotto il mouse (None = uscito dalla vista)."""
+        page = ctrl = None
+        if t is not None and pos is not None:
+            if only is not None:
+                page = only
+            else:
+                inv, _ok = t.inverted()
+                pt = inv.map(pos)
+                label = self.LABEL_HEIGHT / max(1e-6, self.display_scale)
+                if 0 <= pt.x() < self.frame_w * self.num_frames and -label <= pt.y() <= self.frame_h:
+                    page = int(pt.x() // self.frame_w)
+            ctrl = self.control_at(t, pos, only)
+        elif only is not None and self.hover_page != only:
+            return None  # Uscito da una pagina della griglia già entrando in un'altra
+        if (page, ctrl) != (self.hover_page, self.hover_ctrl):
+            self.hover_page, self.hover_ctrl = page, ctrl
+            self.update()
+        return ctrl
+
+    def ctrl_icon(self, name: str, color: str, size: int = 14) -> QPixmap:
+        key = (name, color, size)
+        if key not in self._ctrl_icons:
+            self._ctrl_icons[key] = icon_pixmap(name, color, size)
+        return self._ctrl_icons[key]
+
+    def paint_control(self, painter: QPainter, kind: str, k: int, r: QRectF, enabled: bool, hover: bool):
+        """Un pulsante di pagina in pixel dello schermo."""
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if kind == "add":
+            c = r.center()
+            painter.setPen(QPen(QColor(THEME["accent"] if hover else THEME["edge"]), 1.2))
+            painter.setBrush(QColor(THEME["accent"]) if hover else QColor(THEME["frame"]))
+            painter.drawEllipse(c, 8, 8)
+            pen = QPen(QColor(THEME["accent_ink"] if hover else (THEME["muted"] if enabled else THEME["faint"])), 1.6)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            painter.drawLine(QPointF(c.x() - 4, c.y()), QPointF(c.x() + 4, c.y()))
+            painter.drawLine(QPointF(c.x(), c.y() - 4), QPointF(c.x(), c.y() + 4))
+            painter.restore()
+            return
+        on = (kind == "lock" and self.page_locked(k)) or (kind == "join" and self.joined(k))
+        if hover:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(THEME["hover"]))
+            painter.drawRoundedRect(r, 3, 3)
+        if not enabled:
+            color = THEME["faint"]
+        elif kind == "delete" and hover:
+            color = THEME["danger"]
+        elif on:
+            color = THEME["accent"]
+        else:
+            color = THEME["text"] if hover else THEME["muted"]
+        name = {"left": "chevron_left", "right": "chevron_right", "delete": "trash",
+                "lock": "lock" if on else "unlock", "join": "link" if on else "unlink"}.get(kind, kind)
+        size = 16 if kind == "join" else 14
+        if kind == "join" and not on and not hover:
+            painter.setOpacity(0.55)  # Giunzione staccata: discreta, si accende passandoci sopra
+        pm = self.ctrl_icon(name, color, size)
+        painter.drawPixmap(QPointF(r.center().x() - size / 2, r.center().y() - size / 2), pm)
+        painter.restore()
+
+    def paint_page_controls(self, painter: QPainter, t: QTransform, only: Optional[int] = None):
+        """Disegna i pulsanti delle pagine; il painter è già in pixel dello schermo."""
+        for kind, k, r, enabled in self.page_controls(t, only):
+            self.paint_control(painter, kind, k, r, enabled, self.hover_ctrl == (kind, k))
+
+    def label_room(self, i: int, page_w: float) -> float:
+        """Larghezza per il testo dell'etichetta della pagina i, tolti i pulsanti se si vedono."""
+        if i == self.active_page or i == self.hover_page:
+            page_w -= self.page_actions_width() + 4
+        return page_w
+
+    def empty_pages(self) -> set:
+        """Pagine senza nessun elemento (per l'invito a trascinarci le foto)."""
+        full = set()
+        for it in self.items():
+            if isinstance(it, (PhotoItem, TextItem, ShapeItem)):
+                full.add(int(it.sceneBoundingRect().center().x() // self.frame_w))
+        return {k for k in range(self.num_frames) if k not in full}
+
+    def paint_empty_page(self, painter: QPainter, page_dev: QRectF, k: int):
+        """Invito discreto su una pagina vuota, in pixel dello schermo."""
+        if page_dev.width() < 150 or page_dev.height() < 120:
+            return
+        dark = self.page_is_dark(k)
+        painter.save()
+        painter.setPen(QColor(255, 255, 255, 150) if dark else QColor(0, 0, 0, 110))
+        painter.setFont(ui_font(12, QFont.Weight.DemiBold))
+        c = page_dev.center()
+        painter.drawText(QRectF(page_dev.left(), c.y() - 22, page_dev.width(), 22),
+                         Qt.AlignmentFlag.AlignHCenter, "Pagina vuota")
+        painter.setFont(ui_font(11))
+        painter.drawText(QRectF(page_dev.left() + 8, c.y() + 2, page_dev.width() - 16, 40),
+                         Qt.AlignmentFlag.AlignHCenter.value | Qt.TextFlag.TextWordWrap.value,
+                         "Trascina qui foto dalla libreria o dal computer")
+        painter.restore()
+
     def page_at(self, pos: QPointF) -> Optional[int]:
         """Pagina sotto il punto: sulla pagina o sulla sua etichetta, sopra la pagina (None = altrove)."""
         if not 0 <= pos.x() < self.frame_w * self.num_frames:
@@ -346,6 +542,18 @@ class CollageScene(QGraphicsScene):
                             for it in self.selectedItems() if isinstance(it, PhotoItem)}
 
     # ---------- Numero di pagina e «scorri» ----------
+    @staticmethod
+    def paint_current_outline(painter: QPainter, page_dev: QRectF):
+        """Contorno della pagina corrente, in pixel dello schermo: 4 pixel fuori dalla pagina, sottile."""
+        color = QColor(THEME["accent"])
+        color.setAlpha(170)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(QPen(color, 1.5))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(page_dev.adjusted(-4.5, -4.5, 4.5, 4.5), 3, 3)
+        painter.restore()
+
     def page_number_text(self, i: int) -> str:
         n = self.num_frames
         return {"of": f"{i + 1} di {n}", "plain": f"{i + 1}", "padded": f"{i + 1:02d}/{n:02d}"}.get(
@@ -517,16 +725,20 @@ class CollageScene(QGraphicsScene):
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
         painter.setFont(ui_font(11))
         if self.num_frames > 1 and not self.grid_mode and 0 <= self.active_page < self.num_frames:
-            # Pagina corrente: un bordo del colore di accento intorno alla pagina
+            # Pagina corrente: un filo del colore di accento staccato di qualche pixel dalla pagina
             page_dev = t.mapRect(QRectF(self.active_page * self.frame_w, 0, self.frame_w, self.frame_h))
-            painter.setPen(QPen(QColor(THEME["accent"]), 2.0))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(page_dev.adjusted(-1, -1, 1, 1))
-        for i in range(self.num_frames if not self.grid_mode else 0):
-            top_left = t.map(QPointF(i * self.frame_w, 0))
-            page_w = t.map(QPointF((i + 1) * self.frame_w, 0)).x() - top_left.x()
-            painter.setFont(ui_font(11))
-            self.draw_page_label(painter, QPointF(top_left.x() + 1, top_left.y() - 8), i, page_w)
+            self.paint_current_outline(painter, page_dev)
+        if not self.grid_mode:
+            for i in range(self.num_frames):
+                top_left = t.map(QPointF(i * self.frame_w, 0))
+                page_w = t.map(QPointF((i + 1) * self.frame_w, 0)).x() - top_left.x()
+                painter.setFont(ui_font(11))
+                self.draw_page_label(painter, QPointF(top_left.x() + 1, top_left.y() - 10), i,
+                                     self.label_room(i, page_w))
+            self.paint_page_controls(painter, t)
+            if has_photos and self.num_frames > 1:
+                for k in sorted(self.empty_pages()):
+                    self.paint_empty_page(painter, t.mapRect(QRectF(k * self.frame_w, 0, self.frame_w, self.frame_h)), k)
 
         if not has_photos and not self.grid_mode:
             canvas_dev = t.mapRect(canvas_rect)
