@@ -52,8 +52,9 @@ class RisorsePagina extends ChangeNotifier
   /// scorrendo un cursore il lavoro non si accumula e conta solo l'ultimo valore.
   final Map<int, (PhotoItem, double)> _inAttesa = {};
   ui.Image? _grana;
-  ui.Image? _sfondo;
-  String? _chiaveSfondo;
+
+  /// Foto di sfondo sfocate e scurite, per [Sfondo.chiaveFoto] (quella comune e quelle proprie delle pagine).
+  final Map<String, ui.Image> _sfondi = {};
   bool _chiuso = false;
 
   /// Fotogrammi dei video impostati dall'esportazione (uid → immagine), al posto della copertina.
@@ -203,7 +204,7 @@ class RisorsePagina extends ChangeNotifier
   }
 
   @override
-  ui.Image? get sfondoSfocato => _sfondo;
+  ui.Image? sfondoSfocato(Sfondo bg) => _sfondi[bg.chiaveFoto];
 
   @override
   ui.Image? get grana => _grana;
@@ -232,7 +233,7 @@ class RisorsePagina extends ChangeNotifier
   /// Prepara la pagina [k] per lo schermo. [pixelPerUnita] = pixel dello schermo per unità della tela
   /// (zoom × densità): oltre il 115% dei pixel dell'anteprima si chiede l'alta risoluzione.
   Future<void> prepara(Snapshot s, int k, {double pixelPerUnita = 1.0}) async {
-    await _preparaComuni(s);
+    await _preparaComuni(s, k);
     await Future.wait([
       for (final p in fotoDellaPagina(s, k)) _preparaFoto(p, pixelPerUnita),
     ]);
@@ -252,7 +253,7 @@ class RisorsePagina extends ChangeNotifier
     double scala, {
     bool Function()? annullato,
   }) async {
-    await _preparaComuni(s);
+    await _preparaComuni(s, k);
     for (final p in fotoDellaPagina(s, k)) {
       if (annullato?.call() ?? false) return;
       final src = sorgenteDi(p, cartellaProgetto);
@@ -295,8 +296,10 @@ class RisorsePagina extends ChangeNotifier
     liberaEsportazione();
     _grana?.dispose();
     _grana = null;
-    _sfondo?.dispose();
-    _sfondo = null;
+    for (final im in _sfondi.values) {
+      im.dispose();
+    }
+    _sfondi.clear();
     for (final c in _copertine.values) {
       c.dispose();
     }
@@ -304,32 +307,27 @@ class RisorsePagina extends ChangeNotifier
     dispose();
   }
 
-  Future<void> _preparaComuni(Snapshot s) async {
+  /// Grana e foto sfocata dello sfondo in uso nella pagina [k] (quello proprio della pagina o quello comune).
+  Future<void> _preparaComuni(Snapshot s, int k) async {
     _grana ??= await _creaGrana();
-    final c = s.canvas;
-    final asset = MediaAsset.fromJson(c.extra[campoSfondoAsset]);
-    if (c.bgMode == 'blur' &&
-        (c.bgBlurPath.isNotEmpty || c.bgBlurRel != null || asset != null)) {
-      final chiave =
-          '${c.bgBlurPath}|${c.bgBlurRel}|${asset?.id}|${c.bgBlurAmount}|${c.bgDim}';
-      if (chiave != _chiaveSfondo) {
-        final finta = PhotoItem(
-          uid: 0,
-          path: c.bgBlurPath,
-          rel: c.bgBlurRel,
-          asset: asset,
-        );
-        final ant = await cache.carica(
-          sorgenteDi(finta, cartellaProgetto),
-          Dettaglio.anteprima,
-        );
-        _sfondo = ant == null
-            ? null
-            : await _sfoca(ant.immagine, c.bgBlurAmount, c.bgDim);
-        _chiaveSfondo = chiave;
-        _avvisa();
-      }
-    }
+    final bg = s.canvas.sfondoPagina(k);
+    if (!bg.conFoto || _sfondi.containsKey(bg.chiaveFoto)) return;
+    final finta = PhotoItem(
+      uid: 0,
+      path: bg.blurPath,
+      rel: bg.blurRel,
+      asset: bg.blurAsset,
+    );
+    final ant = await cache.carica(
+      sorgenteDi(finta, cartellaProgetto),
+      Dettaglio.anteprima,
+    );
+    if (ant == null) return;
+    final pronta = await _sfoca(ant.immagine, bg.blurAmount, bg.dim);
+    // Poche alla volta (sono piccole): le più vecchie lasciano il posto
+    if (_sfondi.length >= 12) _sfondi.remove(_sfondi.keys.first);
+    _sfondi[bg.chiaveFoto] = pronta;
+    _avvisa();
   }
 
   Future<void> _preparaFoto(PhotoItem p, double pixelPerUnita) async {

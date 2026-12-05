@@ -59,11 +59,10 @@ class _Banco {
       );
       var snap = p.file.snapshot;
       if (pagine > 1) {
-        snap = setNumFrames(
-          snap,
-          pagine,
-          EngineContext(imageSize: (_) => (w: 3000, h: 4000)),
-        ).snapshot;
+        // Le pagine nuove nascono vuote (desktop 1.15): Ridistribuisci divide le foto tra tutte
+        final ctx = EngineContext(imageSize: (_) => (w: 3000, h: 4000));
+        snap = setNumFrames(snap, pagine, ctx).snapshot;
+        snap = redistributePhotos(snap, ctx).snapshot;
       }
       await archivio.salva(cartella, p.file.copyWith(snapshot: snap), p.dati);
       s = SessioneEditor(
@@ -369,6 +368,34 @@ void main() {
     );
   });
 
+  group('Panoramica «+»', () {
+    testWidgets('aggiunge una pagina vuota dopo quella scelta o in testa', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 6, pagine: 3);
+      final passi = b.passi;
+      final w = b.tela.frameW;
+      Set<int> pagineConFoto() => {
+        for (final p in b.snapshot.items) ((p.x + p.w / 2) / w).floor(),
+      };
+      expect(pagineConFoto(), {0, 1, 2});
+      await _tocca(tester, find.byIcon(Icons.grid_view_rounded));
+      await _tocca(tester, _chiave('panoramica-aggiungi-0'));
+      expect(b.tela.numFrames, 4);
+      expect(pagineConFoto(), {0, 2, 3}, reason: 'la pagina 2 nuova è vuota');
+      expect(b.passi, passi + 1);
+      await _tocca(tester, _chiave('panoramica-aggiungi-inizio'));
+      expect(b.tela.numFrames, 5);
+      expect(pagineConFoto(), {1, 3, 4});
+      expect(b.passi, passi + 2);
+      b.controllo.annulla();
+      b.controllo.annulla();
+      await tester.pumpAndSettle();
+      expect(b.tela.numFrames, 3);
+    });
+  });
+
   group('Stile', () {
     testWidgets('Sfondo: sfumatura è un passo solo, ✕ scarta', (tester) async {
       final b = _Banco(tester);
@@ -399,6 +426,44 @@ void main() {
       expect(b.tela.bgMode, 'gradient');
       expect(b.passi, passi + 1);
     });
+
+    testWidgets(
+      'Sfondo con più pagine: cambia la pagina in vista, «A tutte le pagine» lo copia',
+      (tester) async {
+        final b = _Banco(tester);
+        await b.apri(foto: 6, pagine: 3);
+        b.controllo.vaiAPagina(1);
+        await tester.pumpAndSettle();
+        await _tocca(tester, _barra('Stile'));
+        await _tocca(tester, _chiave('stile-sfondo'));
+        expect(
+          find.textContaining('Sfondo pagina 2', findRichText: true),
+          findsOneWidget,
+        );
+        final passi = b.passi;
+        await _tocca(tester, _chiave('sfondo-gradient'));
+        expect(b.tela.sfondoPagina(1).mode, 'gradient');
+        expect(b.tela.bgMode, 'solid', reason: 'quello comune non cambia');
+        expect(b.tela.sfondoPagina(0).mode, 'solid');
+        await _tocca(tester, find.byIcon(Icons.check_rounded));
+        expect(b.passi, passi + 1);
+        expect(b.stato.cronologia.labels.last.kind, ChangeKind.pageBackground);
+
+        // «A tutte le pagine»: lo sfondo della pagina 2 diventa quello comune, niente più sfondi propri
+        await _tocca(tester, _chiave('stile-sfondo'));
+        await _tocca(tester, _chiave('sfondo-a-tutte'));
+        await _tocca(tester, find.byIcon(Icons.check_rounded));
+        expect(b.passi, passi + 2);
+        expect(b.tela.bgMode, 'gradient');
+        for (var k = 0; k < 3; k++) {
+          expect(b.tela.haSfondoProprio(k), isFalse, reason: 'pagina $k');
+        }
+        b.controllo.annulla();
+        await tester.pumpAndSettle();
+        expect(b.tela.bgMode, 'solid');
+        expect(b.tela.sfondoPagina(1).mode, 'gradient');
+      },
+    );
 
     testWidgets('Sfondo: foto sfocata sceglie una foto e i cursori', (
       tester,

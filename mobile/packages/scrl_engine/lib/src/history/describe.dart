@@ -4,6 +4,7 @@
 library;
 
 import '../model/json_read.dart';
+import '../model/sfondo.dart';
 import '../model/snapshot.dart';
 import '../util/py.dart';
 
@@ -35,19 +36,44 @@ enum ChangeKind {
   /// Stile dell'«Albero» (`Stile albero`).
   treeStyle,
 
-  /// «Copertina a tutta pagina» accesa o spenta.
-  coverOn,
-  coverOff,
   polaroidShadow,
   polaroidDepth,
   photosShuffled,
   pageLocks,
   pageSeams,
+
+  /// Disposizione propria della pagina [ChangeLabel.to] (da 1): [ChangeLabel.layoutMode] (`Pagina N: Griglia`).
   pageLayout,
-  photosPerPage,
+
+  /// La pagina [ChangeLabel.to] torna alle impostazioni comuni.
+  pageCommonSettings,
+
+  /// Stile della disposizione della pagina [ChangeLabel.to].
+  pageStyle,
+
+  /// Spaziatura della pagina [ChangeLabel.to].
+  pageSpacing,
+
+  /// Margine della pagina [ChangeLabel.to].
+  pageMargin,
+
+  /// Ombra e rilievo delle Polaroid della pagina [ChangeLabel.to].
+  pagePolaroid,
+
+  /// Altre impostazioni della pagina [ChangeLabel.to].
+  pageSettings,
+
+  /// Impostazioni di più pagine insieme (`Impostazioni delle pagine`).
+  pagesSettings,
+
+  /// Disposizione comune alle pagine (`page_mode`).
+  commonLayout,
   spacing,
   margin,
   background,
+
+  /// Sfondo proprio di una o più pagine (`page_bgs`).
+  pageBackground,
   pageNumbers,
   swipeHint,
   exportName,
@@ -206,7 +232,12 @@ ChangeLabel describeChange(Snapshot sa, Snapshot sb) {
   if (removed.isNotEmpty) return countLabel(removed, ChangeKind.removed);
 
   if (fb != fa) return ChangeLabel(ChangeKind.pagesCount, from: fa, to: fb);
-  final canvasDiff = _diff(ca, cb);
+  // Disposizione comune e sfondi delle pagine con i valori in uso: il desktop li scrive sempre, un progetto di
+  // prima non li ha finché il motore non lo riscrive
+  final canvasDiff = _diff(
+    {...ca, 'page_mode': sa.canvas.pageMode, 'page_bgs': sa.canvas.pageBgs},
+    {...cb, 'page_mode': sb.canvas.pageMode, 'page_bgs': sb.canvas.pageBgs},
+  );
   final canvasNames = <(Set<String>, ChangeKind)>[
     (
       {'project_type'},
@@ -222,17 +253,13 @@ ChangeLabel describeChange(Snapshot sa, Snapshot sb) {
     ({'mosaic_style'}, ChangeKind.mosaicStyle),
     ({'film_style'}, ChangeKind.filmStyle),
     ({'tree_style'}, ChangeKind.treeStyle),
-    (
-      {'cover_page'},
-      truthy(cb['cover_page']) ? ChangeKind.coverOn : ChangeKind.coverOff,
-    ),
     ({'polaroid_shadow'}, ChangeKind.polaroidShadow),
     ({'polaroid_depth'}, ChangeKind.polaroidDepth),
     ({'layout_seed'}, ChangeKind.photosShuffled),
     ({'page_locks'}, ChangeKind.pageLocks),
     ({'page_seams'}, ChangeKind.pageSeams),
     ({'page_layouts'}, ChangeKind.pageLayout),
-    ({'per_frame', 'per_page', 'page_counts'}, ChangeKind.photosPerPage),
+    ({'page_mode'}, ChangeKind.commonLayout),
     ({'gap'}, ChangeKind.spacing),
     ({'margin'}, ChangeKind.margin),
     (
@@ -248,6 +275,7 @@ ChangeLabel describeChange(Snapshot sa, Snapshot sb) {
       },
       ChangeKind.background,
     ),
+    ({'page_bgs'}, ChangeKind.pageBackground),
     (
       {
         'page_numbers',
@@ -262,9 +290,17 @@ ChangeLabel describeChange(Snapshot sa, Snapshot sb) {
   ];
   for (final (keys, kind) in canvasNames) {
     if (canvasDiff.intersection(keys).isNotEmpty) {
-      return kind == ChangeKind.layout
-          ? ChangeLabel(kind, layoutMode: cb['layout_mode'] as String?)
-          : ChangeLabel(kind);
+      return switch (kind) {
+        ChangeKind.layout => ChangeLabel(
+          kind,
+          layoutMode: cb['layout_mode'] as String?,
+        ),
+        ChangeKind.pageLayout => _describePageSettings(
+          ca['page_layouts'],
+          cb['page_layouts'],
+        ),
+        _ => ChangeLabel(kind),
+      };
     }
   }
 
@@ -328,3 +364,47 @@ ChangeLabel describeChange(Snapshot sa, Snapshot sb) {
 }
 
 bool truthyGroup(Object? g) => g is num && g != 0;
+
+/// `_describe_page_settings`: nome del passaggio quando cambiano le impostazioni di una o più pagine.
+ChangeLabel _describePageSettings(Object? before, Object? after) {
+  final b = before is List ? before : const <Object?>[];
+  final a = after is List ? after : const <Object?>[];
+  Map<String, Object?> at(List<Object?> l, int k) {
+    final v = k < l.length ? l[k] : null;
+    return v is Map && v.isNotEmpty ? asMap(v) : const {};
+  }
+
+  final n = b.length > a.length ? b.length : a.length;
+  final pages = [
+    for (var k = 0; k < n; k++)
+      if (!jsonEquals(k < b.length ? b[k] : null, k < a.length ? a[k] : null))
+        k,
+  ];
+  if (pages.length != 1) return const ChangeLabel(ChangeKind.pagesSettings);
+  final k = pages.first;
+  final old = at(b, k), neu = at(a, k);
+  final keys = {
+    for (final key in {...old.keys, ...neu.keys})
+      if (!jsonEquals(old[key], neu[key])) key,
+  };
+  bool solo(Set<String> of) => keys.difference(of).isEmpty;
+  if (neu.isEmpty) return ChangeLabel(ChangeKind.pageCommonSettings, to: k + 1);
+  if (keys.contains('mode') || keys.contains('seed')) {
+    final mode = neu['mode'];
+    return ChangeLabel(
+      ChangeKind.pageLayout,
+      to: k + 1,
+      layoutMode: mode is String ? mode : '',
+    );
+  }
+  final kind = keys.contains('style')
+      ? ChangeKind.pageStyle
+      : solo({'gap'})
+      ? ChangeKind.pageSpacing
+      : solo({'margin'})
+      ? ChangeKind.pageMargin
+      : solo({'shadow', 'depth'})
+      ? ChangeKind.pagePolaroid
+      : ChangeKind.pageSettings;
+  return ChangeLabel(kind, to: k + 1);
+}

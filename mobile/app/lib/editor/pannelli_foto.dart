@@ -215,13 +215,32 @@ SchedaStrumento _scheda(_Par p, PhotoItem? foto) {
   );
 }
 
-/// «Applica a tutte»: lo stesso colore (o stile) a tutte le foto del progetto.
-AzioneStrumento _applicaATutte(Testi t, VoidCallback onTap) => AzioneStrumento(
-  chiave: const ValueKey('azione-applica-tutte'),
-  icona: Icons.library_add_check_outlined,
-  etichetta: t.azApplicaATutte,
-  onTap: onTap,
-);
+/// «Applica a…» (`_apply_to_button` del desktop): lo stesso colore (o stile) alle foto della pagina della foto
+/// scelta o a tutte le foto del progetto. Con una pagina sola resta «Applica a tutte».
+List<AzioneStrumento> _applicaA(
+  Testi t,
+  WidgetRef ref,
+  void Function({bool soloPagina}) applica,
+) {
+  final pagine = ref.watch(
+    editorProvider.select((s) => s.snapshot.canvas.numFrames),
+  );
+  return [
+    if (pagine > 1)
+      AzioneStrumento(
+        chiave: const ValueKey('azione-applica-pagina'),
+        icona: Icons.crop_portrait_rounded,
+        etichetta: t.azFotoPagina,
+        onTap: () => applica(soloPagina: true),
+      ),
+    AzioneStrumento(
+      chiave: const ValueKey('azione-applica-tutte'),
+      icona: Icons.library_add_check_outlined,
+      etichetta: pagine > 1 ? t.azTutteLeFoto : t.azApplicaATutte,
+      onTap: applica,
+    ),
+  ];
+}
 
 // ---------------------------------------------------------------- Regola
 
@@ -269,7 +288,7 @@ class PannelloRegola extends ConsumerWidget {
           etichetta: t.azReimpostaColori,
           onTap: () => ctrl.modificaFotoSelezionate(coloriReimpostati),
         ),
-        _applicaATutte(t, ctrl.coloriATutteLeFoto),
+        ..._applicaA(t, ref, ctrl.coloriATutteLeFoto),
       ],
     );
   }
@@ -294,7 +313,7 @@ class PannelloEffetti extends ConsumerWidget {
         _regolazione(t.parSbiadito, 'fade', minimo: 0),
         _regolazione(t.parGrana, 'grain', minimo: 0),
       ],
-      azioni: [_applicaATutte(t, ctrl.coloriATutteLeFoto)],
+      azioni: _applicaA(t, ref, ctrl.coloriATutteLeFoto),
     );
   }
 }
@@ -384,7 +403,7 @@ class _PannelloFiltriState extends ConsumerState<PannelloFiltri> {
     return Intelaiatura(
       nome: t.strFiltri,
       confronto: const PulsanteConfronto(),
-      azioni: [_applicaATutte(t, ctrl.coloriATutteLeFoto)],
+      azioni: _applicaA(t, ref, ctrl.coloriATutteLeFoto),
       contenuto: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
@@ -564,7 +583,7 @@ class PannelloCornice extends ConsumerWidget {
     final foto = ref.watch(_fotoPrincipale);
     return Intelaiatura(
       nome: t.strCornice,
-      azioni: [_applicaATutte(t, ctrl.stileATutteLeFoto)],
+      azioni: _applicaA(t, ref, ctrl.stileATutteLeFoto),
       schede: [
         _scheda(
           _Par(
@@ -637,7 +656,7 @@ class PannelloOmbra extends ConsumerWidget {
           unita: '%',
         ),
       ],
-      azioni: [_applicaATutte(t, ctrl.stileATutteLeFoto)],
+      azioni: _applicaA(t, ref, ctrl.stileATutteLeFoto),
     );
   }
 }

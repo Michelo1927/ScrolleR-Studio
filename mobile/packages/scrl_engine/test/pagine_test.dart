@@ -7,7 +7,7 @@ EngineContext _ctx() => EngineContext(
   textSize: (_) => (w: 200.0, h: 100.0),
 );
 
-/// Tela di [pagine] pagine con [n] foto disposte in griglia, una disposizione per pagina.
+/// Tela di [pagine] pagine con [n] foto divise in parti uguali tra le pagine e disposte in griglia.
 Snapshot _tela(
   int pagine,
   int n,
@@ -23,7 +23,11 @@ Snapshot _tela(
     items: foto,
     texts: testi,
   );
-  return applyAutoLayout(s, 'grid', ctx).snapshot;
+  return applyAutoLayout(
+    redistributePhotos(s, ctx).snapshot,
+    'grid',
+    ctx,
+  ).snapshot;
 }
 
 List<int> _pagine(Snapshot s, EngineContext ctx) => [
@@ -44,7 +48,7 @@ void main() {
     final r = insertPageAt(s, 1, ctx);
     expect(r.applied, isTrue);
     expect(r.snapshot.canvas.numFrames, 3);
-    expect(r.snapshot.canvas.pageCounts, [null, 0]);
+    expect(r.snapshot.canvas.pageCounts, [2, 0, 2]);
     expect(_pagine(r.snapshot, ctx), [0, 0, 2, 2]);
     expect(r.snapshot.texts.single.x, 2160 + 100);
     // Ridisponendo, la pagina nuova resta vuota
@@ -93,16 +97,25 @@ void main() {
     ]);
   });
 
-  test('blocca: elementi bloccati e esclusi dalla disposizione; sblocca: la pagina fissa le sue foto', () {
+  test('blocca: elementi bloccati e esclusi dalla disposizione; sblocca: le foto restano nella pagina', () {
     final ctx = _ctx();
     final s = _tela(2, 4, ctx);
     final b = setPageLock(s, 1, true, ctx).snapshot;
     expect(b.canvas.pageLocks, [null, true]);
     expect(b.items.where((p) => p.pageLocked).map((p) => p.uid), [3, 4]);
     // Con la pagina 2 bloccata, cambiare spaziatura non tocca le sue foto
-    final g = setSpacing(b, ctx, gap: 60).snapshot;
+    final g = setPageSpacing(b, 1, ctx, gap: 60);
+    expect(g.notices, [
+      const Notice(NoticeKind.pageLocked, [2]),
+    ]);
+    final h = applyPageToAll(
+      setPageSpacing(b, 0, ctx, gap: 60).snapshot,
+      0,
+      ctx,
+    ).snapshot;
+    expect(h.canvas.gap, 60);
     expect(
-      g.items.firstWhere((p) => p.uid == 3).x,
+      h.items.firstWhere((p) => p.uid == 3).x,
       b.items.firstWhere((p) => p.uid == 3).x,
     );
     expect(setNumFrames(b, 1, ctx).applied, isFalse);
@@ -111,7 +124,7 @@ void main() {
     ]);
     final u = setPageLock(b, 1, false, ctx).snapshot;
     expect(u.canvas.pageLocks, isEmpty);
-    expect(u.canvas.pageCounts, [null, 2]);
+    expect(u.canvas.pageCounts, [2, 2]);
     expect(u.items.every((p) => !p.pageLocked), isTrue);
   });
 
@@ -128,17 +141,18 @@ void main() {
     final r = duplicatePage(s, 0, ctx).snapshot;
     expect(r.canvas.numFrames, 3);
     expect(r.items.length, 6);
-    expect(r.canvas.pageCounts, [2, 2]);
+    expect(r.canvas.pageCounts, [2, 2, 2]);
     final copie = r.items.where((p) => p.uid > 4).toList();
     expect(copie.map((p) => p.path), ['f1.jpg', 'f2.jpg']);
     expect(copie.every((p) => !p.free), isTrue);
     expect([for (final p in copie) pageOf(r, p, ctx)], [1, 1]);
-    expect(_pagine(r, ctx), [0, 0, 1, 1, 2, 2]);
+    // Le copie in fondo all'ordine delle foto (come il desktop)
+    expect(_pagine(r, ctx), [0, 0, 2, 2, 1, 1]);
   });
 
-  test('duplica con la tela continua: le copie diventano foto libere', () {
+  test('duplica con «A cavallo» su tutto il progetto: le copie diventano foto libere', () {
     final ctx = _ctx();
-    final s = setPerFrame(_tela(2, 4, ctx), false, ctx).snapshot;
+    final s = toggleCanvasMode(_tela(2, 4, ctx), 'scrl_seam', ctx).snapshot;
     final r = duplicatePage(s, 1, ctx).snapshot;
     final copie = r.items.where((p) => p.uid > 4).toList();
     expect(copie, isNotEmpty);
@@ -152,7 +166,7 @@ void main() {
       var s = _tela(3, 6, ctx);
       s = setPageLayout(s, 2, 'strips_h', ctx).snapshot;
       final m = movePage(s, 2, -1, ctx).snapshot;
-      expect(m.canvas.pageLayouts, [null, PageLayout('strips_h')]);
+      expect(m.canvas.pageLayouts.map((l) => l?.mode), [null, 'strips_h']);
       final perUid = {for (final p in m.items) p.uid: pageOf(m, p, ctx)};
       expect(perUid, {1: 0, 2: 0, 5: 1, 6: 1, 3: 2, 4: 2});
       // L'ordine della disposizione segue le pagine
@@ -178,20 +192,18 @@ void main() {
     expect(r.notices.single.kind, NoticeKind.lockedSeamMustStayTogether);
   });
 
-  test('foto fissate per pagina e disposizione propria', () {
+  test('disposizione propria della pagina: si ridispone solo lei', () {
     final ctx = _ctx();
-    final s = setPageCount(_tela(2, 6, ctx), 0, 1, ctx).snapshot;
-    expect(_pagine(s, ctx), [0, 1, 1, 1, 1, 1]);
-    final c = setPageCount(
-      setPerFrame(_tela(2, 6, ctx), false, ctx).snapshot,
-      0,
-      2,
-      ctx,
-    ).snapshot;
-    expect(
-      c.canvas.perFrame,
-      isTrue,
-    ); // La scelta su una pagina accende la divisione per pagina
+    final s = _tela(2, 6, ctx);
+    final c = setPageLayout(s, 1, 'strips_h', ctx, null, 9).snapshot;
+    expect(c.canvas.pageLayouts[0], isNull);
+    expect(c.canvas.pageLayouts[1]!.mode, 'strips_h');
+    expect(c.canvas.pageLayouts[1]!.seed, 9);
+    // La pagina 1 non cambia
+    for (final p in s.items.where((p) => pageOf(s, p, ctx) == 0)) {
+      expect(c.items.firstWhere((q) => q.uid == p.uid), p);
+    }
+    expect(_pagine(c, ctx), _pagine(s, ctx));
     expect(togglePageJoined(c, 1, ctx).notices, [
       const Notice(NoticeKind.lastPage),
     ]);
@@ -202,33 +214,44 @@ void main() {
     final s = _tela(2, 4, ctx);
     final r = movePhotosToPage(s, [1], 1, ctx).snapshot;
     expect(r.canvas.pageCounts, [1, 3]);
+    // Ridisponendo resta dov'è
+    expect(_pagine(relayout(r, ctx).snapshot, ctx), _pagine(r, ctx));
     expect(
       {for (final p in r.items) p.uid: pageOf(r, p, ctx)},
       {2: 0, 3: 1, 4: 1, 1: 1},
     );
   });
 
-  test('numero di pagine a mano: «Foto per pagina» torna su Auto', () {
-    final ctx = _ctx();
-    final s = setPerPage(_tela(1, 6, ctx), 2, ctx).snapshot;
-    expect(s.canvas.numFrames, 3);
-    final r = setNumFrames(s, 2, ctx);
-    expect(r.snapshot.canvas.perPage, 0);
-    expect(r.notices, [const Notice(NoticeKind.perPageBackToAuto)]);
-  });
+  test(
+    'meno pagine: le foto delle pagine tolte passano nell\'ultima che resta',
+    () {
+      final ctx = _ctx();
+      final s = _tela(3, 6, ctx);
+      final r = setNumFrames(s, 2, ctx);
+      expect(r.snapshot.canvas.numFrames, 2);
+      expect(_pagine(r.snapshot, ctx), [0, 0, 1, 1, 1, 1]);
+      expect(r.notices, [
+        const Notice(NoticeKind.removedPagesPhotosMoved, [2, 2]),
+      ]);
+      // Più pagine: quelle nuove restano vuote
+      final p = setNumFrames(s, 4, ctx).snapshot;
+      expect(_pagine(p, ctx), _pagine(s, ctx));
+    },
+  );
 
   test(
     '«A cavallo» aggiunge pagine e le toglie tornando a un\'altra disposizione',
     () {
       final ctx = _ctx();
       final s = _tela(1, 8, ctx);
-      final a = chooseLayout(s, 'scrl_seam', ctx, seed: 3);
+      final a = toggleCanvasMode(s, 'scrl_seam', ctx, seed: 3);
       expect(a.snapshot.canvas.numFrames, 2);
       expect(a.notices, [
         const Notice(NoticeKind.seamAddedPages, [2]),
       ]);
-      final b = chooseLayout(a.snapshot, 'grid', ctx, seed: 4);
+      final b = toggleCanvasMode(a.snapshot, 'scrl_seam', ctx);
       expect(b.snapshot.canvas.numFrames, 1);
+      expect(b.snapshot.canvas.layoutMode, 'grid');
     },
   );
 
@@ -257,6 +280,9 @@ void main() {
     final ctx = _ctx();
     final s = _tela(1, 4, ctx);
     final r = shufflePhotos(s, ctx, rng: PyRandom(1)).snapshot;
+    expect(shufflePhotos(_tela(2, 3, ctx), ctx, page: 1).notices, [
+      const Notice(NoticeKind.notEnoughPhotosToShuffle),
+    ]);
     final posti = {for (final p in s.items) (p.x, p.y, p.w, p.h)};
     expect({for (final p in r.items) (p.x, p.y, p.w, p.h)}, posti);
     expect(r, isNot(s));
@@ -307,40 +333,108 @@ void main() {
     expect((libero.x, libero.w), (1080.0, 400.0));
   });
 
-  group('Foto per pagina dopo «Pagina nuova»', () {
-    List<int> pagine(Snapshot s, EngineContext ctx) => [
-      for (final p in s.items) pageOf(s, p, ctx),
-    ];
-
+  group('Pagine indipendenti (desktop 1.15)', () {
     test(
-      'come sul desktop la pagina nuova resta vuota anche con Foto per pagina',
+      'Copertina: la pagina tiene la prima foto, le altre passano alla dopo',
       () {
         final ctx = _ctx();
-        var s = _tela(1, 4, ctx);
-        s = insertPageAfter(s, 0, ctx).snapshot;
-        s = setPerPage(s, 4, ctx).snapshot;
-        expect(pagine(s, ctx), [0, 0, 0, 0]);
+        final s = _tela(2, 6, ctx);
+        final r = choosePageLayout(s, 0, 'cover', ctx, seed: 5);
+        expect(_pagine(r.snapshot, ctx), [0, 1, 1, 1, 1, 1]);
+        expect(r.notices, [
+          const Notice(NoticeKind.coverMovedPhotos, [2, 2]),
+        ]);
+        final c = r.snapshot.items.firstWhere((p) => p.uid == 1);
+        expect((c.x, c.y, c.w, c.h), (0.0, 0.0, 1080.0, 1440.0));
+        // Applica a tutte: la copertina vale per una pagina sola, tornano alla griglia
+        final t = applyPageToAll(r.snapshot, 0, ctx);
+        expect(t.notices, [const Notice(NoticeKind.coverOnlyOnePage)]);
+        expect(t.snapshot.canvas.layoutMode, 'grid');
+        expect(t.snapshot.canvas.pageLayouts, isEmpty);
       },
     );
 
-    test('con liberaPagineVuote la pagina nuova riceve le sue foto', () {
+    test('progetto di prima con la copertina accesa: diventa la Copertina della pagina 1', () {
       final ctx = _ctx();
-      var s = _tela(1, 8, ctx);
-      s = insertPageAfter(s, 0, ctx).snapshot;
-      expect(s.canvas.pageCounts, [null, 0]);
-      s = setPerPage(s, 4, ctx, liberaPagineVuote: true).snapshot;
-      expect(s.canvas.numFrames, 2);
-      expect(pagine(s, ctx).where((k) => k == 0).length, 4);
-      expect(pagine(s, ctx).where((k) => k == 1).length, 4);
+      final s = _tela(2, 4, ctx);
+      final vecchio = s.copyWith(canvas: s.canvas.copyWith(coverPage: true));
+      final r = relayout(vecchio, ctx).snapshot;
+      expect(r.canvas.coverPage, isFalse);
+      expect(r.canvas.pageLayouts[0]!.mode, 'cover');
+      expect(r.canvas.perFrame, isTrue);
+      expect(r.canvas.perPage, 0);
     });
 
-    test('le pagine con un numero deciso a mano restano come prima', () {
+    test('Ridistribuisci divide di nuovo in parti uguali', () {
       final ctx = _ctx();
-      var s = _tela(1, 8, ctx);
-      s = insertPageAfter(s, 0, ctx).snapshot;
-      s = setPageCount(s, 1, 3, ctx).snapshot;
-      s = setPerPage(s, 4, ctx, liberaPagineVuote: true).snapshot;
-      expect(s.canvas.pageCounts[1], 3);
+      final s = movePhotosToPage(_tela(2, 4, ctx), [1, 2], 1, ctx).snapshot;
+      expect(_pagine(s, ctx), [1, 1, 1, 1]);
+      final r = redistributePhotos(s, ctx).snapshot;
+      expect(_pagine(r, ctx).where((k) => k == 0).length, 2);
+      expect(
+        redistributePhotos(
+          toggleCanvasMode(s, 'stair', ctx).snapshot,
+          ctx,
+        ).notices,
+        [const Notice(NoticeKind.photosAlreadyAcrossPages)],
+      );
+    });
+
+    test('Svuota pagina toglie solo gli elementi di quella pagina', () {
+      final ctx = _ctx();
+      final s = _tela(2, 4, ctx);
+      final r = clearPage(s, 0, ctx).snapshot;
+      expect(r.items.map((p) => p.uid), [3, 4]);
+      expect(clearPage(r, 0, ctx).notices, [
+        const Notice(NoticeKind.pageAlreadyEmpty, [1]),
+      ]);
+    });
+
+    test('spaziatura e Polaroid della pagina, poi Applica a tutte', () {
+      final ctx = _ctx();
+      var s = _tela(2, 4, ctx);
+      s = choosePageLayout(s, 1, 'scatter', ctx, seed: 1).snapshot;
+      s = setPagePolaroidLook(s, 1, ctx, shadow: 40, depth: 30).snapshot;
+      expect(s.canvas.pageLayouts[1]!.shadow, 40);
+      s = setPageSpacing(s, 1, ctx, gap: 30).snapshot;
+      expect(s.canvas.pageLayouts[1]!.gap, 30);
+      expect(s.canvas.pageLayouts[1]!.margin, 24);
+      final t = applyPageToAll(s, 1, ctx).snapshot;
+      expect(
+        (t.canvas.layoutMode, t.canvas.gap, t.canvas.polaroidShadow),
+        ('scatter', 30, 40),
+      );
+    });
+
+    test('sfondo della pagina e Applica a tutte', () {
+      final ctx = _ctx();
+      final s = _tela(3, 3, ctx);
+      Sfondo rosso(Sfondo b) => Sfondo(
+        mode: 'solid',
+        color: 0xFFFF0000,
+        color2: b.color2,
+        direction: b.direction,
+        blurPath: b.blurPath,
+        blurRel: b.blurRel,
+        blurAsset: b.blurAsset,
+        blurAmount: b.blurAmount,
+        dim: b.dim,
+      );
+      final r = applicaSfondo(s, 1, rosso).snapshot;
+      expect(r.canvas.haSfondoProprio(1), isTrue);
+      expect(r.canvas.sfondoPagina(1).color, 0xFFFF0000);
+      expect(r.canvas.sfondoPagina(0), s.canvas.sfondoComune);
+      expect(describeChange(s, r).kind, ChangeKind.pageBackground);
+      // Uguale a quello comune: niente sfondo proprio
+      final u = applicaSfondo(r, 1, (_) => r.canvas.sfondoComune).snapshot;
+      expect(u.canvas.pageBgs, isEmpty);
+      final t = applicaSfondoATutte(r, 1).snapshot;
+      expect(t.canvas.bgColor, 0xFFFF0000);
+      expect(t.canvas.pageBgs, isEmpty);
+      // Una pagina sola: cambia quello comune
+      final una = applicaSfondo(_tela(1, 2, ctx), 0, rosso).snapshot;
+      expect(una.canvas.bgColor, 0xFFFF0000);
+      expect(una.canvas.pageBgs, isEmpty);
     });
   });
 }

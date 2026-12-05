@@ -41,7 +41,11 @@ class _Banco {
   late Directory cartella;
   late SessioneEditor sessione;
 
-  Future<void> apri({int foto = 3, bool conFile = false}) async {
+  Future<void> apri({
+    int foto = 3,
+    int pagine = 1,
+    bool conFile = false,
+  }) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -69,14 +73,21 @@ class _Banco {
         formato: (indice: 0, larghezza: 1080, altezza: 1440),
         scelte: [for (var i = 1; i <= foto; i++) _foto(i)],
       );
-      await archivio.salva(cartella, p.file, p.dati);
+      var inizio = p.file.snapshot;
+      if (pagine > 1) {
+        // Le pagine nuove nascono vuote (desktop 1.15): Ridistribuisci divide le foto tra tutte
+        final ctx = EngineContext(imageSize: (_) => (w: 3000, h: 4000));
+        inizio = setNumFrames(inizio, pagine, ctx).snapshot;
+        inizio = redistributePhotos(inizio, ctx).snapshot;
+      }
+      await archivio.salva(cartella, p.file.copyWith(snapshot: inizio), p.dati);
       sessione = SessioneEditor(
         archivio: archivio,
         cartella: cartella,
         cache: CacheMedia(cartella: Directory('${cartella.path}/cache')),
         galleria: const Galleria(),
         dati: p.dati,
-        inizio: p.file.snapshot,
+        inizio: inizio,
         libreriaIniziale: p.file.library,
       );
     });
@@ -300,6 +311,30 @@ void main() {
         adjustmentsActive(b.foto(2).adjust),
         isTrue,
       ); // Reimposta vale per la selezione
+      await b.conferma();
+      expect(b.passi, 2);
+    });
+
+    testWidgets('«Applica a…» con più pagine: foto della pagina o tutte', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 4, pagine: 2);
+      final w = b.snapshot.canvas.frameW;
+      int pagina(PhotoItem p) => ((p.x + p.w / 2) / w).floor();
+      expect(b.snapshot.items.map(pagina).toSet(), {0, 1});
+      await b.seleziona(1);
+      expect(pagina(b.foto(1)), 0);
+      await b.apriStrumento('Regola');
+      await b.tocca('B/N');
+      await b.tocca('Foto della pagina');
+      for (final p in b.snapshot.items) {
+        expect(p.adjust['bw'] == true, pagina(p) == 0, reason: 'foto ${p.uid}');
+      }
+      await b.tocca('Tutte le foto');
+      for (final p in b.snapshot.items) {
+        expect(p.adjust['bw'], isTrue, reason: 'foto ${p.uid}');
+      }
       await b.conferma();
       expect(b.passi, 2);
     });

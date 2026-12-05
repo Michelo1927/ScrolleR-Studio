@@ -631,6 +631,18 @@ abstract class Testi {
   /// **'Disposizione'**
   String get parDisposizione;
 
+  /// Scheda di Impagina con le disposizioni che attraversano le pagine (A cavallo, Scala)
+  ///
+  /// In it, this message translates to:
+  /// **'Tutto il progetto'**
+  String get parProgetto;
+
+  /// Valore della scheda «Tutto il progetto» quando ogni pagina ha la sua disposizione
+  ///
+  /// In it, this message translates to:
+  /// **'Pagine separate'**
+  String get pagineSeparate;
+
   /// Parametro: stile del mosaico
   ///
   /// In it, this message translates to:
@@ -697,18 +709,6 @@ abstract class Testi {
   /// **'Pagine'**
   String get parPagine;
 
-  /// Parametro
-  ///
-  /// In it, this message translates to:
-  /// **'Foto per pagina'**
-  String get parFotoPerPagina;
-
-  /// Parametro: foto nella pagina corrente
-  ///
-  /// In it, this message translates to:
-  /// **'Foto qui'**
-  String get parFotoQui;
-
   /// Parametro (0–80)
   ///
   /// In it, this message translates to:
@@ -727,13 +727,7 @@ abstract class Testi {
   /// **'Auto'**
   String get auto;
 
-  /// Interruttore: una disposizione per ogni pagina
-  ///
-  /// In it, this message translates to:
-  /// **'Una per pagina'**
-  String get unaPerPagina;
-
-  /// Interruttore «Copertina a tutta pagina»: la prima foto da sola nella pagina 1, senza margini
+  /// Nome di una disposizione (come LAYOUTS del desktop): la prima foto della pagina a tutta pagina, senza margini
   ///
   /// In it, this message translates to:
   /// **'Copertina'**
@@ -744,6 +738,42 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Rimescola'**
   String get rimescola;
+
+  /// Azione di Impagina: disposizione, spaziatura e margine di questa pagina per tutte (non quelle bloccate)
+  ///
+  /// In it, this message translates to:
+  /// **'A tutte le pagine'**
+  String get azTutteLePagine;
+
+  /// Azione di Impagina: toglie foto, testi e forme della pagina (Annulla li riporta)
+  ///
+  /// In it, this message translates to:
+  /// **'Svuota pagina'**
+  String get svuotaPagina;
+
+  /// Azione di Impagina: tutte le foto, nell'ordine, di nuovo divise in parti uguali tra le pagine
+  ///
+  /// In it, this message translates to:
+  /// **'Ridistribuisci'**
+  String get ridistribuisci;
+
+  /// Nota sopra le disposizioni della pagina
+  ///
+  /// In it, this message translates to:
+  /// **'Pagina bloccata: sbloccala per cambiarla'**
+  String get notaPaginaBloccata;
+
+  /// Nota sopra le disposizioni: «A cavallo» o «Scala» su tutto il progetto
+  ///
+  /// In it, this message translates to:
+  /// **'Tutte le pagine seguono «{nome}»'**
+  String notaTuttoIlProgetto(String nome);
+
+  /// Nota sopra le disposizioni: la pagina è unita alle vicine
+  ///
+  /// In it, this message translates to:
+  /// **'Pagine {a}–{b} unite «a cavallo»'**
+  String notaPagineUnite(int a, int b);
 
   /// Numero di foto
   ///
@@ -762,30 +792,6 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Una pagina in più'**
   String get piuPagine;
-
-  /// Per i lettori di schermo
-  ///
-  /// In it, this message translates to:
-  /// **'Una foto in meno'**
-  String get menoFoto;
-
-  /// Per i lettori di schermo
-  ///
-  /// In it, this message translates to:
-  /// **'Una foto in più'**
-  String get piuFoto;
-
-  /// Ambito della disposizione
-  ///
-  /// In it, this message translates to:
-  /// **'Tutto il carosello'**
-  String get ambitoTutto;
-
-  /// Ambito della disposizione
-  ///
-  /// In it, this message translates to:
-  /// **'Solo questa pagina'**
-  String get ambitoPagina;
 
   /// Nome di una disposizione (come LAYOUTS del desktop)
   ///
@@ -1156,12 +1162,6 @@ abstract class Testi {
   /// Avviso del motore
   ///
   /// In it, this message translates to:
-  /// **'«Foto per pagina» torna su Auto'**
-  String get noticePerPageBackToAuto;
-
-  /// Avviso del motore
-  ///
-  /// In it, this message translates to:
   /// **'Con «A cavallo» le scelte per singola pagina non valgono'**
   String get noticeSeamIgnoresPageSettings;
 
@@ -1177,23 +1177,65 @@ abstract class Testi {
   /// **'Con «Scala» le scelte per singola pagina non valgono'**
   String get noticeStairIgnoresPageSettings;
 
-  /// Avviso del motore
+  /// Tolto «A cavallo» o «Scala» da tutto il progetto
   ///
   /// In it, this message translates to:
-  /// **'La copertina ha bisogno di almeno 2 pagine: ne ho aggiunta una'**
-  String get noticeCoverAddedPage;
+  /// **'Pagine di nuovo separate: ognuna con la sua disposizione'**
+  String get noticePagesSeparated;
 
-  /// Avviso del motore
+  /// Scelta una disposizione di pagina mentre era acceso «A cavallo» o «Scala»
   ///
   /// In it, this message translates to:
-  /// **'La pagina 1 è bloccata: la copertina vale quando la sblocchi'**
-  String get noticeCoverPageLocked;
+  /// **'Pagine di nuovo separate: la pagina {n} ha la disposizione scelta'**
+  String noticePagesSeparatedPage(int n);
 
-  /// Avviso del motore
+  /// La copertina tiene la prima foto della pagina
   ///
   /// In it, this message translates to:
-  /// **'La pagina 1 è «a cavallo» con la 2: la copertina vale quando le separi'**
-  String get noticeCoverPageJoined;
+  /// **'{n, plural, =1{Copertina: l\'altra foto è passata alla pagina {p}} other{Copertina: le altre {n} foto sono passate alla pagina {p}}}'**
+  String noticeCoverMovedPhotos(int n, int p);
+
+  /// «A tutte le pagine» da una pagina in Copertina
+  ///
+  /// In it, this message translates to:
+  /// **'La copertina vale per una pagina sola: scegline un\'altra per tutte'**
+  String get noticeCoverOnlyOnePage;
+
+  /// Ridistribuisci
+  ///
+  /// In it, this message translates to:
+  /// **'Non ci sono foto da dividere tra le pagine'**
+  String get noticeNoPhotosToRedistribute;
+
+  /// Ridistribuisci
+  ///
+  /// In it, this message translates to:
+  /// **'Con «A cavallo» o «Scala» le foto attraversano già tutte le pagine'**
+  String get noticePhotosAlreadyAcrossPages;
+
+  /// Svuota pagina
+  ///
+  /// In it, this message translates to:
+  /// **'La pagina {n} è già vuota'**
+  String noticePageAlreadyEmpty(int n);
+
+  /// Rimescola
+  ///
+  /// In it, this message translates to:
+  /// **'Nella pagina ci sono meno di due foto da rimescolare'**
+  String get noticeNotEnoughPhotosToShuffle;
+
+  /// Meno pagine
+  ///
+  /// In it, this message translates to:
+  /// **'Le pagine che restano sono tutte bloccate: non c\'è posto per le foto delle pagine da togliere'**
+  String get noticeRemainingPagesLocked;
+
+  /// Meno pagine
+  ///
+  /// In it, this message translates to:
+  /// **'Le foto delle pagine tolte ({n}) sono passate nella pagina {p}'**
+  String noticeRemovedPagesPhotosMoved(int n, int p);
 
   /// Avviso del motore
   ///
@@ -1398,6 +1440,18 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Applica a tutte'**
   String get azApplicaATutte;
+
+  /// «Applica a…»: alle foto della pagina della foto scelta (non quelle delle pagine bloccate)
+  ///
+  /// In it, this message translates to:
+  /// **'Foto della pagina'**
+  String get azFotoPagina;
+
+  /// «Applica a…»: a tutte le foto del progetto (non quelle delle pagine bloccate)
+  ///
+  /// In it, this message translates to:
+  /// **'Tutte le foto'**
+  String get azTutteLeFoto;
 
   /// Inquadra: la foto riempie il riquadro
   ///
@@ -2011,6 +2065,12 @@ abstract class Testi {
   /// **'Sfondo'**
   String get stileSfondo;
 
+  /// Titolo dello strumento Sfondo con più pagine: si cambia quello della pagina in vista
+  ///
+  /// In it, this message translates to:
+  /// **'Sfondo pagina {n}'**
+  String sfondoPaginaN(int n);
+
   /// Stile: numeri di pagina
   ///
   /// In it, this message translates to:
@@ -2452,7 +2512,7 @@ abstract class Testi {
   /// Panoramica: come si usa
   ///
   /// In it, this message translates to:
-  /// **'Tocca per andare alla pagina · trascina per riordinare · tieni premuto per le azioni'**
+  /// **'Tocca per andare alla pagina · trascina per riordinare · tieni premuto per le azioni · + aggiunge una pagina'**
   String get panoramicaAiuto;
 
   /// Panoramica: etichetta di una pagina
@@ -2460,6 +2520,18 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Pagina {n}, trascina per spostarla'**
   String panoramicaPagina(int n);
+
+  /// «+» accanto al numero nella Panoramica (per i lettori di schermo)
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiungi una pagina dopo la {n}'**
+  String panoramicaAggiungiDopo(int n);
+
+  /// «+» prima della prima pagina nella Panoramica (per i lettori di schermo)
+  ///
+  /// In it, this message translates to:
+  /// **'Aggiungi una pagina all\'inizio'**
+  String get panoramicaAggiungiInizio;
 
   /// Anteprima: pulsante di chiusura
   ///
@@ -2608,18 +2680,6 @@ abstract class Testi {
   /// Nome di un passaggio
   ///
   /// In it, this message translates to:
-  /// **'Copertina accesa'**
-  String get cambCopertinaAccesa;
-
-  /// Nome di un passaggio
-  ///
-  /// In it, this message translates to:
-  /// **'Copertina spenta'**
-  String get cambCopertinaSpenta;
-
-  /// Nome di un passaggio
-  ///
-  /// In it, this message translates to:
   /// **'Verso della pellicola'**
   String get cambVersoPellicola;
 
@@ -2653,17 +2713,59 @@ abstract class Testi {
   /// **'Pagine a cavallo'**
   String get cambPagineACavallo;
 
-  /// Nome di un passaggio
+  /// Passo di cronologia: disposizione di una pagina
   ///
   /// In it, this message translates to:
-  /// **'Disposizione della pagina'**
-  String get cambDisposizionePagina;
+  /// **'Pagina {n}: {nome}'**
+  String cambDisposizionePagina(int n, String nome);
 
-  /// Nome di un passaggio
+  /// Passo di cronologia: la pagina torna alle impostazioni comuni
   ///
   /// In it, this message translates to:
-  /// **'Foto per pagina'**
-  String get cambFotoPerPagina;
+  /// **'Pagina {n}: impostazioni comuni'**
+  String cambPaginaComuni(int n);
+
+  /// Passo di cronologia
+  ///
+  /// In it, this message translates to:
+  /// **'Pagina {n}: stile'**
+  String cambPaginaStile(int n);
+
+  /// Passo di cronologia
+  ///
+  /// In it, this message translates to:
+  /// **'Pagina {n}: spaziatura'**
+  String cambPaginaSpaziatura(int n);
+
+  /// Passo di cronologia
+  ///
+  /// In it, this message translates to:
+  /// **'Pagina {n}: margine'**
+  String cambPaginaMargine(int n);
+
+  /// Passo di cronologia
+  ///
+  /// In it, this message translates to:
+  /// **'Pagina {n}: Polaroid'**
+  String cambPaginaPolaroid(int n);
+
+  /// Passo di cronologia
+  ///
+  /// In it, this message translates to:
+  /// **'Pagina {n}: impostazioni'**
+  String cambPaginaImpostazioni(int n);
+
+  /// Passo di cronologia: impostazioni di più pagine insieme
+  ///
+  /// In it, this message translates to:
+  /// **'Impostazioni delle pagine'**
+  String get cambImpostazioniPagine;
+
+  /// Passo di cronologia
+  ///
+  /// In it, this message translates to:
+  /// **'Disposizione comune'**
+  String get cambDisposizioneComune;
 
   /// Nome di un passaggio
   ///
@@ -2682,6 +2784,12 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Sfondo'**
   String get cambSfondo;
+
+  /// Passo di cronologia
+  ///
+  /// In it, this message translates to:
+  /// **'Sfondo della pagina'**
+  String get cambSfondoPagina;
 
   /// Nome di un passaggio
   ///

@@ -201,8 +201,8 @@ class AggiuntaFoto {
   const AggiuntaFoto(this.risultato, this.uids);
 }
 
-/// `_put_paths_on_canvas`: sostituisce le foto sulla tela con queste e le dispone con la disposizione attuale
-/// (le pagine bloccate restano). Anche per le foto scelte alla creazione del progetto.
+/// `_put_paths_on_canvas`: sostituisce le foto sulla tela con queste, divise in parti uguali tra le pagine non
+/// bloccate (le pagine bloccate restano). Anche per le foto scelte alla creazione del progetto.
 AggiuntaFoto mettiFotoSullaTela(
   Snapshot s,
   List<NuovaFoto> foto,
@@ -213,17 +213,21 @@ AggiuntaFoto mettiFotoSullaTela(
   for (final p in sc.canvasPhotos()) {
     if (!p.pageLocked) sc.remove(p);
   }
-  final uids = [
+  final nuove = [
     for (final f in foto)
-      sc.spawnPhoto(f.path, rel: f.rel, asset: f.asset, isVideo: f.video).uid,
+      sc.spawnPhoto(f.path, rel: f.rel, asset: f.asset, isVideo: f.video),
   ];
-  relayoutKeep(sc);
-  return AggiuntaFoto(EngineResult.done(sc), uids);
+  if (sc.canvasMode != null) {
+    applyAutoLayoutIn(sc);
+  } else {
+    distributeIn(sc, nuove, 0);
+  }
+  return AggiuntaFoto(EngineResult.done(sc), [for (final p in nuove) p.uid]);
 }
 
 /// `_place_dropped` / `_add_library_paths_to_canvas`: aggiunge foto tenendo le altre. [pagina] è la pagina dove
-/// entrano (in fondo a quella pagina, se le foto si dividono per pagina); [libere] le mette fuori dalla
-/// disposizione, grandi il 40% della pagina e al centro.
+/// entrano (in fondo alle sue foto, e si ridispone solo lei); [libere] le mette fuori dalla disposizione, grandi
+/// il 40% della pagina e al centro.
 ///
 /// Diverso dal desktop: le pagine sistemate a mano ([pagineSistemateAMano]) non si riordinano; se [pagina] è
 /// una di queste, le foto nuove entrano nella disposizione ma restano al centro, grandi il 40% della pagina.
@@ -268,17 +272,12 @@ AggiuntaFoto aggiungiFoto(
     return AggiuntaFoto(EngineResult.done(sc), uids);
   }
   final aMano = pagineSistemateAMano(s, ctx);
-  final correnti = pagesSplit(sc) ? photoPages(sc) : null;
   for (final f in foto) {
     uids.add(
       sc.spawnPhoto(f.path, rel: f.rel, asset: f.asset, isVideo: f.video).uid,
     );
   }
-  if (correnti != null) {
-    insertIntoPageIn(sc, uids, k, correnti);
-  } else {
-    relayoutKeep(sc);
-  }
+  addPhotosToPagesIn(sc, uids, k);
   ripristinaPagine(sc, s, aMano);
   if (aMano.contains(k)) {
     final fw = sc.frameW.toDouble(), fh = sc.frameH.toDouble();

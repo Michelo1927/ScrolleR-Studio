@@ -76,11 +76,18 @@ String? filtroAttivo(Map<String, Object?> adjust) {
   return null;
 }
 
-/// `_apply_colors_to_all`: le regolazioni di [primaria] su tutte le foto della tela (le pagine bloccate restano).
-Snapshot coloriATutte(Snapshot s, PhotoItem primaria) => s.copyWith(
+/// `_apply_colors_to_all`: le regolazioni di [primaria] su tutte le foto della tela, o solo su quelle che
+/// [solo] accetta (`_apply_targets`: «Foto di questa pagina»). Le pagine bloccate restano com'erano.
+Snapshot coloriATutte(
+  Snapshot s,
+  PhotoItem primaria, {
+  bool Function(PhotoItem)? solo,
+}) => s.copyWith(
   items: [
     for (final p in s.items)
-      p.pageLocked || p.isVideo ? p : p.copyWith(adjust: primaria.adjust),
+      p.pageLocked || p.isVideo || !(solo?.call(p) ?? true)
+          ? p
+          : p.copyWith(adjust: primaria.adjust),
   ],
 );
 
@@ -320,11 +327,16 @@ Snapshot incollaStile(Snapshot s, Iterable<int> uids, StileFoto stile) =>
     modificaFoto(s, uids, stile.su);
 
 /// `_apply_style_to_all_photos`: angoli, bordo, colore del bordo, opacità e ombra di [primaria] su tutte le foto
-/// della tela (le pagine bloccate restano com'erano).
-Snapshot stileATutte(Snapshot s, PhotoItem primaria) => s.copyWith(
+/// della tela, o solo su quelle che [solo] accetta (`_apply_targets`: «Foto di questa pagina»). Le pagine bloccate
+/// restano com'erano.
+Snapshot stileATutte(
+  Snapshot s,
+  PhotoItem primaria, {
+  bool Function(PhotoItem)? solo,
+}) => s.copyWith(
   items: [
     for (final p in s.items)
-      p.pageLocked
+      p.pageLocked || !(solo?.call(p) ?? true)
           ? p
           : p.copyWith(
               borderRadius: primaria.borderRadius,

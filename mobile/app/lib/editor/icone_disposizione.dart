@@ -198,6 +198,19 @@ class _Pittura extends CustomPainter {
         rr(8, 9, 8, 6.5, r: 1.2);
         cancella(13, 14.5, 8, 6.5);
         rr(13, 14.5, 8, 6.5, r: 1.2, pieno: true);
+      case 'cover':
+        // Una foto sola che riempie tutta la pagina
+        rr(5, 3, 14, 18, pieno: true);
+        canvas.drawPath(
+          Path()
+            ..moveTo(5.5, 17)
+            ..lineTo(9.5, 12.5)
+            ..lineTo(12.5, 15.5)
+            ..lineTo(14.5, 13.5)
+            ..lineTo(18.5, 17),
+          tratto,
+        );
+        canvas.drawCircle(const Offset(14.6, 8), 1.5, tratto);
       default:
         final celle = _celleMosaico[nome];
         if (celle != null) {

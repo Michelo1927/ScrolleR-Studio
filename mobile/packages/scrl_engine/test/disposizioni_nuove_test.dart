@@ -57,8 +57,11 @@ Snapshot _tela(
   ],
 );
 
-Snapshot _disponi(Snapshot s, String modo) =>
-    applyAutoLayout(s, modo, _ctx()).snapshot;
+/// Le foto divise in parti uguali tra le pagine (Ridistribuisci), poi disposte con [modo].
+Snapshot _disponi(Snapshot s, String modo) {
+  final d = redistributePhotos(s, _ctx());
+  return applyAutoLayout(d.applied ? d.snapshot : s, modo, _ctx()).snapshot;
+}
 
 /// Intersezione (area) di due foto; quasi zero = nessuna sovrapposizione.
 double _sovrapposta(PhotoItem a, PhotoItem b) {
@@ -146,12 +149,14 @@ void main() {
     test('il file .scrlproj porta le chiavi nuove avanti e indietro', () {
       final s = _disponi(_tela(5, pagine: 2, copertina: true), 'tree');
       final f = ProjectFile(
-        snapshot: setTreeStyle(s, 'golden', _ctx()).snapshot,
+        snapshot: setPageStyle(s, 1, 'tree', 'golden', _ctx()).snapshot,
         library: const [],
       );
       final riletto = ProjectFile.parse(f.encode()).snapshot.canvas;
-      expect(riletto.treeStyle, 'golden');
-      expect(riletto.coverPage, isTrue);
+      expect(riletto.pageLayouts[1]!.style, 'golden');
+      // La copertina di prima è diventata la disposizione «Copertina» della pagina 1
+      expect(riletto.coverPage, isFalse);
+      expect(riletto.pageLayouts[0]!.mode, LayoutModes.cover);
     });
 
     test('disposizione propria di una pagina: Albero con lo stile', () {
@@ -181,10 +186,15 @@ void main() {
         'strips_v',
         'scatter',
         'film',
+        'cover',
         'scrl_seam',
         'stair',
       ]);
       expect(LayoutModes.crossPage, ['scrl_seam', 'stair']);
+      expect(LayoutModes.page, [
+        for (final m in LayoutModes.all)
+          if (!LayoutModes.crossPage.contains(m)) m,
+      ]);
       expect(TreeStyles.all, ['balanced', 'golden']);
     });
 
@@ -279,13 +289,11 @@ void main() {
       });
     }
 
-    test('Scala usa sempre la tela continua: niente scelte per pagina', () {
+    test('Scala su tutto il progetto: una scelta per pagina torna alle pagine separate', () {
       final s = _disponi(_tela(6, pagine: 2), 'stair');
       final r = setPageLayout(s, 0, 'grid', _ctx());
-      expect(
-        r.notices.map((n) => n.kind),
-        contains(NoticeKind.stairIgnoresPageSettings),
-      );
+      expect(r.snapshot.canvas.layoutMode, 'grid');
+      expect(r.snapshot.canvas.pageLayouts[0]!.mode, 'grid');
       // Le foto non si spostano da una pagina all'altra a mano
       final mossa = movePhotosToPage(s, [1], 1, _ctx());
       expect(mossa.applied, isFalse);
@@ -294,123 +302,134 @@ void main() {
     test('stile dell\'albero: ridispone solo con la disposizione Albero', () {
       final ctx = _ctx();
       final griglia = _disponi(_tela(5), 'grid');
-      final r = setTreeStyle(griglia, 'golden', ctx).snapshot;
-      expect(r.canvas.treeStyle, 'golden');
-      expect(
-        [for (final p in r.items) (p.x, p.y)],
-        [for (final p in griglia.items) (p.x, p.y)],
-      );
+      expect(setPageStyle(griglia, 0, 'tree', 'golden', ctx).applied, isFalse);
       final albero = _disponi(_tela(5), 'tree');
-      final aureo = setTreeStyle(albero, 'golden', ctx).snapshot;
+      final aureo = setPageStyle(albero, 0, 'tree', 'golden', ctx).snapshot;
+      expect(aureo.canvas.pageLayouts[0]!.style, 'golden');
       expect([
         for (final p in aureo.items) (p.x, p.y, p.w, p.h),
       ], isNot([for (final p in albero.items) (p.x, p.y, p.w, p.h)]));
       expect(
-        setTreeStyle(albero, 'boh', ctx).snapshot.canvas.treeStyle,
+        setPageStyle(
+          albero,
+          0,
+          'tree',
+          'boh',
+          ctx,
+        ).snapshot.canvas.pageLayouts[0]!.style,
         'balanced',
       );
     });
   });
 
-  group('copertina a tutta pagina', () {
-    final tutti = [...LayoutModes.all];
-    for (final modo in tutti) {
-      for (final perFrame in [true, false]) {
-        final id = '$modo ${perFrame ? 'per pagina' : 'continua'}';
-        test('$id: prima foto a tutta pagina, le altre dalla pagina 2', () {
-          final s = _disponi(
-            _tela(9, pagine: 3, copertina: true, perFrame: perFrame),
-            modo,
-          );
-          final c = s.canvas;
-          final prima = s.items.firstWhere((p) => p.uid == 1);
+  group('Copertina (disposizione di una pagina)', () {
+    final modi = [
+      for (final m in LayoutModes.page)
+        if (m != LayoutModes.cover) m,
+    ];
+    for (final modo in modi) {
+      test('$modo: prima foto a tutta pagina, le altre dalla pagina 2', () {
+        // Progetto di prima con la copertina accesa: diventa la Copertina della pagina 1
+        final s = _disponi(_tela(9, pagine: 3, copertina: true), modo);
+        final c = s.canvas;
+        final prima = s.items.firstWhere((p) => p.uid == 1);
+        expect(
+          (prima.x, prima.y, prima.w, prima.h, prima.rotation),
+          (0.0, 0.0, c.frameW.toDouble(), c.frameH.toDouble(), 0.0),
+          reason: modo,
+        );
+        for (final p in s.items.where((p) => p.uid != 1)) {
+          // Il centro e (salvo le Polaroid inclinate) tutta la foto stanno dopo la pagina 1
           expect(
-            (prima.x, prima.y, prima.w, prima.h, prima.rotation),
-            (0.0, 0.0, c.frameW.toDouble(), c.frameH.toDouble(), 0.0),
-            reason: id,
+            p.x + p.w / 2,
+            greaterThan(c.frameW),
+            reason: '$modo ${p.uid}',
           );
-          for (final p in s.items.where((p) => p.uid != 1)) {
-            // Il centro e (salvo le Polaroid inclinate) tutta la foto stanno dopo la pagina 1
+          if (modo != 'scatter') {
             expect(
-              p.x + p.w / 2,
-              greaterThan(c.frameW),
-              reason: '$id uid ${p.uid}',
+              p.x,
+              greaterThanOrEqualTo(c.frameW),
+              reason: '$modo ${p.uid}',
             );
-            if (modo != 'scatter') {
-              expect(
-                p.x,
-                greaterThanOrEqualTo(c.frameW),
-                reason: '$id uid ${p.uid}',
-              );
-            }
           }
-        });
-      }
+        }
+      });
     }
 
-    test('accesa con una pagina sola: ne aggiunge una', () {
+    test('con una pagina sola: le altre foto vanno in una pagina nuova', () {
       final ctx = _ctx();
       final s = _disponi(_tela(4), 'grid');
-      final r = setCoverPage(s, true, ctx);
-      expect(r.snapshot.canvas.coverPage, isTrue);
+      final r = choosePageLayout(s, 0, LayoutModes.cover, ctx, seed: 1);
       expect(r.snapshot.canvas.numFrames, 2);
-      expect(r.notices.map((n) => n.kind), [NoticeKind.coverAddedPage]);
+      expect(r.notices, [
+        const Notice(NoticeKind.coverMovedPhotos, [3, 2]),
+      ]);
       final prima = r.snapshot.items.firstWhere((p) => p.uid == 1);
       expect((prima.x, prima.y, prima.w, prima.h), (0.0, 0.0, 1080.0, 1440.0));
-      // Spenta: la pagina 1 torna alla disposizione
-      final spenta = setCoverPage(r.snapshot, false, ctx).snapshot;
-      expect(spenta.canvas.coverPage, isFalse);
-      expect(spenta.items.firstWhere((p) => p.uid == 1).x, 24.0);
+      // Di nuovo con le impostazioni comuni: la pagina 1 torna alla disposizione
+      final comune = setPageLayout(r.snapshot, 0, null, ctx).snapshot;
+      expect(comune.items.firstWhere((p) => p.uid == 1).x, 24.0);
     });
 
-    test('pagina 1 bloccata o «a cavallo»: la copertina aspetta', () {
+    test('pagina bloccata o «a cavallo»: niente copertina', () {
       final ctx = _ctx();
-      final bloccata = setCoverPage(
+      final bloccata = choosePageLayout(
         _tela(6, pagine: 3, bloccate: [true]),
-        true,
+        0,
+        LayoutModes.cover,
         ctx,
       );
-      expect(bloccata.notices.map((n) => n.kind), [NoticeKind.coverPageLocked]);
-      final unita = setCoverPage(_tela(6, pagine: 3, unite: [true]), true, ctx);
-      expect(unita.notices.map((n) => n.kind), [NoticeKind.coverPageJoined]);
+      expect(bloccata.applied, isFalse);
+      expect(bloccata.notices, [
+        const Notice(NoticeKind.pageLocked, [1]),
+      ]);
+      final unita = choosePageLayout(
+        _disponi(_tela(6, pagine: 3, unite: [true]), 'grid'),
+        0,
+        LayoutModes.cover,
+        ctx,
+      );
       final prima = unita.snapshot.items.firstWhere((p) => p.uid == 1);
       expect(prima.w, isNot(1080.0));
     });
 
-    test('in un reel non vale e non aggiunge pagine', () {
+    test('in un reel non aggiunge pagine', () {
       final ctx = _ctx();
-      final r = setCoverPage(_tela(4, tipo: 'reel'), true, ctx);
+      final r = choosePageLayout(
+        _disponi(_tela(4, tipo: 'reel'), 'grid'),
+        0,
+        LayoutModes.cover,
+        ctx,
+      );
       expect(r.snapshot.canvas.numFrames, 1);
       expect(r.notices, isEmpty);
-      expect(r.snapshot.items.firstWhere((p) => p.uid == 1).x, 24.0);
     });
 
-    test('«A cavallo» con la copertina chiede una pagina in più', () {
-      final s = _disponi(_tela(8, copertina: true), 'scrl_seam');
-      expect(s.canvas.numFrames, 3);
-      final prima = s.items.firstWhere((p) => p.uid == 1);
-      expect((prima.x, prima.w), (0.0, 1080.0));
-    });
-
-    test('la pagina 1 riceve una foto sola nel conteggio', () {
+    test('la copertina riceve una foto sola nel conteggio', () {
       final sc = Scene(_tela(7, pagine: 3, copertina: true), _ctx());
       expect(pagePhotoCounts(sc, 7), [1, 3, 3]);
     });
   });
 
   group('cronologia', () {
-    test('nomi dei passaggi: stile albero, copertina accesa e spenta', () {
+    test('nomi dei passaggi: stile e disposizione della pagina', () {
       final ctx = _ctx();
       final a = _disponi(_tela(5, pagine: 2), 'tree');
-      final b = setTreeStyle(a, 'golden', ctx).snapshot;
-      expect(describeChange(a, b).kind, ChangeKind.treeStyle);
-      final c = setCoverPage(b, true, ctx).snapshot;
-      expect(describeChange(b, c).kind, ChangeKind.coverOn);
-      final d = setCoverPage(c, false, ctx).snapshot;
-      expect(describeChange(c, d).kind, ChangeKind.coverOff);
-      final e = chooseLayout(d, 'bento', ctx, seed: 1).snapshot;
-      expect(describeChange(d, e).kind, ChangeKind.layout);
-      expect(describeChange(d, e).layoutMode, 'bento');
+      // La prima scelta propria della pagina prende il nome della disposizione (come il desktop)
+      final a1 = setPageStyle(a, 0, 'tree', 'golden', ctx).snapshot;
+      expect(describeChange(a, a1).kind, ChangeKind.pageLayout);
+      final b = setPageStyle(a1, 0, 'tree', 'balanced', ctx).snapshot;
+      expect(describeChange(a1, b).kind, ChangeKind.pageStyle);
+      expect(describeChange(a1, b).to, 1);
+      final c = choosePageLayout(b, 1, 'mosaic', ctx, seed: 2).snapshot;
+      expect(describeChange(b, c).kind, ChangeKind.pageLayout);
+      expect(describeChange(b, c).layoutMode, 'mosaic');
+      // La copertina in fondo sposta le altre foto in una pagina nuova
+      final d = choosePageLayout(b, 1, 'cover', ctx, seed: 2).snapshot;
+      expect(describeChange(b, d).kind, ChangeKind.pageAdded);
+      final e = applyAutoLayout(c, 'bento', ctx).snapshot;
+      expect(describeChange(c, e).kind, ChangeKind.layout);
+      expect(describeChange(c, e).layoutMode, 'bento');
     });
   });
 

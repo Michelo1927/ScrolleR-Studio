@@ -242,7 +242,7 @@ class _RisorseVuote implements RisorseDisegno {
   bool mancante(PhotoItem p) => false;
 
   @override
-  ui.Image? get sfondoSfocato => null;
+  ui.Image? sfondoSfocato(Sfondo bg) => null;
 
   @override
   ui.Image? get grana => null;

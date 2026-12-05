@@ -3,8 +3,10 @@
 library;
 
 import '../layout/layout.dart';
+import '../layout/layout_ops.dart' show placeInPages;
 import '../model/canvas_state.dart';
 import '../model/context.dart';
+import '../model/elements.dart';
 import '../model/result.dart';
 import '../model/scene.dart';
 import '../model/snapshot.dart';
@@ -25,13 +27,39 @@ EngineResult setNumFrames(Snapshot s, int value, EngineContext ctx) {
     return EngineResult.refused(s, sc);
   }
   ctx.seamAddedFrames = null; // Scelta manuale dell'utente: da ora vale la sua
-  if (sc.perPage > 0) {
-    // Con un numero fisso di foto per pagina le pagine si calcolano da sole: torna su Auto
-    sc.perPage = 0;
-    sc.notice(NoticeKind.perPageBackToAuto);
+  final before = sc.numFrames;
+  sc.trimPageListsToFrames(); // Le pagine nuove non ereditano impostazioni di pagine tolte
+  if (sc.canvasMode != null) {
+    sc.numFrames = value;
+    relayoutKeep(sc); // «A cavallo» e «Scala» si stendono sulle pagine nuove
+  } else if (value > before) {
+    sc.numFrames =
+        value; // Pagine nuove in fondo, vuote: le altre restano come sono
+  } else {
+    // Le foto delle pagine tolte vanno nell'ultima pagina che resta (non bloccata)
+    final moving = [
+      for (final e in sc.layoutPageMap().entries)
+        if (e.key >= value) ...e.value,
+    ];
+    final keep = [
+      for (var k = 0; k < value; k++)
+        if (!sc.pageLocked(k) && !sc.joined(k)) k,
+    ];
+    if (moving.isNotEmpty && keep.isEmpty) {
+      sc.notice(NoticeKind.remainingPagesLocked);
+      return EngineResult.refused(s, sc);
+    }
+    sc.numFrames = value;
+    sc.trimPageListsToFrames();
+    if (moving.isNotEmpty) {
+      placeInPages(sc, {keep.last: moving});
+      applyAutoLayoutIn(sc, null, [keep.last]);
+      sc.notice(NoticeKind.removedPagesPhotosMoved, [
+        moving.length,
+        keep.last + 1,
+      ]);
+    }
   }
-  sc.numFrames = value;
-  relayoutKeep(sc);
   return EngineResult.done(sc);
 }
 
@@ -70,8 +98,13 @@ EngineResult _setFrameSize(
     );
     return EngineResult(t, notices: sc.notices, applied: false);
   }
+  // Ogni foto resta nella sua pagina
+  final byPage = sc.canvasMode != null
+      ? <int, List<PhotoItem>>{}
+      : sc.layoutPageMap();
   sc.frameW = w;
   sc.frameH = h;
+  placeInPages(sc, byPage);
   relayoutKeep(sc);
   return EngineResult(sc.toSnapshot(canvas: edit), notices: sc.notices);
 }

@@ -265,7 +265,31 @@ def casi() -> list:
     # Albero oltre TREE_MAX foto: l'area si divide prima a metà (una pagina sola e tela continua)
     add("albero-oltre-max-n47", tela(5, None, 1, "tree"), 47)
     add("albero-oltre-max-continua-n53-p2", tela(0, None, 2, "tree", per_frame=False), 53)
+    # Desktop 1.15: impostazioni proprie di ogni pagina (spaziatura, margine, ombra, rilievo, seme) e Copertina
+    # come disposizione di una pagina (aggiunti dopo: i casi qui sopra tengono i loro semi)
+    for mode in MODI[:5] + ["film"] + MODI_NUOVI[:3]:
+        add(f"pagina-spazi-{mode}", tela(0, None, 3, mode, layouts=[
+            {"mode": mode, "style": None, "gap": 0, "margin": 0, "shadow": 30, "depth": 40}, None,
+            {"mode": mode, "style": None, "gap": 60, "margin": 100, "shadow": 0, "depth": 0}]), 10)
+    for mode in ("scatter", "bento"):
+        add(f"pagina-seme-{mode}", tela(0, None, 3, mode, layouts=[{"mode": mode, "style": None, "seed": 777}, None,
+                                                                   {"mode": mode, "style": None, "seed": 31337}]), 12)
+    for k, n in ((0, 7), (1, 7), (2, 7), (1, 1)):
+        layouts = [None, None, None]
+        layouts[k] = {"mode": "cover", "style": None, "gap": 16, "margin": 24, "shadow": 0, "depth": 0}
+        add(f"pagina-copertina-{k}-n{n}", tela(0, None, 3, "mosaic", layouts=layouts), n)
+    add("pagina-copertina-piu-foto", tela(0, None, 2, "grid", counts=[3, None],
+                                          layouts=[{"mode": "cover", "style": None}]), 6)
+    add("pagina-copertina-unita", tela(0, None, 3, "grid", seams=[True], layouts=[{"mode": "cover", "style": None}]), 8)
+    add("pagina-unite-spazi", tela(0, None, 3, "grid", seams=[True], layouts=[
+        {"mode": "grid", "style": None, "gap": 50, "margin": 10}, {"mode": "grid", "style": None, "gap": 50,
+                                                                    "margin": 10}]), 8)
     return out
+
+
+def rappresentabile(c: dict) -> bool:
+    """Il desktop 1.15 sa riprodurre il caso: la tela continua (`per_frame` spento) non c'è più."""
+    return c.get("per_frame", True)
 
 
 # ================= ESECUZIONE =================
@@ -301,10 +325,6 @@ def esegui_caso(win, foto: list, nome: str, c: dict, n: int, extra: dict) -> dic
                            "items": [], "texts": [], "shapes": []})
     items = [win._spawn_photo_item(foto[i % len(foto)]) for i in range(n)]
     fw, fh = c["frame_w"], c["frame_h"]
-    if extra.get("prima_scatter"):
-        win.apply_auto_layout("scatter")
-    if extra.get("prima"):
-        win.apply_auto_layout(extra["prima"])
     # Foto ferme nelle pagine bloccate: le ultime della lista, posate dentro la loro pagina
     coda = list(reversed(items))
     for page, quante in extra.get("bloccate", {}).items():
@@ -323,8 +343,16 @@ def esegui_caso(win, foto: list, nome: str, c: dict, n: int, extra: dict) -> dic
     for i, (punti, morbidezza) in extra.get("sagome", {}).items():
         items[i].apply_cutout(punti, morbidezza)
     nomi = {p.uid: os.path.basename(p.image_path) for p in items}
+    # Desktop 1.15: ogni foto sta nella pagina in cui si trova. Le foto si dividono tra le pagine come le divideva
+    # il desktop di prima (foto fissate per pagina o Foto per pagina), poi le disposizioni «prima» le ripassano
+    riempi_pagine(win, c)
+    if extra.get("prima_scatter"):
+        win.apply_auto_layout("scatter")
+    if extra.get("prima"):
+        win.apply_auto_layout(extra["prima"])
     prima = {"canvas": win._snapshot()["canvas"], "items": [stato_foto(p, nomi[p.uid]) for p in items]}
     prima["canvas"].pop("export_name", None)
+    prima["canvas"].pop("library_folder", None)
     win.apply_auto_layout(c["layout_mode"])
     for i, (bordo, colore, ombra) in extra.get("adesivi", {}).items():
         items[i].border_width = bordo
@@ -340,6 +368,33 @@ def esegui_caso(win, foto: list, nome: str, c: dict, n: int, extra: dict) -> dic
     return arrotonda({"id": nome, "prima": prima, "dopo": dopo})
 
 
+def riempi_pagine(win, c: dict):
+    """
+    Porta le foto della disposizione nelle pagine: con `page_counts` quante ne dice ogni pagina (None = le rimanenti
+    in parti uguali, le bloccate nessuna), altrimenti con Ridistribuisci (`per_page` per pagina, 0 = parti uguali).
+    """
+    foto = sorted(win._layout_photos(), key=lambda p: (p.layout_index, p.uid))
+    if not foto:
+        return
+    counts = c.get("page_counts") or []
+    if not counts:
+        win._distribute(foto, c.get("per_page", 0))
+        return
+    frames = win.scene.num_frames
+    fixed = [0 if win.scene.page_locked(k) else (counts[k] if k < len(counts) else None) for k in range(frames)]
+    left = len(foto) - sum(f for f in fixed if f)
+    free = [k for k, f in enumerate(fixed) if f is None]
+    base, piu = divmod(left, len(free))
+    for j, k in enumerate(free):
+        fixed[k] = base + (1 if j < piu else 0)
+    chunks, start = {}, 0
+    for k, quante in enumerate(fixed):
+        if quante:
+            chunks[k] = foto[start:start + quante]
+        start += quante
+    win._place_in_pages(chunks)
+
+
 def casuale() -> dict:
     out = []
     for seed in (0, 1, 42, 12345, 987654321, (1 << 30) - 1):
@@ -353,7 +408,13 @@ def casuale() -> dict:
         rng = [r.randrange(1 << 30) for _ in range(5)]
         out.append({"seed": seed, "getrandbits32": bits, "random": rnd, "uniform_-7.5_7.5": uni,
                     "randrange_2^30": rng})
-    return {"python": sys.version.split()[0], "semi": out}
+    # Semi di testo: il caso di ogni pagina del desktop 1.15 (`random.Random(f"{seme}-{pagina}")`)
+    testo = []
+    for seed in ("12345-0", "987654321-2", "0-11", "1073741823-5", "", "è" * 70):
+        r = random.Random(seed)
+        testo.append({"seed": seed, "random": [r.random() for _ in range(10)],
+                      "uniform_-7.5_7.5": [r.uniform(-7.5, 7.5) for _ in range(10)]})
+    return {"python": sys.version.split()[0], "semi": out, "semi_testo": testo}
 
 
 def colore() -> dict:
@@ -1011,6 +1072,7 @@ def tela_iniziale(win, foto: list, c: dict, n: int, testi=(), forme=(), libere=(
         items[i].set_free(True)
         items[i].set_cell_size(300, 200)
         items[i].setPos(fw * 0.4 + 15 * i, 300)
+    riempi_pagine(win, c)  # Desktop 1.15: le foto restano nella pagina in cui si trovano
     win.apply_auto_layout(c["layout_mode"])
     for j, (page, x, y) in enumerate(testi):
         t = win._spawn_text_item()
@@ -1041,6 +1103,12 @@ def uid_di(win, indici) -> list:
     return [foto[i % len(foto)].uid for i in indici]
 
 
+def pagina_corrente(win, k: int):
+    """La pagina k diventa quella corrente, con il pannello Pagina allineato (come un clic sulla pagina)."""
+    win._set_active_page(k)
+    win._sync_page_panel()
+
+
 def applica(win, op: str, args: list) -> list:
     """Esegue un'azione del desktop come la farebbe l'utente; restituisce gli argomenti da registrare."""
     if op == "insert":
@@ -1059,8 +1127,9 @@ def applica(win, op: str, args: list) -> list:
         win._set_page_joined(*args)
     elif op == "page_layout":
         win._set_page_layout(*args)
-    elif op == "page_count":
-        win._set_page_count(*args)
+        own = win.scene.page_layouts[args[0]] if args[0] < len(win.scene.page_layouts) else None
+        args = list(args) + [None] * (3 - len(args))
+        args = args[:3] + [own.get("seed") if own and args[1] else None]  # Seme casuale scelto dal desktop
     elif op == "frames":
         win.spin_frames.setValue(args[0])
     elif op == "ratio":
@@ -1069,19 +1138,56 @@ def applica(win, op: str, args: list) -> list:
         win.spin_custom_w.setValue(args[0])
         win.spin_custom_h.setValue(args[1])
         win._apply_custom_ratio()
-    elif op == "per_page":
-        win.spin_per_page.setValue(args[0])
-    elif op == "per_frame":
-        win.chk_per_frame.setChecked(args[0])
     elif op == "gap":
-        win.slider_gap.setValue(args[0])
+        pagina_corrente(win, args[0])
+        win.slider_gap.setValue(args[1])
     elif op == "margin":
-        win.slider_margin.setValue(args[0])
+        pagina_corrente(win, args[0])
+        win.slider_margin.setValue(args[1])
     elif op == "layout":
-        win._on_layout_button(args[0])
-        args = [args[0], win._layout_seed]  # Seme casuale scelto dal desktop: lo usa anche il motore
+        # Riquadro di una disposizione: vale per la pagina corrente, con un seme nuovo
+        k, mode = args
+        pagina_corrente(win, k)
+        win._on_layout_button(mode)
+        own = win.scene.page_layouts[k] if k < len(win.scene.page_layouts) else None
+        args = [k, mode, own.get("seed") if own else None]  # Seme casuale scelto dal desktop: lo usa anche il motore
+    elif op == "canvas_mode":
+        win._on_canvas_mode_button(args[0])
+        args = [args[0], win._layout_seed]
     elif op == "mosaic_style":
-        win.combo_mosaic.setCurrentIndex(win.combo_mosaic.findData(args[0]))
+        pagina_corrente(win, args[0])
+        win.combo_mosaic.setCurrentIndex(win.combo_mosaic.findData(args[1]))
+    elif op == "polaroid":
+        k, shadow, depth = args
+        pagina_corrente(win, k)
+        win.slider_polaroid_shadow.setValue(shadow)
+        win.slider_polaroid_depth.setValue(depth)
+    elif op == "apply_all":
+        pagina_corrente(win, args[0])
+        win._apply_page_to_all()
+    elif op == "redistribute":
+        win.redistribute_photos()
+    elif op == "clear_page":
+        win._clear_page(args[0])
+    elif op == "page_bg":
+        k, mode, color, color2, direction, amount, dim = args
+        pagina_corrente(win, k)
+        win._apply_background(mode, QColor(color), QColor(color2), direction, "", amount, dim)
+        win._schedule_commit()
+    elif op == "bg_all":
+        pagina_corrente(win, args[0])
+        win._apply_background_to_all()
+        win._schedule_commit()
+    elif op == "drop":
+        # Foto trascinata di dx e rilasciata (su un'altra pagina passa a quella pagina)
+        idx, dx = args
+        p = win.get_canvas_photos()[idx]
+        seleziona(win, [p.uid])
+        fw = win.scene.frame_w
+        win.scene.press_pages = {id(p): int(win._element_rect(p).center().x() // fw)}
+        p.moveBy(dx, 0)
+        win._on_photo_dropped(p)
+        args = [p.uid, dx]
     elif op == "move_photos":
         idx, target = args
         uids = uid_di(win, idx)
@@ -1109,13 +1215,16 @@ def casi_pagine() -> list:
     f3 = [(1, 500, 200), (2, 700, 700)]
     base = [("p3", tela(0, None, 3, "grid"), 9, {"testi": t3, "forme": f3}),
             ("p4m", tela(2, None, 4, "mosaic"), 10, {"testi": t3}),
-            ("p3cont", tela(0, None, 3, "grid", per_frame=False), 8, {"forme": f3}),
+            ("p3seam", tela(0, None, 3, "scrl_seam"), 8, {"forme": f3}),
             ("p4unite", tela(0, None, 4, "grid"), 10, {"unite": [1], "testi": t3}),
             ("p4bloc", tela(0, None, 4, "grid"), 10, {"bloccate": [2], "testi": t3}),
             ("p3libere", tela(0, None, 3, "strips_h"), 8, {"libere": [1, 4]}),
-            ("p3proprie", tela(3, None, 3, "grid"), 9, {"proprie": {0: "mosaic", 2: "strips_v"}})]
+            ("p3proprie", tela(3, None, 3, "grid"), 9, {"proprie": {0: "mosaic", 2: "strips_v"}}),
+            ("p3copertina", tela(0, None, 3, "grid"), 9, {"proprie": {0: "cover"}})]
     for nome, c, n, opz in base:
         frames = c["num_frames"]
+        fw = c["frame_w"]
+        last = frames - 1
         azioni = []
         azioni += [(f"insert{i}", [["insert", [i]]]) for i in range(frames + 1)]
         azioni += [(f"duplicate{k}", [["duplicate", [k]]]) for k in range(frames)]
@@ -1124,29 +1233,40 @@ def casi_pagine() -> list:
         azioni += [("reorder-rev", [["reorder", [list(range(frames))[::-1]]]]),
                    ("reorder-rot", [["reorder", [list(range(1, frames)) + [0]]]])]
         azioni += [(f"lock{k}", [["lock", [k, True]]]) for k in range(frames)]
-        azioni += [(f"lock{k}-unlock", [["lock", [k, True]], ["gap", [40]], ["lock", [k, False]]]) for k in (0, 1)]
+        azioni += [(f"lock{k}-unlock", [["lock", [k, True]], ["gap", [last, 40]], ["lock", [k, False]]])
+                   for k in (0, 1)]
         azioni += [(f"join{k}", [["join", [k, True]]]) for k in range(frames - 1)]
         azioni += [("join0-split", [["join", [0, True]], ["join", [0, False]]])]
         azioni += [(f"layout{k}", [["page_layout", [k, "strips_v", None]]]) for k in range(frames)]
         azioni += [("layout1-mosaic-left", [["page_layout", [1, "mosaic", "left"]]]),
                    ("layout0-none", [["page_layout", [0, None]]])]
-        azioni += [(f"count{k}-{v}", [["page_count", [k, v]]]) for k in (0, frames - 1) for v in (0, 1, 4)]
-        azioni += [("count0-none", [["page_count", [0, 2]], ["page_count", [0, None]]])]
+        azioni += [(f"copertina{k}", [["layout", [k, "cover"]]]) for k in (0, last)]
         azioni += [(f"frames{v}", [["frames", [v]]]) for v in (1, 2, frames + 2)]
         azioni += [(f"ratio{i}", [["ratio", [i]]]) for i in (1, 3, 5)]
         azioni += [("custom", [["ratio", [8]], ["custom", [1000, 2000]]])]
-        azioni += [("perpage2", [["per_page", [2]]]), ("perpage3-frames", [["per_page", [3]], ["frames", [2]]])]
-        azioni += [("perframe-off" if c["per_frame"] else "perframe-on", [["per_frame", [not c["per_frame"]]]])]
-        azioni += [("gap-margin", [["gap", [50]], ["margin", [90]]])]
-        azioni += [("seam-and-back", [["frames", [1]], ["layout", ["scrl_seam"]], ["layout", ["grid"]]]),
-                   ("seam-manual", [["layout", ["scrl_seam"]], ["frames", [frames + 1]], ["layout", ["mosaic"]]]),
-                   ("scatter", [["layout", ["scatter"]]]),
-                   ("mosaic-styles", [["layout", ["mosaic"]], ["mosaic_style", ["center"]], ["mosaic_style", ["masonry"]]])]
+        azioni += [("gap-margin", [["gap", [0, 50]], ["margin", [1, 90]]])]
+        azioni += [("seam-and-back", [["frames", [1]], ["canvas_mode", ["scrl_seam"]], ["canvas_mode", ["scrl_seam"]]]),
+                   ("seam-manual", [["canvas_mode", ["scrl_seam"]], ["frames", [frames + 1]], ["layout", [0, "mosaic"]]]),
+                   ("stair", [["canvas_mode", ["stair"]]]),
+                   ("scatter", [["layout", [1, "scatter"]]]),
+                   ("polaroid", [["layout", [0, "scatter"]], ["polaroid", [0, 40, 30]]]),
+                   ("mosaic-styles", [["layout", [0, "mosaic"]], ["mosaic_style", [0, "center"]],
+                                      ["mosaic_style", [0, "masonry"]]]),
+                   ("apply-all", [["layout", [1, "tree"]], ["gap", [1, 30]], ["apply_all", [1]]]),
+                   ("apply-all-cover", [["layout", [0, "cover"]], ["apply_all", [0]]]),
+                   ("redistribute", [["redistribute", []]]),
+                   ("move-redistribute", [["move_photos", [[0, 1], last]], ["redistribute", []]])]
+        azioni += [(f"clear{k}", [["clear_page", [k]]]) for k in (0, last)]
         azioni += [(f"movephotos-{t}", [["move_photos", [[0, 1], t]]]) for t in range(frames)]
+        azioni += [("drop-next", [["drop", [0, fw]]]), ("drop-far", [["drop", [0, 2 * fw]]]),
+                   ("drop-same", [["drop", [0, 40]]])]
         azioni += [("free", [["free", [[2]]]]), ("free-back", [["free", [[2, 3]]], ["free", [[2, 3]]]]),
                    ("swap", [["swap", [0, n - 1]]])]
+        azioni += [("page-bg", [["page_bg", [1, "solid", "#ff203040", "#ff000000", "vertical", 50, 15]]]),
+                   ("page-bg-all", [["page_bg", [1, "gradient", "#ff102030", "#ff8040c0", "diagonal", 50, 15]],
+                                    ["bg_all", [1]]])]
         azioni += [("combo", [["insert", [1]], ["join", [1, True]], ["duplicate", [0]], ["move", [3, -1]],
-                              ["lock", [0, True]], ["delete", [2]], ["page_count", [1, 3]], ["lock", [0, False]]])]
+                              ["lock", [0, True]], ["delete", [2]], ["layout", [1, "mosaic"]], ["lock", [0, False]]])]
         for nome_az, ops in azioni:
             out.append((f"{nome}-{nome_az}", c, n, opz, ops))
     return out
@@ -1190,8 +1310,8 @@ def casi_cronologia(win, foto: list) -> list:
     passo("foto-disposizione", lambda: (seleziona(win, [p.uid for p in ph() if p.free]), win._toggle_free_selected()))
     passo("foto-ordine", lambda: [setattr(p, "layout_index", 100 - i) for i, p in enumerate(ph()[:2])])
     passo("elementi-spostati", lambda: [p.moveBy(5, 0) for p in ph()[:3]])
-    passo("disposizione-aggiornata", lambda: win.slider_gap.setValue(30))
-    passo("margine", lambda: win.slider_margin.setValue(60))
+    passo("spaziatura-pagina", lambda: win.slider_gap.setValue(30))
+    passo("margine-pagina", lambda: win.slider_margin.setValue(60))
     passo("raggruppati", lambda: (seleziona(win, [ph()[0].uid, ph()[1].uid]), win._group_selected()))
     passo("testo-modificato", lambda: tx()[0].set_text("Ciao"))
     passo("testo-spostato", lambda: tx()[0].moveBy(0, 40))
@@ -1207,6 +1327,11 @@ def casi_cronologia(win, foto: list) -> list:
     passo("elementi-cambiati", lambda: (win.scene.removeItem(tx()[-1]), win._spawn_photo_item(foto[8])))
     passo("disposizione", lambda: win._on_layout_button("mosaic"))
     passo("stile-mosaico", lambda: win.combo_mosaic.setCurrentIndex(win.combo_mosaic.findData("left")))
+    passo("polaroid-pagina", lambda: (win._on_layout_button("scatter"), win._flush_pending_commit(),
+                                      win.slider_polaroid_shadow.setValue(45)))
+    passo("applica-a-tutte", lambda: win._apply_page_to_all())
+    passo("a-cavallo-tutto", lambda: win._on_canvas_mode_button("scrl_seam"))
+    passo("pagine-separate", lambda: win._on_canvas_mode_button("scrl_seam"))
     passo("rimescolate", lambda: setattr(win, "_layout_seed", win._layout_seed + 1))
     passo("formato", lambda: win.combo_ratio.setCurrentIndex(3))
     passo("pagine-uno-in-piu", lambda: win.spin_frames.setValue(3))
@@ -1216,8 +1341,12 @@ def casi_cronologia(win, foto: list) -> list:
     passo("lucchetto", lambda: win._set_page_lock(3, True))
     passo("a-cavallo", lambda: win._set_page_joined(0, True))
     passo("disposizione-pagina", lambda: win._set_page_layout(2, "strips_h"))
-    passo("foto-per-pagina", lambda: win._set_page_count(2, 1))
+    passo("pagina-comune", lambda: win._set_page_layout(2, None))
+    passo("ridistribuite", lambda: win.redistribute_photos())
     passo("sfondo", lambda: setattr(win.scene, "bg_mode", "gradient"))
+    passo("sfondo-pagina", lambda: (pagina_corrente(win, 1), win._apply_background(
+        "solid", QColor("#ff203040"), QColor("#ff000000"), "vertical", "", 50, 15)))
+    passo("sfondo-a-tutte", lambda: win._apply_background_to_all())
     passo("numeri", lambda: setattr(win.scene, "page_numbers", True))
     passo("scorri", lambda: setattr(win.scene, "swipe_text", "Avanti"))
     passo("nome-file", lambda: setattr(win, "export_name", "vacanze"))
@@ -1458,6 +1587,10 @@ def progetti_desktop(win, foto: list) -> dict:
         for s in data["items"]:
             s["path"] = s["rel"] = os.path.basename(s["path"])
         data["library"] = [{"path": os.path.basename(p), "rel": os.path.basename(p)} for p in foto[:4]]
+        for bg in data["canvas"].get("page_bgs") or []:
+            if bg and bg.get("blur_path"):
+                bg["blur_path"] = bg["blur_rel"] = os.path.basename(bg["blur_path"])
+        data["canvas"].pop("library_folder", None)
         out[nome] = json.loads(json.dumps(data))
 
     tela_iniziale(win, foto, tela(2, None, 4, "mosaic", style="two"), 14, testi=[(0, 80, 90), (3, 200, 1000)],
@@ -1491,6 +1624,20 @@ def progetti_desktop(win, foto: list) -> dict:
     salva("polaroid")
     tela_iniziale(win, foto, tela(8, (1000, 2000), 3, "scrl_seam"), 11)
     salva("a-cavallo")
+    # Desktop 1.15: impostazioni e sfondo propri di ogni pagina, Copertina come disposizione di una pagina
+    tela_iniziale(win, foto, tela(0, None, 4, "grid"), 12)
+    win.scene.active_page = 0
+    win._on_layout_button("cover")
+    win._set_page_settings(1, mode="scatter", seed=4242, gap=30, margin=50, shadow=60, depth=35)
+    win._set_page_settings(2, mode="mosaic", style="left", gap=0, margin=0)
+    sfondi = ((1, "solid", "#FF203040", "#FF2680EB", "vertical", "", 50, 15),
+              (2, "gradient", "#FFFFE0A0", "#FF8040C0", "diagonal", "", 50, 15),
+              (3, "blur", "#FFFFFFFF", "#FF2680EB", "vertical", foto[5], 30, 40))
+    for k, mode, c1, c2, verso, sfocata, quanto, scuro in sfondi:
+        win.scene.active_page = k
+        win._apply_background(mode, QColor(c1), QColor(c2), verso, sfocata, quanto, scuro)
+    win.scene.active_page = 0
+    salva("pagine-proprie")
     return out
 
 
@@ -1521,6 +1668,24 @@ def verifica_progetto(win, path: str) -> list:
     snap = win._snapshot()
     tela_file = dict(data["canvas"])
     tela_file.pop("bg_blur_rel", None)
+    # Il desktop 1.15 riconta da sé le foto di ogni pagina, da dove sono: il numero nel file non conta
+    tela_file.pop("page_counts", None)
+    # Foto sfocate degli sfondi di pagina: il desktop toglie `blur_rel` e trova il file (percorso completo)
+    sfondi_file = tela_file.pop("page_bgs", None) or []
+    sfondi = snap["canvas"].get("page_bgs") or []
+    if len(sfondi_file) != len(sfondi):
+        errori.append(f"canvas.page_bgs: {len(sfondi_file)} pagine ≠ {len(sfondi)}")
+    for k, (bg_file, bg) in enumerate(zip(sfondi_file, sfondi)):
+        if not bg_file or not bg:
+            if bool(bg_file) != bool(bg):
+                errori.append(f"canvas.page_bgs[{k}]: {bg_file!r} ≠ {bg!r}")
+            continue
+        attesi = {c: v for c, v in bg_file.items() if c not in ("blur_rel", "blur_asset", "blur_path")}
+        confronta(attesi, bg, f"canvas.page_bgs[{k}]", errori)
+        nome = os.path.basename((bg_file.get("blur_rel") or bg_file.get("blur_path") or "").replace("\\", "/"))
+        trovato = bg.get("blur_path") or ""
+        if nome and (os.path.basename(trovato) != nome or not os.path.isfile(trovato)):
+            errori.append(f"canvas.page_bgs[{k}].blur_path: {nome} non trovata ({trovato})")
     confronta({k: v for k, v in tela_file.items() if k in snap["canvas"]}, snap["canvas"], "canvas", errori)
     attesi_mancanti = set()
     per_uid = {s["uid"]: s for s in snap["items"]}
@@ -1569,6 +1734,7 @@ def verifica(cartella: str) -> int:
     try:
         isola_finestra(tmp)
         crea_foto(tmp)
+        crea_video(tmp)  # Il video del progetto con i sottotitoli
         os.makedirs(os.path.join(tmp, "media"))
         for f in os.listdir(tmp):
             if f.endswith(".png"):
@@ -1692,12 +1858,26 @@ def crea_zip_desktop(uscita: str) -> int:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def scrivi_disposizioni(win, foto: list, elenco: list, uscita: str):
+    with open(os.path.join(uscita, "disposizioni.jsonl"), "w", encoding="utf-8", newline="\n") as f:
+        for nome, c, n, extra in elenco:
+            caso = esegui_caso(win, foto, nome, c, n, extra)
+            f.write(json.dumps(caso, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--uscita", default=USCITA_PREDEFINITA, help="cartella dei dati di riferimento")
     ap.add_argument("--senza-immagini", action="store_true", help="non esporta le pagine campione")
     ap.add_argument("--solo-selezione", action="store_true",
                     help="scrive soltanto selezione.jsonl (gli altri dati di riferimento restano com'erano)")
+    ap.add_argument("--solo-disposizioni", action="store_true",
+                    help="scrive soltanto disposizioni.jsonl e casuale.json dal desktop di adesso (gli altri dati "
+                         "di riferimento restano com'erano)")
+    ap.add_argument("--solo-pagine", action="store_true",
+                    help="scrive soltanto pagine.jsonl, cronologia.jsonl e selezione.jsonl dal desktop di adesso")
+    ap.add_argument("--solo-progetti", action="store_true",
+                    help="scrive soltanto i progetti salvati dal desktop di adesso (cartella progetti/)")
     ap.add_argument("--solo-sottotitoli", action="store_true",
                     help="scrive soltanto sottotitoli.json (gli altri dati di riferimento restano com'erano)")
     ap.add_argument("--verifica", metavar="CARTELLA",
@@ -1745,7 +1925,56 @@ def main():
             scrivi_sottotitoli_tela(win, foto, tmp, args.uscita, aggiorna_indice=True)
             win.close()
             return
-        if args.solo_selezione:
+        if args.solo_disposizioni:
+            elenco = [caso for caso in casi() if rappresentabile(caso[1])]
+            scrivi_disposizioni(win, foto, elenco, args.uscita)
+            with open(os.path.join(args.uscita, "casuale.json"), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(casuale(), f, indent=1)
+            percorso = os.path.join(args.uscita, "indice.json")
+            with open(percorso, encoding="utf-8") as f:
+                indice = json.load(f)
+            indice["casi_disposizioni"] = len(elenco)
+            indice["desktop_disposizioni"] = APP_VERSION
+            with open(percorso, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(indice, f, ensure_ascii=False, indent=1)
+            win.close()
+            print(f"{len(elenco)} casi di disposizione in {_dalla_radice(args.uscita)}")
+            return
+        if args.solo_progetti:
+            cartella_progetti = os.path.join(args.uscita, "progetti")
+            progetti = progetti_desktop(win, foto)
+            for nome, data in progetti.items():
+                with open(os.path.join(cartella_progetti, f"{nome}.scrlproj"), "w", encoding="utf-8",
+                          newline="\n") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=1)
+            percorso = os.path.join(args.uscita, "indice.json")
+            with open(percorso, encoding="utf-8") as f:
+                indice = json.load(f)
+            indice["progetti"] = sorted(set(indice["progetti"]) | {f"{n}.scrlproj" for n in progetti})
+            indice["desktop_progetti"] = APP_VERSION
+            with open(percorso, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(indice, f, ensure_ascii=False, indent=1)
+            win.close()
+            print(f"{len(progetti)} progetti in {_dalla_radice(cartella_progetti)}")
+            return
+        if args.solo_pagine:
+            pagine = casi_pagine()
+            with open(os.path.join(args.uscita, "pagine.jsonl"), "w", encoding="utf-8", newline="\n") as f:
+                for nome, c, n, opz, ops in pagine:
+                    caso = esegui_caso_pagine(win, foto, nome, c, n, opz, ops)
+                    f.write(json.dumps(caso, ensure_ascii=False, separators=(",", ":")) + "\n")
+            cronologia = casi_cronologia(win, foto)
+            with open(os.path.join(args.uscita, "cronologia.jsonl"), "w", encoding="utf-8", newline="\n") as f:
+                for caso in cronologia:
+                    f.write(json.dumps(caso, ensure_ascii=False, separators=(",", ":")) + "\n")
+            percorso = os.path.join(args.uscita, "indice.json")
+            with open(percorso, encoding="utf-8") as f:
+                indice = json.load(f)
+            indice.update(casi_pagine=len(pagine), casi_cronologia=len(cronologia), desktop_pagine=APP_VERSION)
+            with open(percorso, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(indice, f, ensure_ascii=False, indent=1)
+            print(f"{len(pagine)} casi di pagine, {len(cronologia)} di cronologia in {_dalla_radice(args.uscita)}")
+        if args.solo_selezione or args.solo_pagine:
             selezione = casi_selezione(win, foto)
             with open(os.path.join(args.uscita, "selezione.jsonl"), "w", encoding="utf-8", newline="\n") as f:
                 for nome, c, n, opz, ops in selezione:
@@ -1754,11 +1983,8 @@ def main():
             win.close()
             print(f"{len(selezione)} casi di selezione in {_dalla_radice(args.uscita)}")
             return
-        elenco = casi()
-        with open(os.path.join(args.uscita, "disposizioni.jsonl"), "w", encoding="utf-8", newline="\n") as f:
-            for nome, c, n, extra in elenco:
-                caso = esegui_caso(win, foto, nome, c, n, extra)
-                f.write(json.dumps(caso, ensure_ascii=False, separators=(",", ":")) + "\n")
+        elenco = [caso for caso in casi() if rappresentabile(caso[1])]
+        scrivi_disposizioni(win, foto, elenco, args.uscita)
         with open(os.path.join(args.uscita, "casuale.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(casuale(), f, indent=1)
         with open(os.path.join(args.uscita, "colore.json"), "w", encoding="utf-8", newline="\n") as f:

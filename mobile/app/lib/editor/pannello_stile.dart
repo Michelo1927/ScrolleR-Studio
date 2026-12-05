@@ -107,7 +107,9 @@ class PannelloStile extends ConsumerWidget {
 // ---------------------------------------------------------------- Sfondo
 
 /// Sfondo: tre schede (Tinta, Sfumatura con due colori e direzione, Foto sfocata con scelta della foto, Sfocatura
-/// 0–100 e Scurisci 0–80). Portato da `BackgroundDialog` e `_apply_background` del desktop.
+/// 0–100 e Scurisci 0–80). Portato da `BackgroundDialog`, `_apply_background` e `_apply_background_to_all` del
+/// desktop 1.15: con più pagine si cambia lo sfondo della pagina in vista («A tutte le pagine» lo copia sulle altre),
+/// con una sola quello comune.
 class PannelloSfondo extends ConsumerStatefulWidget {
   const PannelloSfondo({super.key});
 
@@ -119,7 +121,19 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
   SessioneEditor get _s => ref.read(sessioneProvider);
   ControlloEditor get _ctrl => ref.read(editorProvider.notifier);
 
-  void _modifica(CanvasState Function(CanvasState) f) => _ctrl.modificaTela(f);
+  /// Cambia lo sfondo della pagina in vista (con una pagina sola, quello comune); una pagina bloccata lo rifiuta.
+  void _modifica(Sfondo Function(Sfondo) f) {
+    final stato = ref.read(editorProvider);
+    _mostra(applicaSfondo(stato.snapshot, stato.pagina, f));
+  }
+
+  void _mostra(EngineResult r) {
+    if (r.applied) {
+      _ctrl.anteprima(r.snapshot);
+    } else {
+      _ctrl.avvisaNotice(r.notices);
+    }
+  }
 
   /// `_default_blur_photo`: la foto selezionata, altrimenti la prima della tela o della libreria.
   LibraryEntry? _fotoPredefinita(StatoEditor stato) {
@@ -133,30 +147,23 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
   static LibraryEntry _voceDi(PhotoItem p) =>
       LibraryEntry(path: p.path, rel: p.rel, asset: p.asset);
 
-  /// Imposta la foto di sfondo: percorso, `rel` e, se è collegata alla galleria, il campo solo mobile `bg_blur_asset`.
-  static CanvasState _conFoto(CanvasState c, LibraryEntry v) {
-    final extra = {...c.extra};
-    if (v.asset != null) {
-      extra[campoSfondoAsset] = v.asset!.toJson();
-    } else {
-      extra.remove(campoSfondoAsset);
-    }
-    return c.copyWith(
-      bgMode: 'blur',
-      bgBlurPath: v.path,
-      bgBlurRel: () => v.rel,
-      extra: extra,
-    );
-  }
+  /// La foto di sfondo: percorso, `rel` e, se è collegata alla galleria, il collegamento (campo solo mobile).
+  static Sfondo _conFoto(Sfondo b, LibraryEntry v) => b.copyWith(
+    mode: 'blur',
+    blurPath: v.path,
+    blurRel: () => v.rel,
+    blurAsset: () => v.asset,
+  );
 
   void _scegliScheda(String modo, StatoEditor stato) {
     if (modo == 'blur') {
-      final c = stato.snapshot.canvas;
-      final haFoto = c.bgBlurPath.isNotEmpty || c.bgBlurRel != null;
+      final b = sfondoDaCambiare(stato.snapshot.canvas, stato.pagina);
+      final haFoto =
+          b.blurPath.isNotEmpty || b.blurRel != null || b.blurAsset != null;
       final v = haFoto ? null : _fotoPredefinita(stato);
-      _modifica((c) => v == null ? c.copyWith(bgMode: 'blur') : _conFoto(c, v));
+      _modifica((b) => v == null ? b.copyWith(mode: 'blur') : _conFoto(b, v));
     } else {
-      _modifica((c) => c.copyWith(bgMode: modo));
+      _modifica((b) => b.copyWith(mode: modo));
     }
   }
 
@@ -164,8 +171,10 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
   Widget build(BuildContext context) {
     final t = Testi.of(context);
     final stato = ref.watch(editorProvider);
-    final c = stato.snapshot.canvas;
-    final modo = switch (c.bgMode) {
+    final tela = stato.snapshot.canvas;
+    final k = stato.pagina.clamp(0, tela.numFrames - 1);
+    final c = sfondoDaCambiare(tela, k);
+    final modo = switch (c.mode) {
       'gradient' => 'gradient',
       'blur' => 'blur',
       _ => 'solid',
@@ -204,9 +213,9 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
           chiave: const ValueKey('sfondo-colore1'),
           contenuto: SelettoreColore(
             key: const ValueKey('sfondo-colore-iniziale'),
-            colore: c.bgColor,
+            colore: c.color,
             onColore: (v) =>
-                _modifica((c) => c.copyWith(bgMode: 'gradient', bgColor: v)),
+                _modifica((b) => b.copyWith(mode: 'gradient', color: v)),
           ),
         ),
         SchedaStrumento(
@@ -214,9 +223,9 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
           chiave: const ValueKey('sfondo-colore2'),
           contenuto: SelettoreColore(
             key: const ValueKey('sfondo-colore-finale'),
-            colore: c.bgColor2,
+            colore: c.color2,
             onColore: (v) =>
-                _modifica((c) => c.copyWith(bgMode: 'gradient', bgColor2: v)),
+                _modifica((b) => b.copyWith(mode: 'gradient', color2: v)),
           ),
         ),
         SchedaStrumento(
@@ -233,10 +242,10 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
                   key: ValueKey('sfondo-dir-$d'),
                   icona: icona,
                   etichetta: nome,
-                  attiva: c.bgDirection == d,
+                  attiva: c.direction == d,
                   larghezza: null,
                   margine: false,
-                  onTap: () => _modifica((c) => c.copyWith(bgDirection: d)),
+                  onTap: () => _modifica((b) => b.copyWith(direction: d)),
                 ),
             ],
           ),
@@ -246,18 +255,18 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
         SchedaStrumento(
           etichetta: t.sfFoto,
           chiave: const ValueKey('sfondo-scheda-foto'),
-          contenuto: _elencoFoto(stato),
+          contenuto: _elencoFoto(stato, c),
         ),
         SchedaStrumento(
           etichetta: t.sfSfocatura,
           chiave: const ValueKey('sfondo-scheda-sfocatura'),
           contenuto: _cursore(
             t.sfSfocatura,
-            c.bgBlurAmount,
+            c.blurAmount,
             0,
             100,
             50,
-            (v) => _modifica((c) => c.copyWith(bgBlurAmount: v)),
+            (v) => _modifica((b) => b.copyWith(blurAmount: v)),
           ),
         ),
         SchedaStrumento(
@@ -265,11 +274,11 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
           chiave: const ValueKey('sfondo-scheda-scurisci'),
           contenuto: _cursore(
             t.sfScurisci,
-            c.bgDim,
+            c.dim,
             0,
             80,
             15,
-            (v) => _modifica((c) => c.copyWith(bgDim: v)),
+            (v) => _modifica((b) => b.copyWith(dim: v)),
             unita: '%',
           ),
         ),
@@ -280,14 +289,28 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
           chiave: const ValueKey('sfondo-scheda-colore'),
           contenuto: SelettoreColore(
             key: const ValueKey('sfondo-colore-tinta'),
-            colore: c.bgColor,
+            colore: c.color,
             onColore: (v) =>
-                _modifica((c) => c.copyWith(bgMode: 'solid', bgColor: v)),
+                _modifica((b) => b.copyWith(mode: 'solid', color: v)),
           ),
         ),
       ],
     };
-    return Intelaiatura(nome: t.stileSfondo, schede: [tipo, ...proprie]);
+    final pagine = tela.numFrames > 1;
+    return Intelaiatura(
+      // Con più pagine si cambia lo sfondo della pagina in vista
+      nome: pagine ? t.sfondoPaginaN(k + 1) : t.stileSfondo,
+      schede: [tipo, ...proprie],
+      azioni: [
+        if (pagine)
+          AzioneStrumento(
+            chiave: const ValueKey('sfondo-a-tutte'),
+            icona: Icons.library_add_check_outlined,
+            etichetta: t.azTutteLePagine,
+            onTap: () => _mostra(applicaSfondoATutte(stato.snapshot, k)),
+          ),
+      ],
+    );
   }
 
   Widget _cursore(
@@ -316,8 +339,7 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
   );
 
   /// Le foto della libreria (e quelle della tela) come miniature: un tocco sceglie la foto di sfondo.
-  Widget _elencoFoto(StatoEditor stato) {
-    final c = stato.snapshot.canvas;
+  Widget _elencoFoto(StatoEditor stato, Sfondo c) {
     final voci = <String, LibraryEntry>{};
     for (final e in stato.libreria) {
       voci.putIfAbsent(_s.chiaveVoce(e), () => e);
@@ -325,9 +347,8 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
     for (final p in stato.snapshot.items) {
       voci.putIfAbsent(chiaveMedia(p), () => _voceDi(p));
     }
-    final asset = MediaAsset.fromJson(c.extra[campoSfondoAsset]);
     final scelta = chiaveMedia(
-      PhotoItem(uid: 0, path: c.bgBlurPath, rel: c.bgBlurRel, asset: asset),
+      PhotoItem(uid: 0, path: c.blurPath, rel: c.blurRel, asset: c.blurAsset),
     );
     return ListView(
       scrollDirection: Axis.horizontal,
@@ -338,7 +359,7 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
             padding: const EdgeInsets.only(right: 8),
             child: GestureDetector(
               key: ValueKey('sfondo-foto-${e.key}'),
-              onTap: () => _modifica((c) => _conFoto(c, e.value)),
+              onTap: () => _modifica((b) => _conFoto(b, e.value)),
               child: Semantics(
                 button: true,
                 selected: e.key == scelta,

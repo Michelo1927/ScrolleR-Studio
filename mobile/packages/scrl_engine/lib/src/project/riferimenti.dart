@@ -12,12 +12,10 @@ library;
 import '../model/canvas_state.dart';
 import '../model/elements.dart';
 import '../model/scene.dart';
+import '../model/sfondo.dart';
 import '../model/snapshot.dart';
 import 'paths.dart';
 import 'project_file.dart';
-
-/// Campo solo mobile dentro `canvas`: collegamento alla galleria della foto di sfondo (`bg_blur_asset`).
-const String campoSfondoAsset = 'bg_blur_asset';
 
 /// Dove punta una foto: `path`, `rel` e (solo mobile) `asset`.
 typedef Collegamento = ({String path, String? rel, MediaAsset? asset});
@@ -77,6 +75,18 @@ Collegamento? collegamentoSfondo(CanvasState c) {
   return (path: c.bgBlurPath, rel: c.bgBlurRel, asset: asset);
 }
 
+/// Collegamento della foto sfocata propria di uno sfondo di pagina (`page_bgs`), o null se non ne ha una. Come
+/// `_missing_background_paths` del desktop conta anche quando la pagina non è in modo «blur».
+Collegamento? collegamentoSfondoPagina(Map<String, Object?> bg) {
+  final path = bg['blur_path'];
+  final rel = bg['blur_rel'];
+  final asset = MediaAsset.fromJson(bg[campoSfondoPaginaAsset]);
+  final p = path is String ? path : '';
+  final r = rel is String ? rel : null;
+  if (p.isEmpty && r == null && asset == null) return null;
+  return (path: p, rel: r, asset: asset);
+}
+
 /// Tutti i file che il progetto usa (tela, libreria, sfondo sfocato), senza doppioni, nell'ordine in cui compaiono.
 List<RiferimentoMedia> elencaRiferimenti(
   Snapshot s,
@@ -97,6 +107,10 @@ List<RiferimentoMedia> elencaRiferimenti(
   }
   final sf = collegamentoSfondo(s.canvas);
   if (sf != null) voce(sf, false).sfondo = true;
+  for (final bg in s.canvas.pageBgs) {
+    final c = bg == null ? null : collegamentoSfondoPagina(bg);
+    if (c != null) voce(c, false).sfondo = true;
+  }
   return [
     for (final e in per.entries)
       RiferimentoMedia(
@@ -156,6 +170,40 @@ Snapshot riscriviSnapshot(Snapshot s, RiscriviRiferimento fn) {
         bgBlurRel: () => dopo.rel,
         extra: extra,
       );
+    }
+  }
+  // Foto sfocate degli sfondi propri delle pagine
+  final bgs = canvas.extra['page_bgs'];
+  if (bgs is List) {
+    var cambiatoBg = false;
+    final nuovi = <Object?>[];
+    for (final v in bgs) {
+      final c = v is Map && v.isNotEmpty
+          ? collegamentoSfondoPagina(Map<String, Object?>.from(v))
+          : null;
+      final dopo = c == null ? null : fn(c);
+      if (c == null || dopo == c) {
+        nuovi.add(v);
+        continue;
+      }
+      cambiatoBg = true;
+      final bg = Map<String, Object?>.from(v as Map)
+        ..['blur_path'] = dopo!.path;
+      if (dopo.rel != null) {
+        bg['blur_rel'] = dopo.rel;
+      } else {
+        bg.remove('blur_rel');
+      }
+      if (dopo.asset != null) {
+        bg[campoSfondoPaginaAsset] = dopo.asset!.toJson();
+      } else {
+        bg.remove(campoSfondoPaginaAsset);
+      }
+      nuovi.add(bg);
+    }
+    if (cambiatoBg) {
+      cambiato = true;
+      canvas = canvas.copyWith(extra: {...canvas.extra, 'page_bgs': nuovi});
     }
   }
   if (!cambiato) return s;

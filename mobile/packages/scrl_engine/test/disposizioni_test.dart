@@ -8,9 +8,21 @@ import 'package:scrl_engine/src/model/scene.dart';
 import 'package:scrl_engine/src/model/snapshot.dart';
 import 'package:test/test.dart';
 
-/// Casi prodotti da `mobile/tools/genera_riferimenti.py` con `apply_auto_layout` del desktop.
+/// Casi prodotti da `mobile/tools/genera_riferimenti.py` con `apply_auto_layout` del desktop 1.15: ogni foto resta
+/// nella pagina in cui si trova e ogni pagina usa le sue impostazioni.
 void main() {
-  final righe = File('test/riferimenti/disposizioni.jsonl')
+  _casi('disposizioni.jsonl', 'disposizione');
+
+  test('rettangolo ruotato attorno al centro', () {
+    final r = Rect.rotated(0, 0, 100, 50, 90);
+    expect(r.w, closeTo(50, 1e-9));
+    expect(r.h, closeTo(100, 1e-9));
+    expect(r.centerX, closeTo(50, 1e-9));
+  });
+}
+
+void _casi(String file, String nome) {
+  final righe = File('test/riferimenti/$file')
       .readAsLinesSync()
       .where((r) => r.isNotEmpty);
   const tolleranza = 0.001;
@@ -18,7 +30,7 @@ void main() {
   for (final riga in righe) {
     final caso = jsonDecode(riga) as Map<String, Object?>;
     final id = caso['id']! as String;
-    test('disposizione $id', () {
+    test('$nome $id', () {
       final prima = caso['prima']! as Map<String, Object?>;
       final dopo = caso['dopo']! as Map<String, Object?>;
       final immagini = <int, ({int w, int h})>{
@@ -83,11 +95,4 @@ void main() {
       expect(risultato.items.map((p) => p.uid).toSet(), perUid.keys.toSet());
     });
   }
-
-  test('rettangolo ruotato attorno al centro', () {
-    final r = Rect.rotated(0, 0, 100, 50, 90);
-    expect(r.w, closeTo(50, 1e-9));
-    expect(r.h, closeTo(100, 1e-9));
-    expect(r.centerX, closeTo(50, 1e-9));
-  });
 }

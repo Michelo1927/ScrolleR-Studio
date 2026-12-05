@@ -74,11 +74,10 @@ class _Banco {
         s = s.copyWith(items: s.items.take(foto).toList());
       }
       if (pagine > 1) {
-        s = setNumFrames(
-          s,
-          pagine,
-          EngineContext(imageSize: (_) => (w: 3000, h: 4000)),
-        ).snapshot;
+        // Le pagine nuove nascono vuote (desktop 1.15): Ridistribuisci divide le foto tra tutte
+        final ctx = EngineContext(imageSize: (_) => (w: 3000, h: 4000));
+        s = setNumFrames(s, pagine, ctx).snapshot;
+        s = redistributePhotos(s, ctx).snapshot;
       }
       p = ProgettoCaricato(cartella, p.file.copyWith(snapshot: s), p.dati);
       await archivio.salva(cartella, p.file, p.dati);
@@ -333,11 +332,10 @@ void main() {
     expect(b.stato.strumento, Strumento.disposizione);
     for (final k in [
       'disp-scheda-disposizione',
-      'disp-scheda-mosaico',
-      'disp-scheda-pagine',
-      'disp-scheda-foto-per-pagina',
       'disp-scheda-spaziatura',
       'disp-scheda-margine',
+      'disp-scheda-progetto',
+      'disp-scheda-pagine',
     ]) {
       expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
     }
@@ -454,7 +452,7 @@ void main() {
   ) async {
     final b = _Banco(tester);
     await b.apri(foto: 6);
-    expect(b.snapshot.canvas.layoutMode, LayoutModes.grid);
+    expect(_modo(b.snapshot), LayoutModes.grid);
     await tester.tap(find.text('Impagina'));
     await tester.pumpAndSettle();
     // La pagina resta visibile con il pannello aperto
@@ -469,11 +467,11 @@ void main() {
     );
     await tester.tap(find.text('Righe'));
     await tester.pump();
-    expect(b.snapshot.canvas.layoutMode, LayoutModes.stripsH);
+    expect(_modo(b.snapshot), LayoutModes.stripsH);
     expect(b.passi, 1, reason: 'solo anteprima');
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
-    expect(b.snapshot.canvas.layoutMode, LayoutModes.grid);
+    expect(_modo(b.snapshot), LayoutModes.grid);
     expect(b.stato.strumento, Strumento.nessuno);
 
     await tester.tap(find.text('Impagina'));
@@ -493,9 +491,9 @@ void main() {
     await tester.drag(find.byType(Slider), const Offset(-100, 0));
     await tester.pump();
     expect(
-      b.snapshot.canvas.gap,
+      b.snapshot.canvas.pageLayouts.first!.gap,
       isNot(16),
-      reason: 'il cursore agisce subito',
+      reason: 'il cursore agisce subito, sulla pagina in vista',
     );
     await toccaNelPannello(
       tester,
@@ -504,65 +502,118 @@ void main() {
     );
     await tester.tap(find.byIcon(Icons.check_rounded));
     await tester.pumpAndSettle();
-    expect(b.snapshot.canvas.layoutMode, LayoutModes.stripsV);
+    expect(_modo(b.snapshot), LayoutModes.stripsV);
     expect(b.passi, 2);
     expect(b.stato.strumento, Strumento.nessuno);
     b.controllo.annulla();
     await tester.pump();
-    expect(b.snapshot.canvas.layoutMode, LayoutModes.grid);
+    expect(_modo(b.snapshot), LayoutModes.grid);
   });
 
-  testWidgets('Disposizione: Albero aureo e copertina, un solo passo', (
+  testWidgets(
+    'Disposizione: Albero aureo e Copertina sulla pagina in vista, un solo passo',
+    (tester) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 6, pagine: 2);
+      final sulla2 = b.snapshot.items
+          .where((p) => p.x >= b.snapshot.canvas.frameW)
+          .map((p) => (p.uid, p.x, p.y, p.w, p.h))
+          .toList();
+      await tester.tap(find.text('Impagina'));
+      await tester.pumpAndSettle();
+      // Lo stile dell'albero compare solo con la disposizione Albero
+      expect(find.byKey(const ValueKey('disp-scheda-albero')), findsNothing);
+      await toccaNelPannello(
+        tester,
+        find.byKey(const ValueKey('disp-scheda-disposizione')),
+        settle: false,
+      );
+      await toccaNelPannello(tester, find.text('Albero'), settle: false);
+      expect(_modo(b.snapshot), LayoutModes.tree);
+      expect(
+        _modo(b.snapshot, 1),
+        LayoutModes.grid,
+        reason: 'solo la pagina 1',
+      );
+      await toccaNelPannello(
+        tester,
+        find.byKey(const ValueKey('disp-scheda-albero')),
+        settle: false,
+      );
+      await toccaNelPannello(tester, find.text('Aureo'), settle: false);
+      expect(b.snapshot.canvas.pageLayouts.first!.style, TreeStyles.golden);
+      await toccaNelPannello(
+        tester,
+        find.byKey(const ValueKey('disp-scheda-disposizione')),
+        settle: false,
+      );
+      // Copertina è in fondo alla fila: si scorre fino a lei
+      final copertinaTessera = find.byKey(const ValueKey('disp-modo-cover'));
+      await tester.scrollUntilVisible(
+        copertinaTessera,
+        80,
+        scrollable: find
+            .descendant(
+              of: find.byType(PannelloBasso),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.ensureVisible(copertinaTessera);
+      await tester.pump();
+      await tester.tap(copertinaTessera);
+      await tester.pump();
+      expect(_modo(b.snapshot), LayoutModes.cover);
+      final c = b.snapshot.canvas;
+      final copertina = b.snapshot.items.where((p) => p.x < c.frameW).toList();
+      expect(copertina, hasLength(1), reason: 'le altre passano alla pagina 2');
+      expect(
+        (copertina.single.x, copertina.single.y, copertina.single.w),
+        (0.0, 0.0, c.frameW.toDouble()),
+      );
+      expect(b.passi, 1, reason: 'solo anteprima');
+      await tester.tap(find.byIcon(Icons.check_rounded));
+      await tester.pumpAndSettle();
+      expect(b.passi, 2);
+      final stati = b.stato.cronologia.states;
+      final passo = describeChange(stati[0], stati[1]);
+      expect(passo.kind, ChangeKind.pageLayout);
+      expect(passo.to, 1);
+      expect(sulla2, isNotEmpty);
+      b.controllo.annulla();
+      await tester.pump();
+      expect(_modo(b.snapshot), LayoutModes.grid);
+    },
+  );
+
+  testWidgets('Disposizione: «A cavallo» per tutto il progetto e ritorno', (
     tester,
   ) async {
     final b = _Banco(tester);
     await b.apri(foto: 6, pagine: 2);
     await tester.tap(find.text('Impagina'));
     await tester.pumpAndSettle();
-    // Lo stile dell'albero compare solo con la disposizione Albero
-    expect(find.byKey(const ValueKey('disp-scheda-albero')), findsNothing);
+    await toccaNelPannello(
+      tester,
+      find.byKey(const ValueKey('disp-scheda-progetto')),
+      settle: false,
+    );
+    await tester.tap(find.byKey(const ValueKey('disp-modo-scrl_seam')));
+    await tester.pump();
+    expect(b.snapshot.canvas.layoutMode, LayoutModes.seam);
+    // Una disposizione di pagina riporta alle pagine separate
     await toccaNelPannello(
       tester,
       find.byKey(const ValueKey('disp-scheda-disposizione')),
       settle: false,
     );
-    await toccaNelPannello(tester, find.text('Albero'), settle: false);
-    expect(b.snapshot.canvas.layoutMode, LayoutModes.tree);
-    await toccaNelPannello(
-      tester,
-      find.byKey(const ValueKey('disp-scheda-albero')),
-      settle: false,
-    );
-    await toccaNelPannello(tester, find.text('Aureo'), settle: false);
-    expect(b.snapshot.canvas.treeStyle, TreeStyles.golden);
-    await tester.tap(find.byKey(const ValueKey('disp-copertina')));
-    await tester.pump();
-    expect(b.snapshot.canvas.coverPage, isTrue);
-    final prima = b.snapshot.items.first;
-    expect((prima.x, prima.y, prima.w, prima.h), (0.0, 0.0, 1080.0, 1440.0));
-    expect(b.passi, 1, reason: 'solo anteprima');
+    expect(find.byKey(const ValueKey('disp-nota')), findsOneWidget);
+    await toccaNelPannello(tester, find.text('Bento'), settle: false);
+    expect(b.snapshot.canvas.layoutMode, isNot(LayoutModes.seam));
+    expect(_modo(b.snapshot), LayoutModes.bento);
     await tester.tap(find.byIcon(Icons.check_rounded));
     await tester.pumpAndSettle();
     expect(b.passi, 2);
-    final stati = b.stato.cronologia.states;
-    expect(describeChange(stati[0], stati[1]).layoutMode, LayoutModes.tree);
-
-    // Solo la copertina: il passo si chiama «Copertina spenta»
-    await tester.tap(find.text('Impagina'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('disp-copertina')));
-    await tester.pump();
-    await tester.tap(find.byIcon(Icons.check_rounded));
-    await tester.pumpAndSettle();
-    expect(b.passi, 3);
-    expect(b.snapshot.canvas.coverPage, isFalse);
-    expect(
-      describeChange(stati[1], b.stato.cronologia.states[2]).kind,
-      ChangeKind.coverOff,
-    );
-    b.controllo.annulla();
-    await tester.pump();
-    expect(b.snapshot.canvas.coverPage, isTrue);
   });
 
   testWidgets('Disposizione: pagine e spaziatura con anteprima dal vivo', (
@@ -829,7 +880,7 @@ void mainPercorso() {
       await tester.pumpAndSettle();
       final fatto = contenitore.read(editorProvider).snapshot;
       expect(fatto.canvas.numFrames, 5);
-      expect(fatto.canvas.layoutMode, LayoutModes.mosaic);
+      expect(_modo(fatto), LayoutModes.mosaic, reason: 'la pagina in vista');
       expect(fatto.items.length, 12);
       expect(contenitore.read(editorProvider).cronologia.states.length, 2);
 
@@ -902,4 +953,10 @@ void mainPercorso() {
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+/// Disposizione della pagina [k]: la sua, se ne ha una, altrimenti quella delle pagine senza la loro.
+String _modo(Snapshot s, [int k = 0]) {
+  final pl = s.canvas.pageLayouts;
+  return (k < pl.length ? pl[k]?.mode : null) ?? s.canvas.pageMode;
 }

@@ -1,6 +1,7 @@
 /// Panoramica (piano §4.6, `⊞`): tutte le pagine in griglia, disegnate dallo stesso modulo della tela. Tocco = vai alla
 /// pagina; trascinamento = riordina (un gruppo «a cavallo» si sposta insieme, come `_move_page`); pressione lunga =
-/// azioni della pagina. Sostituisce «Pagine a scacchiera» e «Riordina le pagine…» del desktop.
+/// azioni della pagina; «+» accanto al numero aggiunge una pagina vuota lì (come il «+» tra le pagine sulla tela del
+/// desktop 1.15, `_on_page_control("add")`). Sostituisce «Pagine a scacchiera» e «Riordina le pagine…» del desktop.
 ///
 /// Il trascinamento parte da un movimento orizzontale; uno verticale fa scorrere la griglia (con tante pagine serve).
 library;
@@ -215,6 +216,8 @@ class _PaginaPanoramicaState extends ConsumerState<PaginaPanoramica> {
     int corrente,
   ) {
     final n = pagine.$2 - pagine.$1 + 1;
+    final c = s.canvas;
+    final posto = c.numFrames < (c.projectType == 'reel' ? 1 : pagineMassime);
     // Un gruppo di più di 3 pagine occupa tutta la larghezza e va a capo
     final colonne = n < _colonne ? n : _colonne;
     final larghezzaGruppo = colonne * lato + (colonne - 1) * _spazio;
@@ -238,6 +241,13 @@ class _PaginaPanoramicaState extends ConsumerState<PaginaPanoramica> {
                 Navigator.of(context).pop();
               },
               onLungo: () => unawaited(_azioni(k)),
+              // Pagina vuota prima della prima e dopo ognuna (non nella copia che si trascina)
+              onAggiungiPrima: posto && !trascinato && k == 0
+                  ? () => _ctrl.inserisciPagina(0)
+                  : null,
+              onAggiungiDopo: posto && !trascinato
+                  ? () => _ctrl.inserisciPagina(k + 1)
+                  : null,
             ),
         ],
       ),
@@ -283,6 +293,8 @@ class _Tessera extends StatelessWidget {
     required this.unitaAllaSuccessiva,
     required this.onTap,
     required this.onLungo,
+    this.onAggiungiPrima,
+    this.onAggiungiDopo,
   });
 
   final int pagina;
@@ -293,6 +305,12 @@ class _Tessera extends StatelessWidget {
   final bool unitaAllaSuccessiva;
   final VoidCallback onTap;
   final VoidCallback onLungo;
+
+  /// «+» a sinistra del numero: una pagina vuota prima di questa (solo per la prima).
+  final VoidCallback? onAggiungiPrima;
+
+  /// «+» a destra del numero: una pagina vuota dopo questa.
+  final VoidCallback? onAggiungiDopo;
 
   @override
   Widget build(BuildContext context) {
@@ -364,13 +382,49 @@ class _Tessera extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              Text(
-                '${pagina + 1}',
-                style: TextStyle(
-                  fontSize: TestoScrl.normale,
-                  fontWeight: corrente ? TestoScrl.marcato : TestoScrl.regolare,
-                  color: corrente ? ColoriScrl.accentoTesto : ColoriScrl.testo,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: onAggiungiPrima == null
+                          ? null
+                          : PulsanteIcona(
+                              key: const ValueKey('panoramica-aggiungi-inizio'),
+                              icona: Icons.add_rounded,
+                              etichetta: t.panoramicaAggiungiInizio,
+                              colore: ColoriScrl.testoSecondario,
+                              onTap: onAggiungiPrima,
+                            ),
+                    ),
+                  ),
+                  Text(
+                    '${pagina + 1}',
+                    style: TextStyle(
+                      fontSize: TestoScrl.normale,
+                      fontWeight: corrente
+                          ? TestoScrl.marcato
+                          : TestoScrl.regolare,
+                      color: corrente
+                          ? ColoriScrl.accentoTesto
+                          : ColoriScrl.testo,
+                    ),
+                  ),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: onAggiungiDopo == null
+                          ? null
+                          : PulsanteIcona(
+                              key: ValueKey('panoramica-aggiungi-$pagina'),
+                              icona: Icons.add_rounded,
+                              etichetta: t.panoramicaAggiungiDopo(pagina + 1),
+                              colore: ColoriScrl.testoSecondario,
+                              onTap: onAggiungiDopo,
+                            ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

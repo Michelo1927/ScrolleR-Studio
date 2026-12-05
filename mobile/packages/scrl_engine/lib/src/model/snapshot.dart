@@ -68,10 +68,38 @@ class Snapshot {
 
   Map<String, Object?>? _json;
 
+  /// `_page_photo_counts_snapshot` del desktop 1.15: quante foto della disposizione ha ogni pagina, contate da
+  /// dove sono (null per le pagine bloccate, senza i null in fondo); vuoto con «A cavallo» o «Scala» su tutto il
+  /// progetto o senza foto. Si scrive sempre così, per chi riapre il progetto con una versione di prima.
+  static List<int?> pageCountsSnapshot(
+    CanvasState c,
+    Iterable<PhotoItem> items,
+  ) {
+    if (LayoutModes.crossPage.contains(c.layoutMode) || items.isEmpty) {
+      return const [];
+    }
+    final n = c.numFrames;
+    final per = List<int>.filled(n, 0);
+    for (final p in items) {
+      if (p.free || p.pageLocked) continue;
+      per[(p.cellRect.centerX / c.frameW).floor().clamp(0, n - 1)]++;
+    }
+    final out = <int?>[
+      for (var k = 0; k < n; k++) c.pageLocked(k) ? null : per[k],
+    ];
+    while (out.isNotEmpty && out.last == null) {
+      out.removeLast();
+    }
+    return out;
+  }
+
   /// Forma JSON (con gli arrotondamenti del desktop): serve al confronto tra stati e al salvataggio.
   Map<String, Object?> toJson() => _json ??=
       jsonFreeze(<String, Object?>{
-            'canvas': canvas.toJson(),
+            'canvas': {
+              ...canvas.toJson(),
+              'page_counts': pageCountsSnapshot(canvas, items),
+            },
             'items': [for (final p in items) p.toJson()],
             'texts': [for (final t in texts) t.toJson()],
             'shapes': [for (final s in shapes) s.toJson()],

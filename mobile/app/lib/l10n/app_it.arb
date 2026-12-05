@@ -470,6 +470,14 @@
   "@parDisposizione": {
     "description": "Parametro: la disposizione"
   },
+  "parProgetto": "Tutto il progetto",
+  "@parProgetto": {
+    "description": "Scheda di Impagina con le disposizioni che attraversano le pagine (A cavallo, Scala)"
+  },
+  "pagineSeparate": "Pagine separate",
+  "@pagineSeparate": {
+    "description": "Valore della scheda «Tutto il progetto» quando ogni pagina ha la sua disposizione"
+  },
   "parMosaico": "Mosaico",
   "@parMosaico": {
     "description": "Parametro: stile del mosaico"
@@ -514,14 +522,6 @@
   "@parPagine": {
     "description": "Parametro: numero di pagine"
   },
-  "parFotoPerPagina": "Foto per pagina",
-  "@parFotoPerPagina": {
-    "description": "Parametro"
-  },
-  "parFotoQui": "Foto qui",
-  "@parFotoQui": {
-    "description": "Parametro: foto nella pagina corrente"
-  },
   "parSpaziatura": "Spaziatura",
   "@parSpaziatura": {
     "description": "Parametro (0–80)"
@@ -534,17 +534,53 @@
   "@auto": {
     "description": "Valore automatico"
   },
-  "unaPerPagina": "Una per pagina",
-  "@unaPerPagina": {
-    "description": "Interruttore: una disposizione per ogni pagina"
-  },
   "copertina": "Copertina",
   "@copertina": {
-    "description": "Interruttore «Copertina a tutta pagina»: la prima foto da sola nella pagina 1, senza margini"
+    "description": "Nome di una disposizione (come LAYOUTS del desktop): la prima foto della pagina a tutta pagina, senza margini"
   },
   "rimescola": "Rimescola",
   "@rimescola": {
     "description": "Rimescola l'ordine delle foto"
+  },
+  "azTutteLePagine": "A tutte le pagine",
+  "@azTutteLePagine": {
+    "description": "Azione di Impagina: disposizione, spaziatura e margine di questa pagina per tutte (non quelle bloccate)"
+  },
+  "svuotaPagina": "Svuota pagina",
+  "@svuotaPagina": {
+    "description": "Azione di Impagina: toglie foto, testi e forme della pagina (Annulla li riporta)"
+  },
+  "ridistribuisci": "Ridistribuisci",
+  "@ridistribuisci": {
+    "description": "Azione di Impagina: tutte le foto, nell'ordine, di nuovo divise in parti uguali tra le pagine"
+  },
+  "notaPaginaBloccata": "Pagina bloccata: sbloccala per cambiarla",
+  "@notaPaginaBloccata": {
+    "description": "Nota sopra le disposizioni della pagina"
+  },
+  "notaTuttoIlProgetto": "Tutte le pagine seguono «{nome}»",
+  "@notaTuttoIlProgetto": {
+    "description": "Nota sopra le disposizioni: «A cavallo» o «Scala» su tutto il progetto",
+    "placeholders": {
+      "nome": {
+        "type": "String",
+        "example": "Griglia"
+      }
+    }
+  },
+  "notaPagineUnite": "Pagine {a}–{b} unite «a cavallo»",
+  "@notaPagineUnite": {
+    "description": "Nota sopra le disposizioni: la pagina è unita alle vicine",
+    "placeholders": {
+      "a": {
+        "type": "int",
+        "example": "1"
+      },
+      "b": {
+        "type": "int",
+        "example": "2"
+      }
+    }
   },
   "numeroFoto": "{n, plural, =1{1 foto} other{{n} foto}}",
   "@numeroFoto": {
@@ -563,22 +599,6 @@
   "piuPagine": "Una pagina in più",
   "@piuPagine": {
     "description": "Per i lettori di schermo"
-  },
-  "menoFoto": "Una foto in meno",
-  "@menoFoto": {
-    "description": "Per i lettori di schermo"
-  },
-  "piuFoto": "Una foto in più",
-  "@piuFoto": {
-    "description": "Per i lettori di schermo"
-  },
-  "ambitoTutto": "Tutto il carosello",
-  "@ambitoTutto": {
-    "description": "Ambito della disposizione"
-  },
-  "ambitoPagina": "Solo questa pagina",
-  "@ambitoPagina": {
-    "description": "Ambito della disposizione"
   },
   "dispGriglia": "Griglia",
   "@dispGriglia": {
@@ -930,10 +950,6 @@
   "@noticeLockedPagesNoResize": {
     "description": "Avviso del motore"
   },
-  "noticePerPageBackToAuto": "«Foto per pagina» torna su Auto",
-  "@noticePerPageBackToAuto": {
-    "description": "Avviso del motore"
-  },
   "noticeSeamIgnoresPageSettings": "Con «A cavallo» le scelte per singola pagina non valgono",
   "@noticeSeamIgnoresPageSettings": {
     "description": "Avviso del motore"
@@ -946,17 +962,77 @@
   "@noticeStairIgnoresPageSettings": {
     "description": "Avviso del motore"
   },
-  "noticeCoverAddedPage": "La copertina ha bisogno di almeno 2 pagine: ne ho aggiunta una",
-  "@noticeCoverAddedPage": {
-    "description": "Avviso del motore"
+  "noticePagesSeparated": "Pagine di nuovo separate: ognuna con la sua disposizione",
+  "@noticePagesSeparated": {
+    "description": "Tolto «A cavallo» o «Scala» da tutto il progetto"
   },
-  "noticeCoverPageLocked": "La pagina 1 è bloccata: la copertina vale quando la sblocchi",
-  "@noticeCoverPageLocked": {
-    "description": "Avviso del motore"
+  "noticePagesSeparatedPage": "Pagine di nuovo separate: la pagina {n} ha la disposizione scelta",
+  "@noticePagesSeparatedPage": {
+    "description": "Scelta una disposizione di pagina mentre era acceso «A cavallo» o «Scala»",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
   },
-  "noticeCoverPageJoined": "La pagina 1 è «a cavallo» con la 2: la copertina vale quando le separi",
-  "@noticeCoverPageJoined": {
-    "description": "Avviso del motore"
+  "noticeCoverMovedPhotos": "{n, plural, =1{Copertina: l'altra foto è passata alla pagina {p}} other{Copertina: le altre {n} foto sono passate alla pagina {p}}}",
+  "@noticeCoverMovedPhotos": {
+    "description": "La copertina tiene la prima foto della pagina",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "3"
+      },
+      "p": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "noticeCoverOnlyOnePage": "La copertina vale per una pagina sola: scegline un'altra per tutte",
+  "@noticeCoverOnlyOnePage": {
+    "description": "«A tutte le pagine» da una pagina in Copertina"
+  },
+  "noticeNoPhotosToRedistribute": "Non ci sono foto da dividere tra le pagine",
+  "@noticeNoPhotosToRedistribute": {
+    "description": "Ridistribuisci"
+  },
+  "noticePhotosAlreadyAcrossPages": "Con «A cavallo» o «Scala» le foto attraversano già tutte le pagine",
+  "@noticePhotosAlreadyAcrossPages": {
+    "description": "Ridistribuisci"
+  },
+  "noticePageAlreadyEmpty": "La pagina {n} è già vuota",
+  "@noticePageAlreadyEmpty": {
+    "description": "Svuota pagina",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "noticeNotEnoughPhotosToShuffle": "Nella pagina ci sono meno di due foto da rimescolare",
+  "@noticeNotEnoughPhotosToShuffle": {
+    "description": "Rimescola"
+  },
+  "noticeRemainingPagesLocked": "Le pagine che restano sono tutte bloccate: non c'è posto per le foto delle pagine da togliere",
+  "@noticeRemainingPagesLocked": {
+    "description": "Meno pagine"
+  },
+  "noticeRemovedPagesPhotosMoved": "Le foto delle pagine tolte ({n}) sono passate nella pagina {p}",
+  "@noticeRemovedPagesPhotosMoved": {
+    "description": "Meno pagine",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "3"
+      },
+      "p": {
+        "type": "int",
+        "example": "2"
+      }
+    }
   },
   "noticeSwapNeedsTwo": "Per scambiare servono esattamente 2 foto",
   "@noticeSwapNeedsTwo": {
@@ -1093,6 +1169,14 @@
   "azApplicaATutte": "Applica a tutte",
   "@azApplicaATutte": {
     "description": "Azione che copia le impostazioni su tutte le foto"
+  },
+  "azFotoPagina": "Foto della pagina",
+  "@azFotoPagina": {
+    "description": "«Applica a…»: alle foto della pagina della foto scelta (non quelle delle pagine bloccate)"
+  },
+  "azTutteLeFoto": "Tutte le foto",
+  "@azTutteLeFoto": {
+    "description": "«Applica a…»: a tutte le foto del progetto (non quelle delle pagine bloccate)"
   },
   "azRiempi": "Riempi",
   "@azRiempi": {
@@ -1528,6 +1612,16 @@
   "@stileSfondo": {
     "description": "Stile: sfondo del carosello"
   },
+  "sfondoPaginaN": "Sfondo pagina {n}",
+  "@sfondoPaginaN": {
+    "description": "Titolo dello strumento Sfondo con più pagine: si cambia quello della pagina in vista",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
   "stileNumeri": "Numeri di pagina",
   "@stileNumeri": {
     "description": "Stile: numeri di pagina"
@@ -1832,7 +1926,7 @@
       }
     }
   },
-  "panoramicaAiuto": "Tocca per andare alla pagina · trascina per riordinare · tieni premuto per le azioni",
+  "panoramicaAiuto": "Tocca per andare alla pagina · trascina per riordinare · tieni premuto per le azioni · + aggiunge una pagina",
   "@panoramicaAiuto": {
     "description": "Panoramica: come si usa"
   },
@@ -1845,6 +1939,20 @@
         "example": "3"
       }
     }
+  },
+  "panoramicaAggiungiDopo": "Aggiungi una pagina dopo la {n}",
+  "@panoramicaAggiungiDopo": {
+    "description": "«+» accanto al numero nella Panoramica (per i lettori di schermo)",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "panoramicaAggiungiInizio": "Aggiungi una pagina all'inizio",
+  "@panoramicaAggiungiInizio": {
+    "description": "«+» prima della prima pagina nella Panoramica (per i lettori di schermo)"
   },
   "anteprimaChiudi": "Chiudi l'anteprima",
   "@anteprimaChiudi": {
@@ -2026,14 +2134,6 @@
   "@cambStileAlbero": {
     "description": "Nome di un passaggio"
   },
-  "cambCopertinaAccesa": "Copertina accesa",
-  "@cambCopertinaAccesa": {
-    "description": "Nome di un passaggio"
-  },
-  "cambCopertinaSpenta": "Copertina spenta",
-  "@cambCopertinaSpenta": {
-    "description": "Nome di un passaggio"
-  },
   "cambVersoPellicola": "Verso della pellicola",
   "@cambVersoPellicola": {
     "description": "Nome di un passaggio"
@@ -2058,13 +2158,87 @@
   "@cambPagineACavallo": {
     "description": "Nome di un passaggio"
   },
-  "cambDisposizionePagina": "Disposizione della pagina",
+  "cambDisposizionePagina": "Pagina {n}: {nome}",
   "@cambDisposizionePagina": {
-    "description": "Nome di un passaggio"
+    "description": "Passo di cronologia: disposizione di una pagina",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      },
+      "nome": {
+        "type": "String",
+        "example": "Griglia"
+      }
+    }
   },
-  "cambFotoPerPagina": "Foto per pagina",
-  "@cambFotoPerPagina": {
-    "description": "Nome di un passaggio"
+  "cambPaginaComuni": "Pagina {n}: impostazioni comuni",
+  "@cambPaginaComuni": {
+    "description": "Passo di cronologia: la pagina torna alle impostazioni comuni",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "cambPaginaStile": "Pagina {n}: stile",
+  "@cambPaginaStile": {
+    "description": "Passo di cronologia",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "cambPaginaSpaziatura": "Pagina {n}: spaziatura",
+  "@cambPaginaSpaziatura": {
+    "description": "Passo di cronologia",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "cambPaginaMargine": "Pagina {n}: margine",
+  "@cambPaginaMargine": {
+    "description": "Passo di cronologia",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "cambPaginaPolaroid": "Pagina {n}: Polaroid",
+  "@cambPaginaPolaroid": {
+    "description": "Passo di cronologia",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "cambPaginaImpostazioni": "Pagina {n}: impostazioni",
+  "@cambPaginaImpostazioni": {
+    "description": "Passo di cronologia",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "cambImpostazioniPagine": "Impostazioni delle pagine",
+  "@cambImpostazioniPagine": {
+    "description": "Passo di cronologia: impostazioni di più pagine insieme"
+  },
+  "cambDisposizioneComune": "Disposizione comune",
+  "@cambDisposizioneComune": {
+    "description": "Passo di cronologia"
   },
   "cambSpaziatura": "Spaziatura",
   "@cambSpaziatura": {
@@ -2077,6 +2251,10 @@
   "cambSfondo": "Sfondo",
   "@cambSfondo": {
     "description": "Nome di un passaggio"
+  },
+  "cambSfondoPagina": "Sfondo della pagina",
+  "@cambSfondoPagina": {
+    "description": "Passo di cronologia"
   },
   "cambNumeriPagina": "Numeri di pagina",
   "@cambNumeriPagina": {

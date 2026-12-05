@@ -43,7 +43,6 @@ IconData iconaCambio(ChangeKind k) => switch (k) {
   ChangeKind.pageDeleted ||
   ChangeKind.pagesCount ||
   ChangeKind.pageFormat ||
-  ChangeKind.pageLayout ||
   ChangeKind.pageSeams => Icons.view_carousel_outlined,
   ChangeKind.pageLocks || ChangeKind.positionLock => Icons.lock_outline,
   ChangeKind.photosReplaced ||
@@ -59,15 +58,21 @@ IconData iconaCambio(ChangeKind k) => switch (k) {
   ChangeKind.mosaicStyle ||
   ChangeKind.filmStyle ||
   ChangeKind.treeStyle ||
-  ChangeKind.coverOn ||
-  ChangeKind.coverOff ||
   ChangeKind.polaroidShadow ||
   ChangeKind.polaroidDepth ||
-  ChangeKind.photosPerPage ||
+  ChangeKind.pageLayout ||
+  ChangeKind.pageCommonSettings ||
+  ChangeKind.pageStyle ||
+  ChangeKind.pageSpacing ||
+  ChangeKind.pageMargin ||
+  ChangeKind.pagePolaroid ||
+  ChangeKind.pageSettings ||
+  ChangeKind.pagesSettings ||
+  ChangeKind.commonLayout ||
   ChangeKind.spacing ||
   ChangeKind.margin ||
   ChangeKind.layoutUpdated => Icons.dashboard_outlined,
-  ChangeKind.background => Icons.wallpaper_rounded,
+  ChangeKind.background || ChangeKind.pageBackground => Icons.wallpaper_rounded,
   ChangeKind.pageNumbers => Icons.pin_outlined,
   ChangeKind.swipeHint => Icons.swipe_rounded,
   ChangeKind.grouped || ChangeKind.ungrouped => Icons.workspaces_outline,

@@ -347,6 +347,12 @@ class TestiIt extends Testi {
   String get parDisposizione => 'Disposizione';
 
   @override
+  String get parProgetto => 'Tutto il progetto';
+
+  @override
+  String get pagineSeparate => 'Pagine separate';
+
+  @override
   String get parMosaico => 'Mosaico';
 
   @override
@@ -380,12 +386,6 @@ class TestiIt extends Testi {
   String get parPagine => 'Pagine';
 
   @override
-  String get parFotoPerPagina => 'Foto per pagina';
-
-  @override
-  String get parFotoQui => 'Foto qui';
-
-  @override
   String get parSpaziatura => 'Spaziatura';
 
   @override
@@ -395,13 +395,32 @@ class TestiIt extends Testi {
   String get auto => 'Auto';
 
   @override
-  String get unaPerPagina => 'Una per pagina';
-
-  @override
   String get copertina => 'Copertina';
 
   @override
   String get rimescola => 'Rimescola';
+
+  @override
+  String get azTutteLePagine => 'A tutte le pagine';
+
+  @override
+  String get svuotaPagina => 'Svuota pagina';
+
+  @override
+  String get ridistribuisci => 'Ridistribuisci';
+
+  @override
+  String get notaPaginaBloccata => 'Pagina bloccata: sbloccala per cambiarla';
+
+  @override
+  String notaTuttoIlProgetto(String nome) {
+    return 'Tutte le pagine seguono «$nome»';
+  }
+
+  @override
+  String notaPagineUnite(int a, int b) {
+    return 'Pagine $a–$b unite «a cavallo»';
+  }
 
   @override
   String numeroFoto(int n) {
@@ -419,18 +438,6 @@ class TestiIt extends Testi {
 
   @override
   String get piuPagine => 'Una pagina in più';
-
-  @override
-  String get menoFoto => 'Una foto in meno';
-
-  @override
-  String get piuFoto => 'Una foto in più';
-
-  @override
-  String get ambitoTutto => 'Tutto il carosello';
-
-  @override
-  String get ambitoPagina => 'Solo questa pagina';
 
   @override
   String get dispGriglia => 'Griglia';
@@ -690,9 +697,6 @@ class TestiIt extends Testi {
       'Ci sono pagine bloccate: il formato non si cambia';
 
   @override
-  String get noticePerPageBackToAuto => '«Foto per pagina» torna su Auto';
-
-  @override
   String get noticeSeamIgnoresPageSettings =>
       'Con «A cavallo» le scelte per singola pagina non valgono';
 
@@ -705,16 +709,54 @@ class TestiIt extends Testi {
       'Con «Scala» le scelte per singola pagina non valgono';
 
   @override
-  String get noticeCoverAddedPage =>
-      'La copertina ha bisogno di almeno 2 pagine: ne ho aggiunta una';
+  String get noticePagesSeparated =>
+      'Pagine di nuovo separate: ognuna con la sua disposizione';
 
   @override
-  String get noticeCoverPageLocked =>
-      'La pagina 1 è bloccata: la copertina vale quando la sblocchi';
+  String noticePagesSeparatedPage(int n) {
+    return 'Pagine di nuovo separate: la pagina $n ha la disposizione scelta';
+  }
 
   @override
-  String get noticeCoverPageJoined =>
-      'La pagina 1 è «a cavallo» con la 2: la copertina vale quando le separi';
+  String noticeCoverMovedPhotos(int n, int p) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'Copertina: le altre $n foto sono passate alla pagina $p',
+      one: 'Copertina: l\'altra foto è passata alla pagina $p',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noticeCoverOnlyOnePage =>
+      'La copertina vale per una pagina sola: scegline un\'altra per tutte';
+
+  @override
+  String get noticeNoPhotosToRedistribute =>
+      'Non ci sono foto da dividere tra le pagine';
+
+  @override
+  String get noticePhotosAlreadyAcrossPages =>
+      'Con «A cavallo» o «Scala» le foto attraversano già tutte le pagine';
+
+  @override
+  String noticePageAlreadyEmpty(int n) {
+    return 'La pagina $n è già vuota';
+  }
+
+  @override
+  String get noticeNotEnoughPhotosToShuffle =>
+      'Nella pagina ci sono meno di due foto da rimescolare';
+
+  @override
+  String get noticeRemainingPagesLocked =>
+      'Le pagine che restano sono tutte bloccate: non c\'è posto per le foto delle pagine da togliere';
+
+  @override
+  String noticeRemovedPagesPhotosMoved(int n, int p) {
+    return 'Le foto delle pagine tolte ($n) sono passate nella pagina $p';
+  }
 
   @override
   String get noticeSwapNeedsTwo => 'Per scambiare servono esattamente 2 foto';
@@ -817,6 +859,12 @@ class TestiIt extends Testi {
 
   @override
   String get azApplicaATutte => 'Applica a tutte';
+
+  @override
+  String get azFotoPagina => 'Foto della pagina';
+
+  @override
+  String get azTutteLeFoto => 'Tutte le foto';
 
   @override
   String get azRiempi => 'Riempi';
@@ -1134,6 +1182,11 @@ class TestiIt extends Testi {
   String get stileSfondo => 'Sfondo';
 
   @override
+  String sfondoPaginaN(int n) {
+    return 'Sfondo pagina $n';
+  }
+
+  @override
   String get stileNumeri => 'Numeri di pagina';
 
   @override
@@ -1359,12 +1412,20 @@ class TestiIt extends Testi {
 
   @override
   String get panoramicaAiuto =>
-      'Tocca per andare alla pagina · trascina per riordinare · tieni premuto per le azioni';
+      'Tocca per andare alla pagina · trascina per riordinare · tieni premuto per le azioni · + aggiunge una pagina';
 
   @override
   String panoramicaPagina(int n) {
     return 'Pagina $n, trascina per spostarla';
   }
+
+  @override
+  String panoramicaAggiungiDopo(int n) {
+    return 'Aggiungi una pagina dopo la $n';
+  }
+
+  @override
+  String get panoramicaAggiungiInizio => 'Aggiungi una pagina all\'inizio';
 
   @override
   String get anteprimaChiudi => 'Chiudi l\'anteprima';
@@ -1499,12 +1560,6 @@ class TestiIt extends Testi {
   String get cambStileAlbero => 'Stile albero';
 
   @override
-  String get cambCopertinaAccesa => 'Copertina accesa';
-
-  @override
-  String get cambCopertinaSpenta => 'Copertina spenta';
-
-  @override
   String get cambVersoPellicola => 'Verso della pellicola';
 
   @override
@@ -1523,10 +1578,45 @@ class TestiIt extends Testi {
   String get cambPagineACavallo => 'Pagine a cavallo';
 
   @override
-  String get cambDisposizionePagina => 'Disposizione della pagina';
+  String cambDisposizionePagina(int n, String nome) {
+    return 'Pagina $n: $nome';
+  }
 
   @override
-  String get cambFotoPerPagina => 'Foto per pagina';
+  String cambPaginaComuni(int n) {
+    return 'Pagina $n: impostazioni comuni';
+  }
+
+  @override
+  String cambPaginaStile(int n) {
+    return 'Pagina $n: stile';
+  }
+
+  @override
+  String cambPaginaSpaziatura(int n) {
+    return 'Pagina $n: spaziatura';
+  }
+
+  @override
+  String cambPaginaMargine(int n) {
+    return 'Pagina $n: margine';
+  }
+
+  @override
+  String cambPaginaPolaroid(int n) {
+    return 'Pagina $n: Polaroid';
+  }
+
+  @override
+  String cambPaginaImpostazioni(int n) {
+    return 'Pagina $n: impostazioni';
+  }
+
+  @override
+  String get cambImpostazioniPagine => 'Impostazioni delle pagine';
+
+  @override
+  String get cambDisposizioneComune => 'Disposizione comune';
 
   @override
   String get cambSpaziatura => 'Spaziatura';
@@ -1536,6 +1626,9 @@ class TestiIt extends Testi {
 
   @override
   String get cambSfondo => 'Sfondo';
+
+  @override
+  String get cambSfondoPagina => 'Sfondo della pagina';
 
   @override
   String get cambNumeriPagina => 'Numeri di pagina';

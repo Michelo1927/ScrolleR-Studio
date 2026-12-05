@@ -1,6 +1,6 @@
 {
  "desktop": "1.12.0",
- "casi_disposizioni": 2224,
+ "casi_disposizioni": 2132,
  "immagini": [
   "immagine-griglia_01.png",
   "immagine-griglia_02.png",
@@ -14,11 +14,12 @@
   "immagine-pellicola-verticale_01.png",
   "immagine-sagoma_01.png"
  ],
- "casi_pagine": 447,
- "casi_cronologia": 44,
+ "casi_pagine": 547,
+ "casi_cronologia": 51,
  "progetti": [
   "a-cavallo.scrlproj",
   "completo.scrlproj",
+  "pagine-proprie.scrlproj",
   "polaroid.scrlproj",
   "sottotitoli.scrlproj"
  ],
@@ -123,5 +124,8 @@
    700,
    900
   ]
- ]
+ ],
+ "desktop_disposizioni": "1.15.0",
+ "desktop_progetti": "1.15.0",
+ "desktop_pagine": "1.15.0"
 }

@@ -136,11 +136,10 @@ class _Progetto {
     );
     var snap = p.file.snapshot;
     if (pagine > 1) {
-      snap = setNumFrames(
-        snap,
-        pagine,
-        EngineContext(imageSize: (_) => (w: 60, h: 80)),
-      ).snapshot;
+      // Le pagine nuove nascono vuote (desktop 1.15): Ridistribuisci divide le foto tra tutte
+      final ctx = EngineContext(imageSize: (_) => (w: 60, h: 80));
+      snap = setNumFrames(snap, pagine, ctx).snapshot;
+      snap = redistributePhotos(snap, ctx).snapshot;
     }
     await archivio.salva(cartella, p.file.copyWith(snapshot: snap), p.dati);
     snapshot = snap;

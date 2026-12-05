@@ -61,7 +61,7 @@ void main(List<String> args) {
     }
 
     var s = h.current;
-    s = passo(setSpacing(s, ctx, gap: 30, margin: 40));
+    s = passo(setPageSpacing(s, 0, ctx, gap: 30, margin: 40));
     s = passo(insertPageAt(s, s.canvas.numFrames, ctx));
     s = passo(duplicatePage(s, 0, ctx));
     s = passo(movePage(s, s.canvas.numFrames - 1, -1, ctx));

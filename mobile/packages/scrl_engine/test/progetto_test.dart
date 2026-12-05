@@ -23,6 +23,17 @@ void main() {
         final progetto = ProjectFile.parse(testo);
         expect(progetto.version, 1);
         final riscritto = jsonDecode(progetto.encode()) as Map<String, Object?>;
+        // Salvati dal desktop 1.12: `page_counts` era vuoto con «Una disposizione per ogni pagina». Dal 1.15 si
+        // ricava sempre da dove stanno le foto (anche il desktop lo riscrive così), il resto resta identico.
+        final tela = riscritto['canvas']! as Map<String, Object?>;
+        expect(
+          tela['page_counts'],
+          Snapshot.pageCountsSnapshot(
+            progetto.snapshot.canvas,
+            progetto.snapshot.items,
+          ),
+        );
+        tela['page_counts'] = (originale['canvas']! as Map)['page_counts'];
         expect(
           jsonEquals(riscritto, originale),
           isTrue,

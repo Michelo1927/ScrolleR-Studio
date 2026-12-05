@@ -147,10 +147,15 @@ void main() {
         final s0 = _tela(2, 4, ctx);
         final aMano = s0.items.firstWhere((q) => pageOf(s0, q, ctx) == 0);
         final trascinata = s0.items.lastWhere((q) => pageOf(s0, q, ctx) == 1);
-        var s = conFoto(s0, aMano.copyWith(x: aMano.x + 40));
+        final inizio = conFoto(s0, aMano.copyWith(x: aMano.x + 40));
         final lasciata = trascinata.copyWith(x: 100, y: 120);
-        s = conFoto(s, lasciata);
-        final t = photosDropped(s, [trascinata.uid], ctx).snapshot;
+        final s = conFoto(inizio, lasciata);
+        final t = photosDropped(
+          s,
+          [trascinata.uid],
+          ctx,
+          prima: inizio,
+        ).snapshot;
         expect(foto(t, aMano.uid).x, aMano.x + 40);
         expect(
           (foto(t, trascinata.uid).x, foto(t, trascinata.uid).y),
@@ -158,9 +163,12 @@ void main() {
         );
         expect(pageOf(t, foto(t, trascinata.uid), ctx), 0);
         // Senza modifiche a mano la foto entra nella disposizione della pagina (come sul desktop)
-        final u = photosDropped(conFoto(s0, lasciata), [
-          trascinata.uid,
-        ], ctx).snapshot;
+        final u = photosDropped(
+          conFoto(s0, lasciata),
+          [trascinata.uid],
+          ctx,
+          prima: s0,
+        ).snapshot;
         expect(pageOf(u, foto(u, trascinata.uid), ctx), 0);
         expect(foto(u, trascinata.uid).x, isNot(100));
       },

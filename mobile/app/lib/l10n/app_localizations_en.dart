@@ -348,6 +348,12 @@ class TestiEn extends Testi {
   String get parDisposizione => 'Layout';
 
   @override
+  String get parProgetto => 'Whole project';
+
+  @override
+  String get pagineSeparate => 'Separate pages';
+
+  @override
   String get parMosaico => 'Mosaic';
 
   @override
@@ -381,12 +387,6 @@ class TestiEn extends Testi {
   String get parPagine => 'Pages';
 
   @override
-  String get parFotoPerPagina => 'Photos per page';
-
-  @override
-  String get parFotoQui => 'Photos here';
-
-  @override
   String get parSpaziatura => 'Spacing';
 
   @override
@@ -396,13 +396,32 @@ class TestiEn extends Testi {
   String get auto => 'Auto';
 
   @override
-  String get unaPerPagina => 'One per page';
-
-  @override
   String get copertina => 'Cover';
 
   @override
   String get rimescola => 'Shuffle';
+
+  @override
+  String get azTutteLePagine => 'To all pages';
+
+  @override
+  String get svuotaPagina => 'Clear page';
+
+  @override
+  String get ridistribuisci => 'Redistribute';
+
+  @override
+  String get notaPaginaBloccata => 'Page locked: unlock it to change it';
+
+  @override
+  String notaTuttoIlProgetto(String nome) {
+    return 'All pages follow “$nome”';
+  }
+
+  @override
+  String notaPagineUnite(int a, int b) {
+    return 'Pages $a–$b joined seamlessly';
+  }
 
   @override
   String numeroFoto(int n) {
@@ -420,18 +439,6 @@ class TestiEn extends Testi {
 
   @override
   String get piuPagine => 'One page more';
-
-  @override
-  String get menoFoto => 'One photo less';
-
-  @override
-  String get piuFoto => 'One photo more';
-
-  @override
-  String get ambitoTutto => 'Whole carousel';
-
-  @override
-  String get ambitoPagina => 'This page only';
 
   @override
   String get dispGriglia => 'Grid';
@@ -690,9 +697,6 @@ class TestiEn extends Testi {
       'Some pages are locked: the format cannot change';
 
   @override
-  String get noticePerPageBackToAuto => '“Photos per page” goes back to Auto';
-
-  @override
   String get noticeSeamIgnoresPageSettings =>
       'With “Seamless” per-page choices do not apply';
 
@@ -704,16 +708,54 @@ class TestiEn extends Testi {
       'With “Staircase” per-page choices do not apply';
 
   @override
-  String get noticeCoverAddedPage =>
-      'The cover needs at least 2 pages: one was added';
+  String get noticePagesSeparated =>
+      'Pages separate again: each with its own layout';
 
   @override
-  String get noticeCoverPageLocked =>
-      'Page 1 is locked: the cover applies once you unlock it';
+  String noticePagesSeparatedPage(int n) {
+    return 'Pages separate again: page $n has the chosen layout';
+  }
 
   @override
-  String get noticeCoverPageJoined =>
-      'Page 1 is joined to page 2: the cover applies once you split them';
+  String noticeCoverMovedPhotos(int n, int p) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'Cover: the other $n photos moved to page $p',
+      one: 'Cover: the other photo moved to page $p',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noticeCoverOnlyOnePage =>
+      'The cover is for one page only: pick another layout for all of them';
+
+  @override
+  String get noticeNoPhotosToRedistribute =>
+      'There are no photos to divide between the pages';
+
+  @override
+  String get noticePhotosAlreadyAcrossPages =>
+      'With “Seamless” or “Stairs” the photos already run across all pages';
+
+  @override
+  String noticePageAlreadyEmpty(int n) {
+    return 'Page $n is already empty';
+  }
+
+  @override
+  String get noticeNotEnoughPhotosToShuffle =>
+      'The page has fewer than two photos to shuffle';
+
+  @override
+  String get noticeRemainingPagesLocked =>
+      'The remaining pages are all locked: there is no room for the photos of the pages to remove';
+
+  @override
+  String noticeRemovedPagesPhotosMoved(int n, int p) {
+    return 'The photos of the removed pages ($n) moved to page $p';
+  }
 
   @override
   String get noticeSwapNeedsTwo => 'Swapping needs exactly 2 photos';
@@ -816,6 +858,12 @@ class TestiEn extends Testi {
 
   @override
   String get azApplicaATutte => 'Apply to all';
+
+  @override
+  String get azFotoPagina => 'Photos on page';
+
+  @override
+  String get azTutteLeFoto => 'All photos';
 
   @override
   String get azRiempi => 'Fill';
@@ -1132,6 +1180,11 @@ class TestiEn extends Testi {
   String get stileSfondo => 'Background';
 
   @override
+  String sfondoPaginaN(int n) {
+    return 'Page $n background';
+  }
+
+  @override
   String get stileNumeri => 'Page numbers';
 
   @override
@@ -1357,12 +1410,20 @@ class TestiEn extends Testi {
 
   @override
   String get panoramicaAiuto =>
-      'Tap to open a page · drag to reorder · hold for actions';
+      'Tap to open a page · drag to reorder · hold for actions · + adds a page';
 
   @override
   String panoramicaPagina(int n) {
     return 'Page $n, drag to move it';
   }
+
+  @override
+  String panoramicaAggiungiDopo(int n) {
+    return 'Add a page after page $n';
+  }
+
+  @override
+  String get panoramicaAggiungiInizio => 'Add a page at the start';
 
   @override
   String get anteprimaChiudi => 'Close the preview';
@@ -1497,12 +1558,6 @@ class TestiEn extends Testi {
   String get cambStileAlbero => 'Tree style';
 
   @override
-  String get cambCopertinaAccesa => 'Cover on';
-
-  @override
-  String get cambCopertinaSpenta => 'Cover off';
-
-  @override
   String get cambVersoPellicola => 'Film strip direction';
 
   @override
@@ -1521,10 +1576,45 @@ class TestiEn extends Testi {
   String get cambPagineACavallo => 'Pages across';
 
   @override
-  String get cambDisposizionePagina => 'Page layout';
+  String cambDisposizionePagina(int n, String nome) {
+    return 'Page $n: $nome';
+  }
 
   @override
-  String get cambFotoPerPagina => 'Photos per page';
+  String cambPaginaComuni(int n) {
+    return 'Page $n: common settings';
+  }
+
+  @override
+  String cambPaginaStile(int n) {
+    return 'Page $n: style';
+  }
+
+  @override
+  String cambPaginaSpaziatura(int n) {
+    return 'Page $n: spacing';
+  }
+
+  @override
+  String cambPaginaMargine(int n) {
+    return 'Page $n: margin';
+  }
+
+  @override
+  String cambPaginaPolaroid(int n) {
+    return 'Page $n: Polaroid';
+  }
+
+  @override
+  String cambPaginaImpostazioni(int n) {
+    return 'Page $n: settings';
+  }
+
+  @override
+  String get cambImpostazioniPagine => 'Page settings';
+
+  @override
+  String get cambDisposizioneComune => 'Common layout';
 
   @override
   String get cambSpaziatura => 'Spacing';
@@ -1534,6 +1624,9 @@ class TestiEn extends Testi {
 
   @override
   String get cambSfondo => 'Background';
+
+  @override
+  String get cambSfondoPagina => 'Page background';
 
   @override
   String get cambNumeriPagina => 'Page numbers';

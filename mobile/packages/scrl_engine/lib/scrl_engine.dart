@@ -25,7 +25,13 @@ export 'src/export/esportazione.dart';
 export 'src/history/describe.dart';
 export 'src/history/history.dart';
 export 'src/layout/layout.dart'
-    show minLayoutArea, pagePhotoCounts, seamKeep, splitRows;
+    show
+        minLayoutArea,
+        pagePhotoCounts,
+        pageSettings,
+        pageStyle,
+        seamKeep,
+        splitRows;
 export 'src/layout/layout_ops.dart';
 export 'src/model/argb.dart';
 export 'src/model/canvas_state.dart';
@@ -33,9 +39,11 @@ export 'src/model/context.dart';
 export 'src/model/elements.dart';
 export 'src/model/result.dart';
 export 'src/model/scene.dart';
+export 'src/model/sfondo.dart';
 export 'src/model/snapshot.dart';
 export 'src/pages/canvas_ops.dart';
 export 'src/pages/pages.dart';
+export 'src/pages/sfondi.dart';
 export 'src/pages/videos.dart';
 export 'src/project/formato.dart';
 export 'src/project/paths.dart';

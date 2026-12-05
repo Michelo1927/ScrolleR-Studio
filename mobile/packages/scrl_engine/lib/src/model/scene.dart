@@ -8,6 +8,7 @@ import '../project/formato.dart';
 import 'canvas_state.dart';
 import 'context.dart';
 import 'elements.dart';
+import 'sfondo.dart';
 import 'snapshot.dart';
 
 class Scene {
@@ -18,20 +19,29 @@ class Scene {
   int frameW;
   int frameH;
   int numFrames;
-  bool perFrame;
-  int perPage;
   int gap;
   int margin;
+
+  /// Disposizione in uso: quella comune alle pagine oppure «A cavallo» o «Scala» su tutto il progetto.
   String layoutMode;
+
+  /// Disposizione delle pagine che non ne hanno una propria (`page_default_mode`, `page_mode` nel progetto).
+  String pageMode;
   String mosaicStyle;
   String filmStyle;
   String treeStyle;
-  bool coverPage;
+  int polaroidShadow;
+  int polaroidDepth;
   int layoutSeed;
-  final List<int?> pageCounts;
   final List<PageLayout?> pageLayouts;
   final List<bool?> pageSeams;
   final List<bool?> pageLocks;
+
+  /// Sfondi propri delle pagine (`page_bgs`: null = quello comune).
+  final List<Map<String, Object?>?> pageBgs;
+
+  /// Sfondo comune: modo, colori, verso, foto sfocata (null = invariato rispetto al progetto).
+  CanvasState Function(CanvasState)? _sfondoComune;
 
   /// Elementi per uid, nell'ordine in cui sono entrati nella scena.
   final Map<int, PhotoItem> photos;
@@ -44,48 +54,82 @@ class Scene {
       frameW = s.canvas.frameW,
       frameH = s.canvas.frameH,
       numFrames = s.canvas.numFrames,
-      perFrame = s.canvas.perFrame,
-      perPage = s.canvas.perPage,
       gap = s.canvas.gap,
       margin = s.canvas.margin,
       layoutMode = s.canvas.layoutMode,
+      pageMode = s.canvas.pageMode,
       mosaicStyle = s.canvas.mosaicStyle,
       filmStyle = s.canvas.filmStyle,
       treeStyle = s.canvas.treeStyle,
-      coverPage = s.canvas.coverPage,
+      polaroidShadow = s.canvas.polaroidShadow,
+      polaroidDepth = s.canvas.polaroidDepth,
       layoutSeed = s.canvas.layoutSeed,
-      pageCounts = [...s.canvas.pageCounts],
       pageLayouts = [...s.canvas.pageLayouts],
       pageSeams = [...s.canvas.pageSeams],
       pageLocks = [...s.canvas.pageLocks],
+      pageBgs = [...s.canvas.pageBgs],
       photos = {for (final p in s.items) p.uid: p},
       texts = {for (final t in s.texts) t.uid: t},
       shapes = {for (final sh in s.shapes) sh.uid: sh},
       captions = {for (final c in s.captions) c.uid: c} {
     ctx.observe(s.allElements);
+    _convertiCopertina(s.canvas);
+  }
+
+  /// Progetti di prima (`_restore_snapshot`): la «Copertina a tutta pagina» accesa diventa la disposizione
+  /// «Copertina» della pagina 1.
+  void _convertiCopertina(CanvasState c) {
+    if (!c.coverPage || isReel) return;
+    if (pageLocked(0) || joined(0)) return;
+    if (pageLayouts.isNotEmpty && pageLayouts[0] != null) return;
+    if (pageLayouts.isEmpty) pageLayouts.add(null);
+    pageLayouts[0] = PageLayout(LayoutModes.cover, null, {
+      'gap': gap,
+      'margin': margin,
+      'shadow': 0,
+      'depth': 0,
+    });
+  }
+
+  /// Cambia lo sfondo comune nello snapshot che si produce (dopo le altre modifiche della tela).
+  void cambiaSfondoComune(CanvasState Function(CanvasState) f) {
+    final prima = _sfondoComune;
+    _sfondoComune = prima == null ? f : (c) => f(prima(c));
   }
 
   Snapshot toSnapshot({CanvasState Function(CanvasState)? canvas}) {
+    final extra = {
+      ..._base.extra,
+      'page_mode': pageMode,
+      'page_bgs': [
+        for (final b in pageBgs) b == null ? null : Map<String, Object?>.of(b),
+      ],
+    };
     var c = _base.copyWith(
       frameW: frameW,
       frameH: frameH,
       numFrames: numFrames,
-      perFrame: perFrame,
-      perPage: perPage,
+      // Ogni pagina ha le sue foto: la tela continua, «Foto per pagina» e la copertina comune non ci sono più
+      perFrame: true,
+      perPage: 0,
       gap: gap,
       margin: margin,
       layoutMode: layoutMode,
       mosaicStyle: mosaicStyle,
       filmStyle: filmStyle,
       treeStyle: treeStyle,
-      coverPage: coverPage,
+      coverPage: false,
+      polaroidShadow: polaroidShadow,
+      polaroidDepth: polaroidDepth,
       layoutSeed: layoutSeed,
-      pageCounts: pageCounts,
       pageLayouts: pageLayouts,
       pageSeams: pageSeams,
       pageLocks: pageLocks,
+      extra: extra,
     );
+    if (_sfondoComune != null) c = _sfondoComune!(c);
     if (canvas != null) c = canvas(c);
+    c = c.copyWith(pageCounts: Snapshot.pageCountsSnapshot(c, photos.values));
     return Snapshot(
       canvas: c,
       items: photos.values.toList(),
@@ -146,11 +190,49 @@ class Scene {
 
   /// Elenchi con un valore per pagina, da tenere allineati alle pagine (`_page_lists`).
   List<List<Object?>> get pageLists => [
-    pageCounts,
     pageLayouts,
     pageSeams,
     pageLocks,
+    pageBgs,
   ];
+
+  /// `_trim_page_lists_to_frames`: toglie le impostazioni delle pagine che non ci sono più.
+  void trimPageListsToFrames() {
+    final n = numFrames;
+    for (final values in pageLists) {
+      if (values.length > n) values.removeRange(n, values.length);
+    }
+    final s = n - 1 < 0 ? 0 : n - 1;
+    if (pageSeams.length > s) pageSeams.removeRange(s, pageSeams.length);
+    trimPageLists();
+  }
+
+  /// «A cavallo» o «Scala» su tutto il progetto, se accese: allora le pagine seguono loro (`_canvas_mode`).
+  String? get canvasMode =>
+      LayoutModes.crossPage.contains(layoutMode) ? layoutMode : null;
+
+  /// Disposizione delle pagine che non ne hanno una propria (`_default_page_mode`).
+  String get defaultPageMode => canvasMode == null ? layoutMode : pageMode;
+
+  /// Il gruppo di pagine «a cavallo» della pagina k: (prima, ultima); da sola è (k, k) (`_page_group`).
+  (int, int) pageGroup(int k) {
+    for (final g in seamGroups()) {
+      if (g.$1 <= k && k <= g.$2) return g;
+    }
+    return (k, k);
+  }
+
+  /// Pagina di una foto: quella in cui si trova (fuori dalla tela, la più vicina) (`_photo_page`).
+  int photoPage(PhotoItem p) => pageOf(p).clamp(0, numFrames - 1).toInt();
+
+  /// Foto ordinate di ogni pagina, {pagina: foto nell'ordine della disposizione} (`_layout_page_map`).
+  Map<int, List<PhotoItem>> layoutPageMap([List<PhotoItem>? photos]) {
+    final out = <int, List<PhotoItem>>{};
+    for (final p in photos ?? layoutPhotos()) {
+      out.putIfAbsent(photoPage(p), () => []).add(p);
+    }
+    return out;
+  }
 
   /// `_trim_page_lists`: toglie i None in fondo.
   void trimPageLists() {

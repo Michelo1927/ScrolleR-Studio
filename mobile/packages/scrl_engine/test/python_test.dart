@@ -67,6 +67,18 @@ void main() {
         ], caso['randrange_2^30']);
       });
     }
+    // Il caso di ogni pagina del desktop 1.15: `random.Random(f"{seme}-{pagina}")`
+    for (final caso
+        in (dati['semi_testo']! as List).cast<Map<String, Object?>>()) {
+      final seme = caso['seed']! as String;
+      test('seme di testo «$seme»', () {
+        final r = PyRandom.fromString(seme);
+        expect([for (var i = 0; i < 10; i++) r.random()], caso['random']);
+        expect([
+          for (var i = 0; i < 10; i++) r.uniform(-7.5, 7.5),
+        ], caso['uniform_-7.5_7.5']);
+      });
+    }
   });
 
   test('jsonEquals: 1 == 1.0 come in Python', () {

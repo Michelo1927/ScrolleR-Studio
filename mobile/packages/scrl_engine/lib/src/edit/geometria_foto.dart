@@ -198,13 +198,23 @@ extension GeometriaFoto on PhotoItem {
   /// Raggio effettivo degli angoli (`min(border_radius, w/2, h/2)`).
   double get cornerRadius => math.min(borderRadius, math.min(w / 2.0, h / 2.0));
 
-  /// `effective_shadow`: l'ombra della foto o, per le Polaroid, quella della disposizione se è più forte.
-  int ombraEffettiva(CanvasState c) =>
-      frame == 'polaroid' ? math.max(shadow, c.polaroidShadow) : shadow;
+  /// `polaroid_look`: ombra e rilievo (0..100) delle Polaroid nella pagina della foto, quelli propri della
+  /// pagina o quelli comuni. La pagina è quella del centro del riquadro (la rotazione non lo sposta).
+  (int, int) aspettoPolaroid(CanvasState c) {
+    final page = ((x + w / 2.0) / c.frameW).floor();
+    final own = 0 <= page && page < c.pageLayouts.length
+        ? c.pageLayouts[page]
+        : null;
+    return (own?.shadow ?? c.polaroidShadow, own?.depth ?? c.polaroidDepth);
+  }
 
-  /// `polaroid_depth`: rilievo 3D delle Polaroid (0..1), dalla disposizione; 0 per le altre foto.
+  /// `effective_shadow`: l'ombra della foto o, per le Polaroid, quella della pagina se è più forte.
+  int ombraEffettiva(CanvasState c) =>
+      frame == 'polaroid' ? math.max(shadow, aspettoPolaroid(c).$1) : shadow;
+
+  /// `polaroid_depth`: rilievo 3D delle Polaroid (0..1), della pagina in cui si trova; 0 per le altre foto.
   double rilievo(CanvasState c) =>
-      frame == 'polaroid' ? c.polaroidDepth.clamp(0, 100) / 100.0 : 0.0;
+      frame == 'polaroid' ? aspettoPolaroid(c).$2.clamp(0, 100) / 100.0 : 0.0;
 
   /// `_depth_edge`: spessore del filo sul bordo del cartoncino e della finestra.
   double get spessoreRilievo => math.max(0.8, 0.004 * math.min(w, h));

@@ -697,17 +697,32 @@ class ControlloEditor extends Notifier<StatoEditor> {
   }
 
   /// «Applica a tutte» dei colori: le regolazioni della foto principale su tutte le foto (bozza, poi ✓).
-  void coloriATutteLeFoto() {
+  void coloriATutteLeFoto({bool soloPagina = false}) {
     final p = fotoSelezionate;
     if (p.isEmpty) return;
-    anteprima(coloriATutte(state.snapshot, p.first));
+    final s = state.snapshot;
+    anteprima(
+      coloriATutte(
+        s,
+        p.first,
+        solo: soloPagina ? nellaPaginaDi(s, p.first, _s.ctx) : null,
+      ),
+    );
   }
 
-  /// «Applica a tutte» di cornice, opacità e ombra (bozza, poi ✓).
-  void stileATutteLeFoto() {
+  /// «Applica a…» di cornice, opacità e ombra: alle foto della pagina della foto scelta ([soloPagina]) o a tutte
+  /// (bozza, poi ✓).
+  void stileATutteLeFoto({bool soloPagina = false}) {
     final p = fotoSelezionate;
     if (p.isEmpty) return;
-    anteprima(stileATutte(state.snapshot, p.first));
+    final s = state.snapshot;
+    anteprima(
+      stileATutte(
+        s,
+        p.first,
+        solo: soloPagina ? nellaPaginaDi(s, p.first, _s.ctx) : null,
+      ),
+    );
   }
 
   void impostaSoloRiquadro(bool v) => state = state.copia(soloRiquadro: v);

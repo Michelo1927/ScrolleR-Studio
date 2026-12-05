@@ -1,7 +1,8 @@
-/// Pannello «Disposizione» (piano §4.3 e §4.4): si apre sulle 11 disposizioni (con l'ambito «Tutto il carosello /
-/// Solo questa pagina» sopra); ‹ porta alla griglia di tutte le impostazioni col loro valore: stile del mosaico,
-/// verso della pellicola o stile dell'albero, pagine, foto per pagina, foto in questa pagina, spaziatura e margine. L'effetto si vede subito sulla pagina (bozza);
-/// ✓ lo conferma come un solo passo di cronologia, ✕ torna com'era.
+/// Pannello «Impagina» (piano §4.3 e §4.4), come il pannello Pagina del desktop 1.15 (`_build_page_panel`,
+/// `_sync_page_panel`): le disposizioni, lo stile, la spaziatura e il margine valgono per la **pagina in vista**
+/// («A tutte le pagine» le copia sulle altre); «Tutto il progetto» tiene le disposizioni che attraversano le pagine
+/// (A cavallo, Scala). L'effetto si vede subito sulla pagina (bozza); ✓ lo conferma come un solo passo di cronologia,
+/// ✕ torna com'era.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,7 @@ String nomeDisposizione(Testi t, String modo) => switch (modo) {
   LayoutModes.stripsV => t.dispColonne,
   LayoutModes.scatter => t.dispPolaroid,
   LayoutModes.film => t.dispPellicola,
+  LayoutModes.cover => t.copertina,
   LayoutModes.stair => t.dispScala,
   _ => t.dispACavallo,
 };
@@ -64,9 +66,6 @@ class PannelloDisposizione extends ConsumerStatefulWidget {
 }
 
 class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
-  /// Ambito della scelta della disposizione: tutto il carosello o solo la pagina corrente.
-  bool _soloPagina = false;
-
   /// Avvisi del motore nati durante l'anteprima, mostrati alla conferma.
   final List<Notice> _notice = [];
 
@@ -88,254 +87,290 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
     _ctrl.confermaEChiudi([..._notice]);
   }
 
+  /// Una fila di tessere che scorre di lato.
+  Widget _fila(List<Widget> tessere) => ListView(
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
+    children: [
+      for (final w in tessere)
+        Padding(padding: const EdgeInsets.only(right: 8), child: w),
+    ],
+  );
+
+  /// Un cursore grande in mezzo alla scheda.
+  Widget _cursore({
+    required String etichetta,
+    required int valore,
+    required int massimo,
+    required int iniziale,
+    required ValueChanged<int> onCambia,
+  }) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
+    child: Center(
+      child: CursoreGrande(
+        etichetta: etichetta,
+        valore: valore.toDouble(),
+        minimo: 0,
+        massimo: massimo.toDouble(),
+        iniziale: iniziale.toDouble(),
+        onCambia: onCambia,
+        onFine: () {},
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final t = Testi.of(context);
     final stato = ref.watch(editorProvider);
-    final c = stato.snapshot.canvas;
-    final k = stato.pagina;
-    final propria = c.pageLayouts.length > k ? c.pageLayouts[k] : null;
-    final attuale = _soloPagina && propria != null
-        ? propria.mode
-        : c.layoutMode;
-    final proprie = c.pageCounts.length > k ? c.pageCounts[k] : null;
-    // Verso delle strisce: quello della pagina se ha una sua Pellicola, altrimenti quello di tutta la tela
-    final pellicolaPropria =
-        _soloPagina && propria != null && propria.mode == LayoutModes.film;
-    final versoStrisce = pellicolaPropria
-        ? (propria.style == null || propria.style!.isEmpty
-              ? c.filmStyle
-              : propria.style!)
-        : c.filmStyle;
-    // Stile dell'albero: quello della pagina se ha un suo Albero, altrimenti quello di tutta la tela
-    final alberoProprio =
-        _soloPagina && propria != null && propria.mode == LayoutModes.tree;
-    final stileAlbero = alberoProprio
-        ? (propria.style == null || propria.style!.isEmpty
-              ? c.treeStyle
-              : TreeStyles.normalize(propria.style))
-        : c.treeStyle;
+    final snap = stato.snapshot;
+    final c = snap.canvas;
+    final n = c.numFrames;
+    final k = stato.pagina.clamp(0, n - 1);
+    final sc = Scene(snap, _s.ctx);
+    final ps = pageSettings(sc, k);
+    final cross = sc.canvasMode;
+    final (a, b) = sc.pageGroup(k);
+    final unite = a != b && cross == null;
+    final bloccata = c.pageLocked(k);
+    final modo = ps.mode;
+    // Stile, Pellicola, Albero e Polaroid si vedono solo quando la pagina ha la sua disposizione
+    final mostra = cross == null && !unite;
+    final stile = pageStyle(sc, k);
     final reel = c.projectType == 'reel';
-    final totale = stato.snapshot.items.length;
+    // Con «A cavallo» o «Scala» spaziatura e margine sono di tutta la tela
+    final gap = cross != null ? c.gap : ps.gap.round();
+    final margine = cross != null ? c.margin : ps.margin.round();
+    final nota = bloccata
+        ? t.notaPaginaBloccata
+        : cross != null
+        ? t.notaTuttoIlProgetto(nomeDisposizione(t, cross))
+        : unite
+        ? t.notaPagineUnite(a + 1, b + 1)
+        : null;
     return Intelaiatura(
       nome: t.strumentoDisposizione,
-      // Si apre sul menu di tutte le impostazioni (disposizione, mosaico, pagine, foto per pagina…)
       onConferma: _conferma,
       azioni: [
-        AzioneStrumento(
-          chiave: const ValueKey('disp-una-per-pagina'),
-          icona: Icons.view_day_outlined,
-          etichetta: t.unaPerPagina,
-          attiva: c.perFrame,
-          onTap: () =>
-              _modifica((s, ctx) => setPerFrame(s, !s.canvas.perFrame, ctx)),
-        ),
-        // Un reel ha una pagina sola: niente copertina
-        if (!reel)
-          AzioneStrumento(
-            chiave: const ValueKey('disp-copertina'),
-            icona: Icons.crop_portrait_rounded,
-            etichetta: t.copertina,
-            attiva: c.coverPage,
-            onTap: () => _modifica(
-              (s, ctx) => setCoverPage(s, !s.canvas.coverPage, ctx),
-            ),
-          ),
         AzioneStrumento(
           chiave: const ValueKey('disp-rimescola'),
           icona: Icons.shuffle_rounded,
           etichetta: t.rimescola,
-          onTap: () => _modifica(shufflePhotos),
+          spenta: bloccata,
+          onTap: () => _modifica((s, ctx) => shufflePhotos(s, ctx, page: k)),
         ),
+        AzioneStrumento(
+          chiave: const ValueKey('disp-svuota-pagina'),
+          icona: Icons.delete_sweep_outlined,
+          etichetta: t.svuotaPagina,
+          spenta: bloccata,
+          onTap: () => _modifica((s, ctx) => clearPage(s, k, ctx)),
+        ),
+        if (n > 1)
+          AzioneStrumento(
+            chiave: const ValueKey('disp-a-tutte'),
+            icona: Icons.library_add_check_outlined,
+            etichetta: t.azTutteLePagine,
+            spenta: bloccata || unite,
+            onTap: () => _modifica((s, ctx) => applyPageToAll(s, k, ctx)),
+          ),
+        if (!reel)
+          AzioneStrumento(
+            chiave: const ValueKey('disp-ridistribuisci'),
+            icona: Icons.view_week_outlined,
+            etichetta: t.ridistribuisci,
+            spenta: cross != null,
+            onTap: () => _modifica(redistributePhotos),
+          ),
       ],
       schede: [
         SchedaStrumento(
           etichetta: t.parDisposizione,
           chiave: const ValueKey('disp-scheda-disposizione'),
-          valore: nomeDisposizione(t, attuale),
+          valore: cross != null
+              ? nomeDisposizione(t, cross)
+              : nomeDisposizione(t, modo),
           altezza: 88,
-          intestazione: ControlloSegmentato<bool>(
-            voci: [
-              VoceSegmento(
-                valore: false,
-                etichetta: t.ambitoTutto,
-                chiave: const ValueKey('disp-ambito-tutto'),
-              ),
-              VoceSegmento(
-                valore: true,
-                etichetta: t.ambitoPagina,
-                chiave: const ValueKey('disp-ambito-pagina'),
-              ),
-            ],
-            scelto: _soloPagina,
-            onScelto: (v) => setState(() => _soloPagina = v),
-          ),
-          contenuto: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
-            children: [
-              for (final m in LayoutModes.all)
-                // «A cavallo» e «Scala» attraversano le pagine: valgono solo per tutta la tela
-                if (!_soloPagina || !LayoutModes.crossPage.contains(m))
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: TesseraScelta(
-                      disegno: IconaDisposizione(m, colore: ColoriScrl.testo),
-                      etichetta: nomeDisposizione(t, m),
-                      scelta: attuale == m,
-                      onTap: () => _scegliDisposizione(m),
-                    ),
-                  ),
-            ],
-          ),
-        ),
-        SchedaStrumento(
-          etichetta: t.parMosaico,
-          chiave: const ValueKey('disp-scheda-mosaico'),
-          valore: _nomeStile(t, c.mosaicStyle),
-          altezza: 88,
-          contenuto: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
-            children: [
-              for (final m in MosaicStyles.all)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: TesseraScelta(
-                    disegno: IconaDisposizione(m, colore: ColoriScrl.testo),
-                    etichetta: _nomeStile(t, m),
-                    scelta: c.mosaicStyle == m,
-                    onTap: () =>
-                        _modifica((s, ctx) => setMosaicStyle(s, m, ctx)),
-                    larghezza: 96,
+          intestazione: nota == null
+              ? null
+              : Text(
+                  nota,
+                  key: const ValueKey('disp-nota'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: TestoScrl.piccolo,
+                    color: ColoriScrl.testoSecondario,
                   ),
                 ),
-            ],
-          ),
+          contenuto: _fila([
+            for (final m in LayoutModes.page)
+              // Un reel ha una pagina sola: niente copertina
+              if (!reel || m != LayoutModes.cover)
+                TesseraScelta(
+                  key: ValueKey('disp-modo-$m'),
+                  disegno: IconaDisposizione(m, colore: ColoriScrl.testo),
+                  etichetta: nomeDisposizione(t, m),
+                  scelta: mostra && modo == m,
+                  onTap: () =>
+                      _modifica((s, ctx) => choosePageLayout(s, k, m, ctx)),
+                ),
+          ]),
         ),
-        if (attuale == LayoutModes.film)
+        if (mostra && modo == LayoutModes.mosaic)
+          SchedaStrumento(
+            etichetta: t.parMosaico,
+            chiave: const ValueKey('disp-scheda-mosaico'),
+            valore: _nomeStile(t, stile ?? 'auto'),
+            altezza: 88,
+            contenuto: _fila([
+              for (final m in MosaicStyles.all)
+                TesseraScelta(
+                  disegno: IconaDisposizione(m, colore: ColoriScrl.testo),
+                  etichetta: _nomeStile(t, m),
+                  scelta: (stile ?? 'auto') == m,
+                  onTap: () => _stile(LayoutModes.mosaic, m),
+                  larghezza: 96,
+                ),
+            ]),
+          ),
+        if (mostra && modo == LayoutModes.film)
           SchedaStrumento(
             etichetta: t.parStrisce,
             chiave: const ValueKey('disp-scheda-strisce'),
-            valore: _nomeStrisce(t, versoStrisce),
-            modificata: versoStrisce != 'auto',
+            valore: _nomeStrisce(t, stile ?? 'auto'),
+            modificata: (stile ?? 'auto') != 'auto',
             altezza: 88,
-            contenuto: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(
-                horizontal: MisureScrl.spazio,
-              ),
-              children: [
-                for (final v in FilmStyles.all)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: TesseraScelta(
-                      disegno: IconaDisposizione(
-                        v == 'vertical' ? 'film_v' : 'film',
-                        colore: ColoriScrl.testo,
-                      ),
-                      etichetta: _nomeStrisce(t, v),
-                      scelta: versoStrisce == v,
-                      onTap: () => _scegliStrisce(v),
-                      larghezza: 96,
-                    ),
+            contenuto: _fila([
+              for (final v in FilmStyles.all)
+                TesseraScelta(
+                  disegno: IconaDisposizione(
+                    v == 'vertical' ? 'film_v' : 'film',
+                    colore: ColoriScrl.testo,
                   ),
-              ],
-            ),
+                  etichetta: _nomeStrisce(t, v),
+                  scelta: (stile ?? 'auto') == v,
+                  onTap: () => _stile(LayoutModes.film, v),
+                  larghezza: 96,
+                ),
+            ]),
           ),
-        if (attuale == LayoutModes.tree)
+        if (mostra && modo == LayoutModes.tree)
           SchedaStrumento(
             etichetta: t.parAlbero,
             chiave: const ValueKey('disp-scheda-albero'),
-            valore: _nomeAlbero(t, stileAlbero),
-            modificata: stileAlbero != TreeStyles.balanced,
+            valore: _nomeAlbero(t, TreeStyles.normalize(stile)),
+            modificata: TreeStyles.normalize(stile) != TreeStyles.balanced,
             altezza: 88,
-            contenuto: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(
-                horizontal: MisureScrl.spazio,
-              ),
-              children: [
-                for (final v in TreeStyles.all)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: TesseraScelta(
-                      disegno: IconaDisposizione(
-                        'tree_$v',
-                        colore: ColoriScrl.testo,
-                      ),
-                      etichetta: _nomeAlbero(t, v),
-                      scelta: stileAlbero == v,
-                      onTap: () => _scegliStileAlbero(v),
-                      larghezza: 96,
-                    ),
+            contenuto: _fila([
+              for (final v in TreeStyles.all)
+                TesseraScelta(
+                  disegno: IconaDisposizione(
+                    'tree_$v',
+                    colore: ColoriScrl.testo,
                   ),
-              ],
-            ),
+                  etichetta: _nomeAlbero(t, v),
+                  scelta: TreeStyles.normalize(stile) == v,
+                  onTap: () => _stile(LayoutModes.tree, v),
+                  larghezza: 96,
+                ),
+            ]),
           ),
-        if (attuale == LayoutModes.scatter) ...[
+        if (mostra && modo == LayoutModes.scatter) ...[
           SchedaStrumento(
             etichetta: t.parOmbraPolaroid,
             chiave: const ValueKey('disp-scheda-ombra-polaroid'),
-            valore: '${c.polaroidShadow}',
-            modificata: c.polaroidShadow != 0,
-            contenuto: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: MisureScrl.spazio,
-              ),
-              child: Center(
-                child: CursoreGrande(
-                  etichetta: t.parOmbraPolaroid,
-                  valore: c.polaroidShadow.toDouble(),
-                  minimo: 0,
-                  massimo: 100,
-                  iniziale: 0,
-                  onCambia: (v) =>
-                      _modifica((s, ctx) => setPolaroidLook(s, ctx, shadow: v)),
-                  onFine: () {},
-                ),
+            valore: '${ps.shadow}',
+            modificata: ps.shadow != 0,
+            contenuto: _cursore(
+              etichetta: t.parOmbraPolaroid,
+              valore: ps.shadow,
+              massimo: 100,
+              iniziale: 0,
+              onCambia: (v) => _modifica(
+                (s, ctx) => setPagePolaroidLook(s, k, ctx, shadow: v),
               ),
             ),
           ),
           SchedaStrumento(
             etichetta: t.parRilievo,
             chiave: const ValueKey('disp-scheda-rilievo'),
-            valore: '${c.polaroidDepth}',
-            modificata: c.polaroidDepth != 0,
-            contenuto: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: MisureScrl.spazio,
-              ),
-              child: Center(
-                child: CursoreGrande(
-                  etichetta: t.parRilievo,
-                  valore: c.polaroidDepth.toDouble(),
-                  minimo: 0,
-                  massimo: 100,
-                  iniziale: 0,
-                  onCambia: (v) =>
-                      _modifica((s, ctx) => setPolaroidLook(s, ctx, depth: v)),
-                  onFine: () {},
-                ),
+            valore: '${ps.depth}',
+            modificata: ps.depth != 0,
+            contenuto: _cursore(
+              etichetta: t.parRilievo,
+              valore: ps.depth,
+              massimo: 100,
+              iniziale: 0,
+              onCambia: (v) => _modifica(
+                (s, ctx) => setPagePolaroidLook(s, k, ctx, depth: v),
               ),
             ),
           ),
         ],
         SchedaStrumento(
+          etichetta: t.parSpaziatura,
+          chiave: const ValueKey('disp-scheda-spaziatura'),
+          valore: '$gap',
+          modificata: gap != _spaziaturaIniziale,
+          contenuto: _cursore(
+            etichetta: t.parSpaziatura,
+            valore: gap,
+            massimo: 80,
+            iniziale: _spaziaturaIniziale,
+            onCambia: (v) =>
+                _modifica((s, ctx) => setPageSpacing(s, k, ctx, gap: v)),
+          ),
+        ),
+        SchedaStrumento(
+          etichetta: t.parMargine,
+          chiave: const ValueKey('disp-scheda-margine'),
+          valore: '$margine',
+          modificata: margine != _margineIniziale,
+          contenuto: _cursore(
+            etichetta: t.parMargine,
+            valore: margine,
+            massimo: 120,
+            iniziale: _margineIniziale,
+            onCambia: (v) =>
+                _modifica((s, ctx) => setPageSpacing(s, k, ctx, margin: v)),
+          ),
+        ),
+        SchedaStrumento(
+          etichetta: t.parProgetto,
+          chiave: const ValueKey('disp-scheda-progetto'),
+          valore: cross == null ? t.pagineSeparate : nomeDisposizione(t, cross),
+          modificata: cross != null,
+          altezza: 88,
+          contenuto: _fila([
+            for (final m in LayoutModes.crossPage)
+              // Un reel ha una pagina sola: «A cavallo» non ha giunzioni da attraversare
+              if (!reel || m == LayoutModes.stair)
+                TesseraScelta(
+                  key: ValueKey('disp-modo-$m'),
+                  disegno: IconaDisposizione(m, colore: ColoriScrl.testo),
+                  etichetta: nomeDisposizione(t, m),
+                  scelta: cross == m,
+                  onTap: () =>
+                      _modifica((s, ctx) => toggleCanvasMode(s, m, ctx)),
+                ),
+          ]),
+        ),
+        SchedaStrumento(
           etichetta: t.parPagine,
           chiave: const ValueKey('disp-scheda-pagine'),
-          valore: '${c.numFrames}',
+          valore: '$n',
           contenuto: Center(
             child: Contatore(
-              testo: t.numeroPagine(c.numFrames),
+              testo: t.numeroPagine(n),
               etichettaMeno: t.menoPagine,
               etichettaPiu: t.piuPagine,
-              onMeno: c.numFrames > 1
+              onMeno: n > 1
                   ? () => _modifica(
                       (s, ctx) => setNumFrames(s, s.canvas.numFrames - 1, ctx),
                     )
                   : null,
-              onPiu: c.numFrames < (c.projectType == 'reel' ? 1 : pagineMassime)
+              onPiu: n < (reel ? 1 : pagineMassime)
                   ? () => _modifica(
                       (s, ctx) => setNumFrames(s, s.canvas.numFrames + 1, ctx),
                     )
@@ -343,143 +378,13 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
             ),
           ),
         ),
-        SchedaStrumento(
-          etichetta: t.parFotoPerPagina,
-          chiave: const ValueKey('disp-scheda-foto-per-pagina'),
-          valore: c.perPage == 0 ? t.auto : '${c.perPage}',
-          modificata: c.perPage != 0,
-          contenuto: Center(
-            child: Contatore(
-              testo: c.perPage == 0 ? t.auto : t.numeroFoto(c.perPage),
-              etichettaMeno: t.menoFoto,
-              etichettaPiu: t.piuFoto,
-              onMeno: c.perPage > 0
-                  ? () => _modifica(
-                      (s, ctx) => setPerPage(
-                        s,
-                        s.canvas.perPage - 1,
-                        ctx,
-                        liberaPagineVuote: true,
-                      ),
-                    )
-                  : null,
-              onPiu: c.perPage < 20
-                  ? () => _modifica(
-                      (s, ctx) => setPerPage(
-                        s,
-                        s.canvas.perPage + 1,
-                        ctx,
-                        liberaPagineVuote: true,
-                      ),
-                    )
-                  : null,
-            ),
-          ),
-        ),
-        SchedaStrumento(
-          etichetta: t.parFotoQui,
-          chiave: const ValueKey('disp-scheda-foto-qui'),
-          valore: proprie == null ? t.auto : '$proprie',
-          modificata: proprie != null,
-          contenuto: Center(
-            child: Contatore(
-              testo: proprie == null ? t.auto : t.numeroFoto(proprie),
-              etichettaMeno: t.menoFoto,
-              etichettaPiu: t.piuFoto,
-              onMeno: proprie != null
-                  ? () => _modifica(
-                      (s, ctx) => setPageCount(
-                        s,
-                        k,
-                        proprie == 0 ? null : proprie - 1,
-                        ctx,
-                      ),
-                    )
-                  : null,
-              onPiu: (proprie ?? 0) < totale
-                  ? () => _modifica(
-                      (s, ctx) => setPageCount(s, k, (proprie ?? 0) + 1, ctx),
-                    )
-                  : null,
-            ),
-          ),
-        ),
-        SchedaStrumento(
-          etichetta: t.parSpaziatura,
-          chiave: const ValueKey('disp-scheda-spaziatura'),
-          valore: '${c.gap}',
-          modificata: c.gap != _spaziaturaIniziale,
-          contenuto: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
-            child: Center(
-              child: CursoreGrande(
-                etichetta: t.parSpaziatura,
-                valore: c.gap.toDouble(),
-                minimo: 0,
-                massimo: 80,
-                iniziale: _spaziaturaIniziale.toDouble(),
-                onCambia: (v) =>
-                    _modifica((s, ctx) => setSpacing(s, ctx, gap: v)),
-                onFine: () {},
-              ),
-            ),
-          ),
-        ),
-        SchedaStrumento(
-          etichetta: t.parMargine,
-          chiave: const ValueKey('disp-scheda-margine'),
-          valore: '${c.margin}',
-          modificata: c.margin != _margineIniziale,
-          contenuto: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
-            child: Center(
-              child: CursoreGrande(
-                etichetta: t.parMargine,
-                valore: c.margin.toDouble(),
-                minimo: 0,
-                massimo: 120,
-                iniziale: _margineIniziale.toDouble(),
-                onCambia: (v) =>
-                    _modifica((s, ctx) => setSpacing(s, ctx, margin: v)),
-                onFine: () {},
-              ),
-            ),
-          ),
-        ),
       ],
     );
   }
 
-  void _scegliStrisce(String verso) {
-    final stato = ref.read(editorProvider);
-    final k = stato.pagina;
-    final pl = stato.snapshot.canvas.pageLayouts;
-    final propria = pl.length > k ? pl[k] : null;
-    if (_soloPagina && propria != null && propria.mode == LayoutModes.film) {
-      _modifica((s, ctx) => setPageLayout(s, k, LayoutModes.film, ctx, verso));
-    } else {
-      _modifica((s, ctx) => setFilmStyle(s, verso, ctx));
-    }
-  }
-
-  void _scegliStileAlbero(String stile) {
-    final stato = ref.read(editorProvider);
-    final k = stato.pagina;
-    final pl = stato.snapshot.canvas.pageLayouts;
-    final propria = pl.length > k ? pl[k] : null;
-    if (_soloPagina && propria != null && propria.mode == LayoutModes.tree) {
-      _modifica((s, ctx) => setPageLayout(s, k, LayoutModes.tree, ctx, stile));
-    } else {
-      _modifica((s, ctx) => setTreeStyle(s, stile, ctx));
-    }
-  }
-
-  void _scegliDisposizione(String modo) {
+  /// Stile della disposizione [modo] della pagina in vista (mosaico, verso delle strisce, albero).
+  void _stile(String modo, String stile) {
     final k = ref.read(editorProvider).pagina;
-    if (_soloPagina) {
-      _modifica((s, ctx) => setPageLayout(s, k, modo, ctx));
-    } else {
-      _modifica((s, ctx) => chooseLayout(s, modo, ctx));
-    }
+    _modifica((s, ctx) => setPageStyle(s, k, modo, stile, ctx));
   }
 }

@@ -9,7 +9,9 @@ import '../util/py.dart';
 import 'argb.dart';
 import 'json_read.dart';
 
-/// Disposizione propria di una pagina: `{"mode": ..., "style": ...}`.
+/// Impostazioni proprie di una pagina (`page_layouts` del desktop): `{"mode", "style", "gap", "margin", "shadow",
+/// "depth", "seed"}`. Il telefono scriveva solo `mode` e `style`; gli altri campi si leggono da [extra] (e si
+/// riscrivono tali e quali): un valore assente o `None` vuol dire «quello comune a tutte le pagine».
 class PageLayout {
   final String mode;
   final String? style;
@@ -39,6 +41,23 @@ class PageLayout {
     ...extra,
   };
 
+  /// Spaziatura propria della pagina (`float(s["gap"])` del desktop), o null.
+  double? get gap => _numero(extra['gap'])?.toDouble();
+
+  /// Margine proprio della pagina, o null.
+  double? get margin => _numero(extra['margin'])?.toDouble();
+
+  /// Ombra (0..100) delle Polaroid della pagina (`int(shadow or 0)`), o null.
+  int? get shadow => _numero(extra['shadow'])?.toInt();
+
+  /// Rilievo 3D (0..100) delle Polaroid della pagina, o null.
+  int? get depth => _numero(extra['depth'])?.toInt();
+
+  /// Seme del caso della pagina (ogni clic su una disposizione lo cambia), o null = quello del progetto.
+  int? get seed => _numero(extra['seed'])?.toInt();
+
+  static num? _numero(Object? v) => v is num && v is! bool ? v : null;
+
   @override
   bool operator ==(Object other) =>
       other is PageLayout && jsonEquals(toJson(), other.toJson());
@@ -61,6 +80,9 @@ abstract final class LayoutModes {
   static const bento = 'bento';
   static const stair = 'stair';
 
+  /// «Copertina»: disposizione di una pagina sola (la sua prima foto a tutta pagina, senza margini).
+  static const cover = 'cover';
+
   /// Nell'ordine di `LAYOUTS` del desktop.
   static const all = [
     grid,
@@ -72,8 +94,23 @@ abstract final class LayoutModes {
     stripsV,
     scatter,
     film,
+    cover,
     seam,
     stair,
+  ];
+
+  /// Disposizioni di una pagina (i riquadri di Impagina), senza quelle che attraversano le pagine.
+  static const page = [
+    grid,
+    mosaic,
+    justified,
+    tree,
+    bento,
+    stripsH,
+    stripsV,
+    scatter,
+    film,
+    cover,
   ];
 
   /// Disposizioni che usano sempre la tela continua (`CROSS_PAGE_MODES`): non valgono per una pagina sola.
@@ -365,6 +402,18 @@ class CanvasState {
     if (withRel && bgBlurRel != null) 'bg_blur_rel': bgBlurRel,
     ...extra,
   };
+
+  /// Disposizione delle pagine che non ne hanno una propria (`page_mode`, come `_restore_snapshot`): quella
+  /// scritta nel progetto, altrimenti quella in uso se non è «A cavallo» o «Scala», altrimenti la griglia.
+  String get pageMode {
+    final v = extra['page_mode'];
+    final m = v is String && v.isNotEmpty
+        ? v
+        : (LayoutModes.crossPage.contains(layoutMode)
+              ? LayoutModes.grid
+              : layoutMode);
+    return LayoutModes.crossPage.contains(m) ? LayoutModes.grid : m;
+  }
 
   // ---------- Pagine (CollageScene) ----------
   /// La pagina k è unita «a cavallo» alla successiva.

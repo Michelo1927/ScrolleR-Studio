@@ -38,8 +38,8 @@ abstract class RisorseDisegno {
   /// La foto non è stata trovata (né originale né anteprima): segnaposto «Foto mancante».
   bool mancante(PhotoItem p);
 
-  /// Foto di sfondo già sfocata e scurita (`blurred_background`), o null.
-  ui.Image? get sfondoSfocato;
+  /// Foto dello sfondo [bg] già sfocata e scurita (`blurred_background`), o null.
+  ui.Image? sfondoSfocato(Sfondo bg);
 
   /// Riquadro della grana (`grain_tile`), o null se non ancora pronto.
   ui.Image? get grana;
@@ -157,7 +157,13 @@ void disegnaPagina(
   if (o.sfondo) {
     // L'esportazione parte da un'immagine riempita col colore di sfondo (`img.fill(bg_color)`)
     canvas.drawRect(paginaRect, ui.Paint()..color = ui.Color(c.bgColor));
-    _sfondo(canvas, c, r);
+    // Lo sfondo comune copre tutta la tela; quello proprio della pagina (`page_bgs`) solo la pagina, sopra
+    final tela = ui.Rect.fromLTWH(0, 0, fw * c.numFrames, fh);
+    if (c.haSfondoProprio(pagina)) {
+      _sfondo(canvas, paginaRect, c.sfondoPagina(pagina), r);
+    } else {
+      _sfondo(canvas, tela, c.sfondoComune, r);
+    }
   }
   for (final e in elementiInOrdine(s)) {
     if (o.filtro != null && !o.filtro!(e)) continue;
@@ -227,16 +233,11 @@ void _inPosizione(
 
 // ---------------- Sfondo ----------------
 
-/// `paint_canvas_background`: tinta unita, sfumatura o foto sfocata su tutta la tela (tutte le pagine).
-void _sfondo(ui.Canvas canvas, CanvasState c, RisorseDisegno r) {
-  final rect = ui.Rect.fromLTWH(
-    0,
-    0,
-    c.frameW * c.numFrames.toDouble(),
-    c.frameH.toDouble(),
-  );
-  if (c.bgMode == 'gradient') {
-    final fine = switch (c.bgDirection) {
+/// `_paint_background`: lo sfondo [bg] (tinta unita, sfumatura o foto sfocata) che riempie [rect]. La pagina
+/// con uno sfondo suo lo disegna sopra quello comune, che riempirebbe comunque tutta la pagina: basta il suo.
+void _sfondo(ui.Canvas canvas, ui.Rect rect, Sfondo bg, RisorseDisegno r) {
+  if (bg.mode == 'gradient') {
+    final fine = switch (bg.direction) {
       'horizontal' => rect.topRight,
       'diagonal' => rect.bottomRight,
       _ => rect.bottomLeft,
@@ -245,16 +246,16 @@ void _sfondo(ui.Canvas canvas, CanvasState c, RisorseDisegno r) {
       rect,
       ui.Paint()
         ..shader = ui.Gradient.linear(rect.topLeft, fine, [
-          ui.Color(c.bgColor),
-          ui.Color(c.bgColor2),
+          ui.Color(bg.color),
+          ui.Color(bg.color2),
         ]),
     );
     return;
   }
-  if (c.bgMode == 'blur') {
-    final pm = r.sfondoSfocato;
+  if (bg.mode == 'blur') {
+    final pm = r.sfondoSfocato(bg);
     if (pm != null && pm.width > 0 && pm.height > 0) {
-      // Copre tutta la tela (anche un carosello lungo) tagliando il necessario
+      // Copre tutto il riquadro (anche un carosello lungo) tagliando il necessario
       final k = math.max(rect.width / pm.width, rect.height / pm.height);
       final sw = rect.width / k, sh = rect.height / k;
       canvas.drawImageRect(
@@ -266,7 +267,7 @@ void _sfondo(ui.Canvas canvas, CanvasState c, RisorseDisegno r) {
       return;
     }
   }
-  canvas.drawRect(rect, ui.Paint()..color = ui.Color(c.bgColor));
+  canvas.drawRect(rect, ui.Paint()..color = ui.Color(bg.color));
 }
 
 // ---------------- Foto ----------------

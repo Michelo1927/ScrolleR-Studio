@@ -1,6 +1,6 @@
-/// Operazioni della disposizione su uno snapshot immutabile (`scrollr/window/layouts.py`):
-/// disposizione automatica, scelta della disposizione, rimescola, scambia, foto libere,
-/// foto spostate o inserite in una pagina.
+/// Operazioni della disposizione su uno snapshot immutabile (`scrollr/window/layouts.py` del desktop 1.15):
+/// disposizione e impostazioni di ogni pagina, «A cavallo» e «Scala» su tutto il progetto, Ridistribuisci,
+/// Svuota pagina, rimescola, scambia, foto libere, foto spostate o aggiunte in una pagina.
 library;
 
 import '../model/canvas_state.dart';
@@ -9,146 +9,411 @@ import '../model/elements.dart';
 import '../model/result.dart';
 import '../model/scene.dart';
 import '../model/snapshot.dart';
+import '../pages/pages.dart' show insertPageAtIn;
 import '../util/py_random.dart';
 import 'layout.dart';
 
-/// `apply_auto_layout(mode)` così com'è (la disposizione nel progetto resta quella del modo usato).
+/// `apply_auto_layout(mode)`: tutte le pagine con la disposizione [mode] (quella comune, oppure «A cavallo» o
+/// «Scala» su tutto il progetto).
 EngineResult applyAutoLayout(Snapshot s, String mode, EngineContext ctx) {
   final sc = Scene(s, ctx);
   applyAutoLayoutIn(sc, mode);
   return EngineResult.done(sc);
 }
 
-/// `_relayout_keep`: ridispone con la disposizione attuale (dopo spaziatura, margine, foto per pagina…).
+/// `_relayout_keep`: ridispone tutte le pagine, ognuna con le sue impostazioni.
 EngineResult relayout(Snapshot s, EngineContext ctx) {
   final sc = Scene(s, ctx);
   relayoutKeep(sc);
   return EngineResult.done(sc);
 }
 
-/// `_on_layout_button`: scelta esplicita di una disposizione, con un seme nuovo per Polaroid.
-EngineResult chooseLayout(
+// ---------- Impostazioni della pagina ----------
+/// Valore da scrivere nel progetto: intero quando non ha decimali (il desktop salva gli slider come interi).
+num _numero(double v) => v == v.roundToDouble() ? v.toInt() : v;
+
+/// Le impostazioni in uso nella pagina [f], nella forma di quelle proprie (`{mode, style, gap, margin, shadow,
+/// depth}`): così parte la prima scelta propria di una pagina.
+Map<String, Object?> _impostazioniInUso(Scene sc, int f) {
+  final s = pageSettings(sc, f);
+  return {
+    'mode': s.mode,
+    'style': pageStyle(sc, f),
+    'gap': _numero(s.gap),
+    'margin': _numero(s.margin),
+    'shadow': s.shadow,
+    'depth': s.depth,
+  };
+}
+
+/// Le impostazioni proprie della pagina [f] con [changes] sopra (la prima volta partono da quelle in uso).
+void _cambiaImpostazioni(Scene sc, int f, Map<String, Object?> changes) {
+  final own = <String, Object?>{...?sc.pageLayouts[f]?.toJson()};
+  if (!own.containsKey('mode')) own.addAll(_impostazioniInUso(sc, f));
+  own.addAll(changes);
+  sc.pageLayouts[f] = PageLayout.fromJson(own);
+}
+
+/// `_set_page_settings`: cambia le impostazioni della pagina [k] (con le pagine «a cavallo» del suo gruppo) e
+/// ridispone solo lei: le altre pagine non si toccano.
+bool setPageSettingsIn(Scene sc, int k, Map<String, Object?> changes) {
+  if (!(0 <= k && k < sc.numFrames)) return false;
+  if (sc.pageLocked(k)) {
+    sc.notice(NoticeKind.pageLocked, [k + 1]);
+    return false;
+  }
+  if (changes.containsKey('mode') && !changes.containsKey('style')) {
+    changes = {
+      ...changes,
+      'style': null,
+    }; // Una disposizione nuova parte dal suo stile di sempre
+  }
+  final (a, b) = sc.pageGroup(k);
+  Scene.padTo(sc.pageLayouts, b + 1);
+  for (var f = a; f <= b; f++) {
+    _cambiaImpostazioni(sc, f, changes);
+  }
+  sc.trimPageLists();
+  applyAutoLayoutIn(sc, null, [for (var f = a; f <= b; f++) f]);
+  return true;
+}
+
+/// `_on_layout_button`: riquadro di una disposizione, per la pagina [k] (ogni tocco la rimescola: seme nuovo).
+/// Con «A cavallo» o «Scala» su tutto il progetto si torna prima alle pagine separate.
+EngineResult choosePageLayout(
+  Snapshot s,
+  int k,
+  String mode,
+  EngineContext ctx, {
+  int? seed,
+}) {
+  final sc = Scene(s, ctx);
+  seed ??= CanvasState.newLayoutSeed();
+  var cambiato = false;
+  if (sc.canvasMode != null) {
+    // Si torna alle pagine separate: ognuna con la sua disposizione, questa con quella scelta
+    sc.layoutMode = sc.pageMode;
+    applyAutoLayoutIn(sc);
+    sc.notice(NoticeKind.pagesSeparated, [k + 1]);
+    cambiato = true;
+  }
+  if (mode == LayoutModes.cover) makeRoomForCover(sc, k);
+  if (setPageSettingsIn(sc, k, {'mode': mode, 'seed': seed}) || cambiato) {
+    return EngineResult.done(sc);
+  }
+  return EngineResult.refused(s, sc);
+}
+
+/// `_make_room_for_cover`: la copertina tiene la prima foto della pagina [k]; le altre passano nella pagina dopo
+/// (se non c'è posto, una pagina nuova; al massimo di pagine restano in copertina, a tutta pagina).
+void makeRoomForCover(Scene sc, int k) {
+  if (sc.pageLocked(k) || sc.pageGroup(k) != (k, k)) return;
+  final photos = sc.layoutPageMap()[k] ?? const <PhotoItem>[];
+  if (photos.length < 2) return;
+  final extra = photos.sublist(1);
+  final target = k + 1;
+  if (target >= sc.numFrames || sc.pageLocked(target) || sc.joined(target)) {
+    // Nessun posto: restano in copertina, a tutta pagina
+    if (sc.numFrames >= sc.maxPages) return;
+    insertPageAtIn(sc, target);
+  }
+  movePhotosToPageIn(sc, [for (final p in extra) p.uid], target, quiet: true);
+  sc.notice(NoticeKind.coverMovedPhotos, [extra.length, target + 1]);
+}
+
+/// `_on_page_style_changed`: stile del mosaico, verso della pellicola o stile dell'albero della pagina [k]
+/// (se la pagina usa quella disposizione).
+EngineResult setPageStyle(
+  Snapshot s,
+  int k,
+  String mode,
+  String style,
+  EngineContext ctx,
+) {
+  final sc = Scene(s, ctx);
+  final valido = switch (mode) {
+    LayoutModes.mosaic => style.isEmpty ? 'auto' : style,
+    LayoutModes.film => FilmStyles.all.contains(style) ? style : 'auto',
+    LayoutModes.tree => TreeStyles.normalize(style),
+    _ => style,
+  };
+  if (pageSettings(sc, k).mode != mode ||
+      !setPageSettingsIn(sc, k, {'style': valido})) {
+    return EngineResult.refused(s, sc);
+  }
+  return EngineResult.done(sc);
+}
+
+/// `_on_page_spacing_changed`: spaziatura (0–80) e margine (0–120) della pagina [k]; con «A cavallo» o «Scala»
+/// su tutto il progetto, quelli comuni a tutta la tela.
+EngineResult setPageSpacing(
+  Snapshot s,
+  int k,
+  EngineContext ctx, {
+  int? gap,
+  int? margin,
+}) {
+  final sc = Scene(s, ctx);
+  if (sc.canvasMode != null) {
+    if (gap != null) sc.gap = gap.clamp(0, 80);
+    if (margin != null) sc.margin = margin.clamp(0, 120);
+    relayoutKeep(sc);
+    return EngineResult.done(sc);
+  }
+  final ora = pageSettings(sc, k);
+  final g = gap?.clamp(0, 80) ?? _numero(ora.gap);
+  final m = margin?.clamp(0, 120) ?? _numero(ora.margin);
+  if ((g, m) == (ora.gap, ora.margin) ||
+      !setPageSettingsIn(sc, k, {'gap': g, 'margin': m})) {
+    return EngineResult.refused(s, sc);
+  }
+  return EngineResult.done(sc);
+}
+
+/// `_on_polaroid_look_changed`: ombra e rilievo (0–100) delle Polaroid della pagina [k] (con il suo gruppo
+/// «a cavallo»). Cambia solo il disegno: le foto restano dove sono.
+EngineResult setPagePolaroidLook(
+  Snapshot s,
+  int k,
+  EngineContext ctx, {
+  int? shadow,
+  int? depth,
+}) {
+  final sc = Scene(s, ctx);
+  if (!(0 <= k && k < sc.numFrames) || sc.pageLocked(k)) {
+    return EngineResult.refused(s, sc);
+  }
+  final ora = pageSettings(sc, k);
+  final (a, b) = sc.pageGroup(k);
+  Scene.padTo(sc.pageLayouts, b + 1);
+  for (var f = a; f <= b; f++) {
+    _cambiaImpostazioni(sc, f, {
+      'shadow': (shadow ?? ora.shadow).clamp(0, 100),
+      'depth': (depth ?? ora.depth).clamp(0, 100),
+    });
+  }
+  return EngineResult.done(sc);
+}
+
+/// `_apply_page_to_all`: «Applica a tutte le pagine», le impostazioni della pagina [k] diventano quelle di tutte
+/// (le pagine bloccate tengono le loro).
+EngineResult applyPageToAll(Snapshot s, int k, EngineContext ctx) {
+  final sc = Scene(s, ctx);
+  final ora = pageSettings(sc, k);
+  final stile = pageStyle(sc, k);
+  // Le pagine bloccate tengono le impostazioni che hanno adesso (anche ombra e rilievo delle Polaroid)
+  Scene.padTo(sc.pageLayouts, sc.numFrames);
+  for (var f = 0; f < sc.numFrames; f++) {
+    if (sc.pageLocked(f) && sc.pageLayouts[f] == null) {
+      sc.pageLayouts[f] = PageLayout.fromJson(_impostazioniInUso(sc, f));
+    }
+  }
+  sc.layoutMode = sc.pageMode = ora.mode;
+  if (stile != null) {
+    switch (ora.mode) {
+      case LayoutModes.mosaic:
+        sc.mosaicStyle = stile;
+      case LayoutModes.film:
+        sc.filmStyle = stile;
+      case LayoutModes.tree:
+        sc.treeStyle = stile;
+    }
+  }
+  sc.gap = ora.gap.round();
+  sc.margin = ora.margin.round();
+  sc.polaroidShadow = ora.shadow;
+  sc.polaroidDepth = ora.depth;
+  for (var f = 0; f < sc.pageLayouts.length && f < sc.numFrames; f++) {
+    if (!sc.pageLocked(f)) sc.pageLayouts[f] = null;
+  }
+  sc.trimPageLists();
+  if (ora.mode == LayoutModes.cover) {
+    sc.notice(NoticeKind.coverOnlyOnePage);
+    sc.layoutMode = sc.pageMode = LayoutModes.grid;
+  }
+  relayoutKeep(sc);
+  return EngineResult.done(sc);
+}
+
+/// `_on_canvas_mode_button`: «A cavallo» o «Scala» su tutto il progetto; di nuovo sullo stesso si torna alle
+/// pagine separate.
+EngineResult toggleCanvasMode(
   Snapshot s,
   String mode,
   EngineContext ctx, {
   int? seed,
 }) {
   final sc = Scene(s, ctx);
-  sc.layoutSeed = seed ?? CanvasState.newLayoutSeed();
-  sc.layoutMode = mode;
-  applyAutoLayoutIn(sc, mode);
-  return EngineResult.done(sc);
-}
-
-/// `_on_mosaic_style_changed`: nuovo stile del mosaico, ridispone se la disposizione è il mosaico.
-EngineResult setMosaicStyle(Snapshot s, String style, EngineContext ctx) {
-  final sc = Scene(s, ctx);
-  sc.mosaicStyle = style.isEmpty ? 'auto' : style;
-  if (sc.layoutMode == LayoutModes.mosaic) relayoutKeep(sc);
-  return EngineResult.done(sc);
-}
-
-/// `_on_film_style_changed`: verso delle strisce di «Pellicola», ridispone se la disposizione è Pellicola.
-EngineResult setFilmStyle(Snapshot s, String style, EngineContext ctx) {
-  final sc = Scene(s, ctx);
-  sc.filmStyle = FilmStyles.all.contains(style) ? style : 'auto';
-  if (sc.layoutMode == LayoutModes.film) relayoutKeep(sc);
-  return EngineResult.done(sc);
-}
-
-/// `_on_tree_style_changed`: stile dell'«Albero» (equilibrato o aureo), ridispone se la disposizione è Albero.
-EngineResult setTreeStyle(Snapshot s, String style, EngineContext ctx) {
-  final sc = Scene(s, ctx);
-  sc.treeStyle = TreeStyles.normalize(style);
-  if (sc.layoutMode == LayoutModes.tree) relayoutKeep(sc);
-  return EngineResult.done(sc);
-}
-
-/// `_on_cover_toggled`: «Copertina a tutta pagina». La prima pagina tiene la prima foto da sola, a tutta pagina
-/// e senza margini; servono almeno 2 pagine (con una sola, ne aggiunge una).
-EngineResult setCoverPage(Snapshot s, bool on, EngineContext ctx) {
-  final sc = Scene(s, ctx);
-  sc.coverPage = on;
-  if (on && sc.numFrames < 2 && !sc.isReel) {
-    sc.setFramesSilently(2);
-    sc.notice(NoticeKind.coverAddedPage);
-  } else if (on && sc.pageLocked(0)) {
-    sc.notice(NoticeKind.coverPageLocked);
-  } else if (on && sc.joined(0)) {
-    sc.notice(NoticeKind.coverPageJoined);
+  if (sc.layoutMode == mode) {
+    sc.layoutMode = sc.pageMode;
+    sc.notice(NoticeKind.pagesSeparated);
+  } else {
+    sc.layoutSeed = seed ?? CanvasState.newLayoutSeed();
+    sc.layoutMode = mode;
   }
-  if (sc.photos.isNotEmpty) applyAutoLayoutIn(sc, sc.layoutMode);
-  return EngineResult.done(sc);
-}
-
-/// `_on_polaroid_look_changed`: ombra e rilievo dei cartoncini Polaroid (0–100). Cambia solo il disegno:
-/// le foto restano dove sono.
-EngineResult setPolaroidLook(
-  Snapshot s,
-  EngineContext ctx, {
-  int? shadow,
-  int? depth,
-}) {
-  final sc = Scene(s, ctx);
-  final dopo = sc.toSnapshot(
-    canvas: (c) => c.copyWith(
-      polaroidShadow: shadow?.clamp(0, 100),
-      polaroidDepth: depth?.clamp(0, 100),
-    ),
-  );
-  return EngineResult(dopo, notices: sc.notices);
-}
-
-/// Spaziatura (0–80) e margine (0–120): ridispone come gli slider del desktop.
-EngineResult setSpacing(
-  Snapshot s,
-  EngineContext ctx, {
-  int? gap,
-  int? margin,
-}) {
-  final sc = Scene(s, ctx);
-  if (gap != null) sc.gap = gap.clamp(0, 80);
-  if (margin != null) sc.margin = margin.clamp(0, 120);
   relayoutKeep(sc);
   return EngineResult.done(sc);
 }
 
-/// «Una disposizione per ogni pagina» (`chk_per_frame`).
-EngineResult setPerFrame(Snapshot s, bool on, EngineContext ctx) {
-  final sc = Scene(s, ctx);
-  sc.perFrame = on;
-  relayoutKeep(sc);
-  return EngineResult.done(sc);
-}
-
-/// «Foto per pagina» (0 = Auto, massimo 20): `_on_per_page_changed`.
-///
-/// Con [liberaPagineVuote] (scelta dell'app mobile, il desktop non lo fa) le pagine tenute vuote di proposito
-/// (quelle nate da «Pagina nuova», con 0 foto fissate) tornano a ricevere foto: chi sceglie quante foto per pagina
-/// si aspetta che anche la pagina appena aggiunta si riempia.
-EngineResult setPerPage(
-  Snapshot s,
-  int perPage,
-  EngineContext ctx, {
-  bool liberaPagineVuote = false,
-}) {
-  final sc = Scene(s, ctx);
-  sc.perPage = perPage.clamp(0, 20);
-  if (liberaPagineVuote) {
-    for (var i = 0; i < sc.pageCounts.length; i++) {
-      if (sc.pageCounts[i] == 0) sc.pageCounts[i] = null;
+// ---------- Foto e pagine ----------
+/// `_place_in_pages`: porta le foto nelle pagine indicate, {pagina: foto}, in fondo alle foto che ci sono già
+/// (la disposizione poi le mette al loro posto).
+void placeInPages(Scene sc, Map<int, List<PhotoItem>> chunks) {
+  final fw = sc.frameW.toDouble(), fh = sc.frameH.toDouble();
+  var index =
+      sc.photos.values.fold<int>(
+        0,
+        (m, p) => p.layoutIndex > m ? p.layoutIndex : m,
+      ) +
+      1;
+  for (final page in chunks.keys.toList()..sort()) {
+    for (final q in chunks[page]!) {
+      final p = sc.photo(q.uid);
+      sc.put(
+        p.copyWith(
+          rotation: 0.0,
+          x: (page + 0.5) * fw - p.w / 2.0,
+          y: fh / 2.0 - p.h / 2.0,
+          layoutIndex: index++,
+        ),
+      );
     }
-    sc.trimPageLists();
   }
-  relayoutKeep(sc);
+}
+
+/// `_add_photos_to_pages`: foto appena messe sulla tela ([uids]) nella pagina [page]; con [page] null, su una
+/// tela senza altre foto si dividono tra tutte le pagine. Ritorna la pagina usata (null se divise).
+int? addPhotosToPagesIn(Scene sc, List<int> uids, int? page) {
+  final nuove = [
+    for (final u in uids)
+      if (sc.photos[u] != null && !sc.photos[u]!.free) sc.photos[u]!,
+  ];
+  if (nuove.isEmpty) return null;
+  if (sc.canvasMode != null) {
+    applyAutoLayoutIn(sc);
+    return null;
+  }
+  final ids = {for (final p in nuove) p.uid};
+  final altre = sc.layoutPhotos().where((p) => !ids.contains(p.uid));
+  if (page == null && altre.isEmpty && sc.numFrames > 1) {
+    distributeIn(sc, nuove, 0);
+    return null;
+  }
+  final k = (page ?? 0).clamp(0, sc.numFrames - 1);
+  placeInPages(sc, {k: nuove});
+  applyAutoLayoutIn(sc, null, [k]);
+  return k;
+}
+
+/// `_distribute`: divide le foto tra le pagine non bloccate, nell'ordine: [perPage] foto per pagina (le pagine
+/// si calcolano da sole) oppure, con 0, in parti uguali tra le pagine che ci sono. La copertina ne ha una.
+void distributeIn(Scene sc, List<PhotoItem> photos, int perPage) {
+  if (perPage > 0) {
+    final needed = pagePhotoCounts(sc, photos.length, perPage).length;
+    // Restano anche le pagine con testi, forme, foto libere o bloccate
+    final keep = <int>[
+      for (final t in [...sc.canvasTexts(), ...sc.canvasShapes()])
+        sc.pageOf(t) + 1,
+      for (final p in sc.canvasPhotos())
+        if (p.free || p.pageLocked) sc.pageOf(p) + 1,
+      for (var k = 0; k < sc.numFrames; k++)
+        if (sc.pageLocked(k)) k + 1,
+    ];
+    final frames = [
+      1,
+      needed,
+      ...keep.where((p) => p <= sc.maxPages),
+    ].reduce((a, b) => a > b ? a : b);
+    if (frames != sc.numFrames) sc.setFramesSilently(frames);
+  }
+  final counts = pagePhotoCounts(sc, photos.length, perPage);
+  if (counts.length > sc.numFrames) {
+    // Tutte le pagine bloccate o piene: le foto in più vanno in una pagina nuova
+    sc.setFramesSilently(counts.length);
+  }
+  final chunks = <int, List<PhotoItem>>{};
+  var start = 0;
+  for (var page = 0; page < counts.length; page++) {
+    final count = counts[page];
+    if (count > 0) {
+      final fine = start + count < photos.length
+          ? start + count
+          : photos.length;
+      if (start < fine) chunks[page] = photos.sublist(start, fine);
+    }
+    start += count;
+  }
+  placeInPages(sc, chunks);
+  applyAutoLayoutIn(sc);
+}
+
+/// `redistribute_photos`: Tutto il progetto → Ridistribuisci, tutte le foto ordinate di nuovo divise in parti
+/// uguali tra le pagine.
+EngineResult redistributePhotos(
+  Snapshot s,
+  EngineContext ctx, {
+  int perPage = 0,
+}) {
+  final sc = Scene(s, ctx);
+  final photos = sc.layoutPhotos()
+    ..sort((p, q) {
+      final c = sc.photoPage(p).compareTo(sc.photoPage(q));
+      if (c != 0) return c;
+      final d = p.layoutIndex.compareTo(q.layoutIndex);
+      return d != 0 ? d : p.uid.compareTo(q.uid);
+    });
+  if (photos.isEmpty) {
+    sc.notice(NoticeKind.noPhotosToRedistribute);
+    return EngineResult.refused(s, sc);
+  }
+  if (sc.canvasMode != null) {
+    sc.notice(NoticeKind.photosAlreadyAcrossPages);
+    return EngineResult.refused(s, sc);
+  }
+  distributeIn(sc, photos, perPage.clamp(0, 20));
   return EngineResult.done(sc);
 }
 
-/// `shuffle_canvas_photos`: rimescola l'ordine delle foto tenendo posizioni e misure.
-EngineResult shufflePhotos(Snapshot s, EngineContext ctx, {PyRandom? rng}) {
+/// `_clear_page`: Svuota pagina, toglie foto, testi, forme e sottotitoli della pagina [k] (Annulla li riporta).
+EngineResult clearPage(Snapshot s, int k, EngineContext ctx) {
   final sc = Scene(s, ctx);
-  final photos = sc.layoutPhotos();
-  if (photos.length < 2) return EngineResult.refused(s, sc);
+  if (sc.pageLocked(k)) {
+    sc.notice(NoticeKind.pageLocked, [k + 1]);
+    return EngineResult.refused(s, sc);
+  }
+  final inside = [
+    for (final e in sc.allElements())
+      if (sc.pageOf(e) == k && !e.pageLocked) e,
+  ];
+  if (inside.isEmpty) {
+    sc.notice(NoticeKind.pageAlreadyEmpty, [k + 1]);
+    return EngineResult.refused(s, sc);
+  }
+  inside.forEach(sc.remove);
+  return EngineResult.done(sc);
+}
+
+/// `shuffle_canvas_photos`: rimescola l'ordine delle foto della pagina [page] (con il suo gruppo «a cavallo»;
+/// con «A cavallo» o «Scala» su tutto il progetto, di tutta la tela) tenendo posizioni e misure.
+EngineResult shufflePhotos(
+  Snapshot s,
+  EngineContext ctx, {
+  int page = 0,
+  PyRandom? rng,
+}) {
+  final sc = Scene(s, ctx);
+  final List<PhotoItem> photos;
+  if (sc.canvasMode != null) {
+    photos = sc.layoutPhotos();
+  } else {
+    final (a, b) = sc.pageGroup(page);
+    final byPage = sc.layoutPageMap();
+    photos = [for (var f = a; f <= b; f++) ...?byPage[f]];
+  }
+  if (photos.length < 2) {
+    sc.notice(NoticeKind.notEnoughPhotosToShuffle);
+    return EngineResult.refused(s, sc);
+  }
   final slots = [for (final p in photos) _Slot.of(p)];
   // Tutti i posti uguali: nessun ordine diverso è possibile (il desktop qui girerebbe all'infinito)
   if (slots.every((x) => x == slots.first)) return EngineResult.refused(s, sc);
@@ -177,12 +442,13 @@ EngineResult swapPhotos(Snapshot s, int uidA, int uidB, EngineContext ctx) {
   return EngineResult.done(sc);
 }
 
-/// `_toggle_free_selected`: foto libera ↔ foto nella disposizione.
+/// `_toggle_free_selected`: foto libera ↔ foto nella disposizione; si ridispongono le loro pagine.
 EngineResult toggleFree(Snapshot s, List<int> uids, EngineContext ctx) {
   final sc = Scene(s, ctx);
   final photos = [for (final u in uids) ?sc.photos[u]];
   if (photos.isEmpty) return EngineResult.refused(s, sc);
   final makeFree = !photos.every((p) => p.free);
+  final pages = {for (final p in photos) sc.photoPage(p)};
   for (final p in photos) {
     var cur = sc.photo(p.uid).copyWith(free: makeFree);
     if (makeFree) {
@@ -191,34 +457,13 @@ EngineResult toggleFree(Snapshot s, List<int> uids, EngineContext ctx) {
     }
     sc.put(cur);
   }
-  relayoutKeep(sc);
+  relayoutPages(sc, pages);
   return EngineResult.done(sc);
 }
 
 // ---------- Foto spostate da una pagina all'altra ----------
-/// Pagina in cui la disposizione mette ogni foto ordinata: {uid: pagina} (`_photo_pages`).
-Map<int, int> photoPages(Scene sc) {
-  final ordered = sc.layoutPhotos();
-  final pages = <int, int>{};
-  var start = 0;
-  final counts = pagePhotoCounts(sc, ordered.length);
-  for (var f = 0; f < counts.length; f++) {
-    for (var i = start; i < start + counts[f] && i < ordered.length; i++) {
-      pages[ordered[i].uid] = f;
-    }
-    start += counts[f];
-  }
-  return pages;
-}
-
-/// Le foto si dividono per pagina (`_pages_split`).
-bool pagesSplit(Scene sc) =>
-    sc.perFrame &&
-    !LayoutModes.crossPage.contains(sc.layoutMode) &&
-    sc.numFrames > 1;
-
-/// `_move_photos_to_page`: mette le foto in fondo alla pagina [target]; le pagine toccate fissano il loro
-/// nuovo numero di foto, così il prossimo ridisegno non le riporta dov'erano.
+/// `_move_photos_to_page`: mette le foto nella pagina [target] (in fondo alle sue foto) e ridispone solo le
+/// pagine toccate.
 EngineResult movePhotosToPage(
   Snapshot s,
   List<int> uids,
@@ -231,117 +476,103 @@ EngineResult movePhotosToPage(
       : EngineResult.refused(s, sc);
 }
 
-bool movePhotosToPageIn(Scene sc, List<int> uids, int target) {
-  if (!pagesSplit(sc) || !(0 <= target && target < sc.numFrames)) return false;
+bool movePhotosToPageIn(
+  Scene sc,
+  List<int> uids,
+  int target, {
+  bool quiet = false,
+}) {
+  if (sc.canvasMode != null || !(0 <= target && target < sc.numFrames)) {
+    return false;
+  }
   if (sc.pageLocked(target)) {
     sc.notice(NoticeKind.pageLocked, [target + 1]);
     return false;
   }
-  final ordered = sc.layoutPhotos();
-  final current = photoPages(sc);
-  final movers = <int>[
+  final (a, b) = sc.pageGroup(target);
+  final movers = <PhotoItem>[
     for (final u in uids)
-      if (sc.photos[u] != null &&
-          !sc.photos[u]!.free &&
-          (current[u] ?? target) != target)
-        u,
+      if (sc.photos[u] case final p?
+          when !p.free &&
+              !p.pageLocked &&
+              !(a <= sc.photoPage(p) && sc.photoPage(p) <= b))
+        p,
   ];
   if (movers.isEmpty) return false;
-  final byPage = [for (var i = 0; i < sc.numFrames; i++) <int>[]];
-  for (final p in ordered) {
-    if (!movers.contains(p.uid)) {
-      final page = current[p.uid] ?? 0;
-      byPage[page < sc.numFrames - 1 ? page : sc.numFrames - 1].add(p.uid);
-    }
-  }
-  byPage[target].addAll(movers);
-  Scene.padTo(sc.pageCounts, sc.numFrames);
-  for (final f in {for (final u in movers) current[u]!, target}) {
-    sc.pageCounts[f] = byPage[f].length;
-  }
-  sc.trimPageLists();
-  var i = 0;
-  for (final page in byPage) {
-    for (final u in page) {
-      sc.put(sc.photo(u).copyWith(layoutIndex: i++));
-    }
-  }
-  relayoutKeep(sc);
+  final sources = {for (final p in movers) sc.photoPage(p)};
+  placeInPages(sc, {target: movers});
+  applyAutoLayoutIn(sc, null, {...sources, target});
   return true;
 }
 
-/// `_insert_into_page`: foto appena create ([newUids]) in fondo alla pagina [target]; [current] è la
-/// pagina delle foto già ordinate letta prima di crearle (`photoPages`).
-void insertIntoPageIn(
-  Scene sc,
-  List<int> newUids,
-  int target,
-  Map<int, int> current,
-) {
-  final n = sc.numFrames;
-  final byPage = [for (var i = 0; i < n; i++) <int>[]];
-  for (final p in sc.layoutPhotos()) {
-    if (!newUids.contains(p.uid)) {
-      final page = current[p.uid] ?? n - 1;
-      byPage[page < n - 1 ? page : n - 1].add(p.uid);
-    }
-  }
-  byPage[target].addAll(newUids);
-  Scene.padTo(sc.pageCounts, n);
-  sc.pageCounts[target] = byPage[target].length;
-  sc.trimPageLists();
-  var i = 0;
-  for (final page in byPage) {
-    for (final u in page) {
-      sc.put(sc.photo(u).copyWith(layoutIndex: i++));
-    }
-  }
-  relayoutKeep(sc);
-}
-
-/// `_on_photo_dropped`: foto rilasciate (già spostate a mano in [s]) su un'altra pagina: passano a
-/// quella pagina e ci restano. [dragged] sono le foto trascinate.
+/// `_on_photo_dropped`: foto rilasciate (già spostate a mano in [s]) su un'altra pagina: passano a quella pagina
+/// e ci restano. [dragged] sono le foto trascinate, [prima] lo stato all'inizio del trascinamento (da cui si
+/// legge la pagina di partenza di ogni foto).
 ///
 /// Diverso dal desktop: le pagine sistemate a mano ([pagineSistemateAMano]) non si riordinano, e su una di
 /// queste la foto resta dove è stata lasciata.
-EngineResult photosDropped(Snapshot s, List<int> dragged, EngineContext ctx) {
-  final aMano = pagineSistemateAMano(s, ctx, escluse: dragged.toSet());
+EngineResult photosDropped(
+  Snapshot s,
+  List<int> dragged,
+  EngineContext ctx, {
+  required Snapshot prima,
+}) {
   final sc = Scene(s, ctx);
+  if (sc.canvasMode != null) return EngineResult(s);
+  final origine = Scene(prima, ctx);
   final photos = [
     for (final u in dragged)
-      if (sc.photos[u] != null && !sc.photos[u]!.free) sc.photos[u]!,
+      if (sc.photos[u] case final p? when !p.free) p,
   ];
-  final locked = [
-    for (final p in photos)
-      if (sc.pageLocked(sc.pageOf(p))) sc.pageOf(p),
-  ];
-  if (locked.isNotEmpty) {
-    // Su una pagina bloccata non entra niente: la foto torna al suo posto
-    relayoutKeep(sc);
-    ripristinaPagine(sc, s, aMano, tranne: dragged.toSet());
-    sc.notice(NoticeKind.pageLocked, [locked[0] + 1]);
-    return EngineResult.done(sc);
-  }
-  if (!pagesSplit(sc)) return EngineResult(s);
-  final current = photoPages(sc);
-  final group = <int, (int, int)>{
-    for (final g in sc.seamGroups())
-      for (var f = g.$1; f <= g.$2; f++) f: g,
-  };
-  final targets = <int, List<int>>{};
+  if (photos.isEmpty) return EngineResult(s);
+  // Pagine già sistemate a mano prima del trascinamento
+  final aMano = pagineSistemateAMano(prima, ctx, escluse: dragged.toSet());
+  final n = sc.numFrames;
+  final sources = <int>{}, targets = <int>{};
+  final back = <int, List<PhotoItem>>{};
+  var lockedHit = 0;
   for (final p in photos) {
     final page = sc.pageOf(p);
-    // Dentro lo stesso gruppo «a cavallo» la foto non cambia pagina
-    if (0 <= page &&
-        page < sc.numFrames &&
-        group[page] != group[current[p.uid] ?? page]) {
-      targets.putIfAbsent(page, () => []).add(p.uid);
+    final q = origine.photos[p.uid];
+    final old = q == null ? page : origine.pageOf(q);
+    if (!(0 <= page && page < n) || !(0 <= old && old < n)) {
+      continue; // Lasciata fuori dalla tela: resta dov'è
     }
+    if (sc.pageGroup(page) == sc.pageGroup(old)) {
+      continue; // Stessa pagina (o stesso gruppo «a cavallo»): la foto resta dove l'hai messa
+    }
+    if (sc.pageLocked(page)) {
+      // Su una pagina bloccata non entra niente: torna indietro
+      back.putIfAbsent(old, () => []).add(p);
+      lockedHit = page;
+      continue;
+    }
+    sources.add(old);
+    targets.add(page);
+    final ultimo = sc.photos.values.fold<int>(
+      0,
+      (m, x) => x.layoutIndex > m ? x.layoutIndex : m,
+    );
+    sc.put(
+      sc.photo(p.uid).copyWith(layoutIndex: ultimo + 1),
+    ); // In fondo alla pagina
   }
-  for (final e in targets.entries) {
-    movePhotosToPageIn(sc, e.value, e.key);
+  if (back.isNotEmpty) {
+    placeInPages(sc, back);
+    sources.addAll(back.keys);
   }
-  if (targets.isNotEmpty) ripristinaPagine(sc, s, aMano);
+  if (sources.isEmpty && targets.isEmpty) return EngineResult(s);
+  applyAutoLayoutIn(sc, null, {...sources, ...targets});
+  ripristinaPagine(
+    sc,
+    s,
+    aMano,
+    tranne: {
+      for (final l in back.values)
+        for (final p in l) p.uid,
+    },
+  );
+  if (back.isNotEmpty) sc.notice(NoticeKind.pageLocked, [lockedHit + 1]);
   return EngineResult.done(sc);
 }
 
@@ -349,7 +580,9 @@ EngineResult photosDropped(Snapshot s, List<int> dragged, EngineContext ctx) {
 
 /// Pagine dove almeno una foto della disposizione non sta dove la metterebbe la disposizione: spostata,
 /// ridimensionata, ruotata o ritagliata a mano. Le foto [escluse] non contano (per esempio quelle appena
-/// trascinate). Le foto libere e le pagine bloccate non contano mai: la disposizione non le tocca.
+/// trascinate). Le foto libere e le pagine bloccate non contano mai: la disposizione non le tocca. Nemmeno le
+/// pagine unite «a cavallo»: lì le foto cambiano pagina passando la giunzione, e ridisporre di nuovo può
+/// riordinarle anche senza ritocchi.
 Set<int> pagineSistemateAMano(
   Snapshot s,
   EngineContext ctx, {
@@ -363,7 +596,9 @@ Set<int> pagineSistemateAMano(
   for (final p in sc.layoutPhotos()) {
     final q = prima[p.uid];
     if (q == null || escluse.contains(p.uid)) continue;
-    if (!_stessaGeometria(p, q)) pagine.add(sc.pageOf(q));
+    final k = sc.pageOf(q);
+    if (sc.pageGroup(k).$1 != sc.pageGroup(k).$2) continue;
+    if (!_stessaGeometria(p, q)) pagine.add(k);
   }
   return pagine;
 }

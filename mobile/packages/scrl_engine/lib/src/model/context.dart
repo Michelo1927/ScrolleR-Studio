@@ -67,23 +67,38 @@ enum NoticeKind {
   /// Ci sono pagine bloccate: niente cambio di formato.
   lockedPagesNoResize,
 
-  /// Pagine scelte a mano: «Foto per pagina» torna su Auto.
-  perPageBackToAuto,
-
   /// Con «A cavallo» le scelte per singola pagina non valgono.
   seamIgnoresPageSettings,
 
   /// Con «Scala» le scelte per singola pagina non valgono.
   stairIgnoresPageSettings,
 
-  /// La copertina ha bisogno di almeno 2 pagine: ne è stata aggiunta una.
-  coverAddedPage,
+  /// Pagine di nuovo separate, ognuna con la sua disposizione (args: facoltativo, la pagina scelta da 1).
+  pagesSeparated,
 
-  /// La pagina 1 è bloccata: la copertina vale quando la si sblocca.
-  coverPageLocked,
+  /// Copertina: le altre foto della pagina sono passate alla pagina dopo (args: foto, pagina da 1).
+  coverMovedPhotos,
 
-  /// La pagina 1 è «a cavallo» con la 2: la copertina vale quando si separano.
-  coverPageJoined,
+  /// La copertina vale per una pagina sola: le pagine sono tornate alla griglia.
+  coverOnlyOnePage,
+
+  /// Ridistribuisci: non ci sono foto da dividere tra le pagine.
+  noPhotosToRedistribute,
+
+  /// Con «A cavallo» o «Scala» le foto attraversano già tutte le pagine.
+  photosAlreadyAcrossPages,
+
+  /// La pagina è già vuota (args: pagina, da 1).
+  pageAlreadyEmpty,
+
+  /// Nella pagina ci sono meno di due foto da rimescolare.
+  notEnoughPhotosToShuffle,
+
+  /// Le pagine che restano sono tutte bloccate: non c'è posto per le foto delle pagine tolte.
+  remainingPagesLocked,
+
+  /// Le foto delle pagine tolte sono passate in un'altra pagina (args: foto, pagina da 1).
+  removedPagesPhotosMoved,
 
   /// I video non possono stare a cavallo tra due pagine.
   videoKeptInPage,

@@ -26,18 +26,39 @@ const double goldenShare = 0.618;
 /// Albero: foto massime in una ricerca; oltre, l'area si divide prima a metà (`TREE_MAX`).
 const int treeMax = 20;
 
-/// `apply_auto_layout(mode)`.
-void applyAutoLayoutIn(Scene sc, String mode) {
+/// `apply_auto_layout(mode, pages)`: ridispone le foto; ognuna resta nella pagina in cui si trova, e ogni pagina
+/// usa le sue impostazioni. [mode]: disposizione comune a tutte le pagine (null = quella di adesso). [pages]: solo
+/// queste pagine, con il loro gruppo «a cavallo» (null = tutte).
+void applyAutoLayoutIn(Scene sc, [String? mode, Iterable<int>? pages]) {
+  if (mode != null) {
+    sc.layoutMode = mode;
+    if (!LayoutModes.crossPage.contains(mode)) sc.pageMode = mode;
+  }
   final photos = sc.layoutPhotos();
   if (photos.isEmpty) return;
-  sc.layoutMode = mode;
-  final rng = PyRandom(sc.layoutSeed);
-  final gap = sc.gap.toDouble();
-  final margin = sc.margin.toDouble();
+  final cross = sc.canvasMode;
+  // «A cavallo» e «Scala» attraversano tutte le pagine
+  if (cross != null) pages = null;
+  var byPage = cross != null
+      ? <int, List<PhotoItem>>{}
+      : sc.layoutPageMap(photos);
+  final wanted = pages?.toSet();
+  var groups = [
+    for (final g in sc.seamGroups())
+      if (!sc.pageLocked(g.$1) &&
+          (wanted == null || wanted.any((f) => g.$1 <= f && f <= g.$2)))
+        g,
+  ];
+  final todo = cross != null
+      ? photos
+      : [
+          for (final (a, b) in groups)
+            for (var f = a; f <= b; f++) ...?byPage[f],
+        ];
 
   // Il bordo bianco "Polaroid" aggiunto in automatico (progetti vecchi) e le cornici Polaroid e Pellicola
   // si tolgono: le rimettono quelle disposizioni dove servono
-  for (final p in photos) {
+  for (final p in todo) {
     final cur = sc.photo(p.uid);
     if (cur.autoBorder) {
       sc.put(cur.copyWith(borderWidth: 0.0, autoBorder: false));
@@ -47,20 +68,18 @@ void applyAutoLayoutIn(Scene sc, String mode) {
   }
 
   final ctx = sc.ctx;
-  if (mode == LayoutModes.seam) {
-    final need = sc.coverPage
-        ? 3
-        : 2; // Con la copertina, la pagina 1 non conta
-    if (sc.numFrames < need && sc.maxPages > 1) {
+  if (cross == LayoutModes.seam) {
+    if (sc.numFrames < 2 && !sc.isReel) {
       // "A cavallo" richiede almeno 2 pagine: le aggiunge e ricorda quante ce n'erano prima
       // (non in un reel, che ha una pagina sola)
-      final frames = math.max(2, pyCeilDiv(photos.length, 4)) + need - 2;
+      final frames = math.max(2, pyCeilDiv(photos.length, 4));
       ctx.seamAddedFrames = (sc.numFrames, frames);
       sc.setFramesSilently(frames);
       sc.notice(NoticeKind.seamAddedPages, [frames]);
     }
   } else if (ctx.seamAddedFrames != null) {
     // Si lascia "A cavallo": ripristina il numero di pagine originale, se non è stato cambiato a mano
+    // (e se non toglie pagine bloccate)
     final (before, added) = ctx.seamAddedFrames!;
     ctx.seamAddedFrames = null;
     var lockedAfter = false;
@@ -69,145 +88,141 @@ void applyAutoLayoutIn(Scene sc, String mode) {
     }
     if (sc.numFrames == added && !lockedAfter) {
       sc.setFramesSilently(before);
+      byPage = sc.layoutPageMap(
+        photos,
+      ); // Le foto delle pagine tolte vanno nell'ultima
+      groups = [
+        for (final g in sc.seamGroups())
+          if (!sc.pageLocked(g.$1)) g,
+      ];
       sc.notice(NoticeKind.seamRestoredPages, [before]);
     }
   }
   final fw = sc.frameW.toDouble();
-  if (LayoutModes.crossPage.contains(mode)) {
-    // Tutta la tela continua («A cavallo» o «Scala»), saltando le pagine bloccate e la copertina
-    var resto = photos;
-    if (coverActive(sc)) {
-      _placeCover(sc, resto[0]);
-      resto = resto.sublist(1);
-    }
-    for (final (run, chunk) in _freeStretches(sc, resto)) {
+  if (cross != null) {
+    // Tutta la tela continua, saltando le pagine bloccate
+    final gap = sc.gap.toDouble();
+    final margin = sc.margin.toDouble();
+    for (final (run, chunk) in _freeStretches(sc, photos)) {
       final (a, b) = run;
       final area = _safeRect(
         _pagesRect(sc, a, b).adjusted(margin, margin, -margin, -margin),
       );
       final seams = [for (var k = a + 1; k <= b; k++) k * fw];
-      if (mode == LayoutModes.stair) {
+      if (cross == LayoutModes.stair) {
         _layoutStair(sc, chunk, area, seams);
       } else {
         _layoutSeam(sc, chunk, area, gap, seams);
       }
     }
-  } else {
-    final perPage = sc.perPage;
-    if (sc.perFrame && perPage > 0) {
-      // Numero fisso di foto per pagina: le pagine si adeguano (tenendo quelle con testi e forme)
-      final needed = pagePhotoCounts(sc, photos.length).length;
-      final textPages = <int>[
-        for (final t in [...sc.canvasTexts(), ...sc.canvasShapes()])
-          sc.pageOf(t) + 1,
-        for (final p in sc.canvasPhotos())
-          if (p.free || p.pageLocked) sc.pageOf(p) + 1,
-        for (var k = 0; k < sc.numFrames; k++)
-          if (sc.pageLocked(k)) k + 1,
-      ];
-      final frames = [
-        1,
-        needed,
-        ...textPages.where((p) => p <= sc.maxPages),
-      ].reduce(math.max);
-      if (frames != sc.numFrames) sc.setFramesSilently(frames);
-    }
-    if (sc.perFrame) {
-      final counts = pagePhotoCounts(sc, photos.length);
-      if (counts.length > sc.numFrames) {
-        // Tutte le pagine bloccate o piene: le foto in più vanno in una pagina nuova
-        sc.setFramesSilently(counts.length);
-        sc.notice(NoticeKind.addedPageForPhotos);
-      }
-      final chunks = <List<PhotoItem>>[];
-      var start = 0;
-      for (final count in counts) {
-        chunks.add(
-          photos.sublist(
-            math.min(start, photos.length),
-            math.min(start + count, photos.length),
-          ),
-        );
-        start += count;
-      }
-      final cover = coverActive(sc);
-      for (final (first, last) in sc.seamGroups()) {
-        final chunk = <PhotoItem>[
-          for (var f = first; f < math.min(last + 1, chunks.length); f++)
-            ...chunks[f],
-        ];
-        if (chunk.isEmpty) continue;
-        if (cover && first == 0) {
-          // Una foto sola (la pagina 1 ne riceve una)
-          for (final p in chunk) {
-            _placeCover(sc, p);
-          }
-          continue;
-        }
-        final frameRect = Rect(
-          first * fw,
-          0,
-          (last - first + 1) * fw,
-          sc.frameH.toDouble(),
-        );
-        final area = _safeRect(
-          frameRect.adjusted(margin, margin, -margin, -margin),
-        );
-        if (last > first) {
-          // Pagine unite «a cavallo»: righe continue che attraversano solo le loro giunzioni
-          _layoutSeam(sc, chunk, area, gap, [
-            for (var k = first + 1; k <= last; k++) k * fw,
-          ]);
-          continue;
-        }
-        // Una pagina può avere la sua disposizione
-        final own = first < sc.pageLayouts.length
-            ? sc.pageLayouts[first]
-            : null;
-        if (own != null) {
-          _layoutInRect(sc, own.mode, chunk, area, gap, rng, own.style);
-        } else {
-          _layoutInRect(sc, mode, chunk, area, gap, rng);
-        }
+    return;
+  }
+  for (final (a, b) in groups) {
+    final chunk = [for (var f = a; f <= b; f++) ...?byPage[f]];
+    if (chunk.isEmpty) continue;
+    // Ogni pagina ha le sue impostazioni (`_page_settings`): quelle proprie o quelle comuni
+    final s = pageSettings(sc, a);
+    final rect = _pagesRect(sc, a, b);
+    if (b > a) {
+      // Pagine unite «a cavallo»: righe continue che attraversano solo le loro giunzioni
+      final area = _safeRect(
+        rect.adjusted(s.margin, s.margin, -s.margin, -s.margin),
+      );
+      _layoutSeam(sc, chunk, area, s.gap, [
+        for (var k = a + 1; k <= b; k++) k * fw,
+      ]);
+    } else if (s.mode == LayoutModes.cover) {
+      if (chunk.length == 1) {
+        _placeCover(sc, chunk[0], a);
+      } else {
+        _layoutGrid(
+          sc,
+          chunk,
+          rect,
+          0.0,
+        ); // Più foto: a tutta pagina, senza spazi
       }
     } else {
-      // Tela continua, saltando le pagine bloccate e la copertina
-      var resto = photos;
-      if (coverActive(sc)) {
-        _placeCover(sc, resto[0]);
-        resto = resto.sublist(1);
-      }
-      for (final (run, chunk) in _freeStretches(sc, resto)) {
-        final (a, b) = run;
-        final area = _safeRect(
-          _pagesRect(sc, a, b).adjusted(margin, margin, -margin, -margin),
-        );
-        _layoutInRect(sc, mode, chunk, area, gap, rng);
-      }
+      // Ogni pagina ha il suo caso: rifarne una non cambia le altre
+      final pageRng = PyRandom.fromString('${s.seed ?? sc.layoutSeed}-$a');
+      final area = _safeRect(
+        rect.adjusted(s.margin, s.margin, -s.margin, -s.margin),
+      );
+      _layoutInRect(sc, s.mode, chunk, area, s.gap, pageRng, s.style);
+    }
+  }
+  // L'ordine delle foto segue le pagine: la prima foto di ogni pagina è la sua prima
+  final ordered = [for (final p in photos) sc.photo(p.uid)]
+    ..sort((p, q) {
+      final c = sc.photoPage(p).compareTo(sc.photoPage(q));
+      if (c != 0) return c;
+      final d = p.layoutIndex.compareTo(q.layoutIndex);
+      return d != 0 ? d : p.uid.compareTo(q.uid);
+    });
+  for (var i = 0; i < ordered.length; i++) {
+    if (ordered[i].layoutIndex != i) {
+      sc.put(ordered[i].copyWith(layoutIndex: i));
     }
   }
 }
 
-/// `_relayout_keep`: ridispone con la disposizione attuale, se ci sono foto.
+/// `_relayout_keep`: ridispone tutte le pagine (ognuna con le sue impostazioni), se ci sono foto.
 void relayoutKeep(Scene sc) {
-  if (sc.photos.isNotEmpty) applyAutoLayoutIn(sc, sc.layoutMode);
+  if (sc.photos.isNotEmpty) applyAutoLayoutIn(sc);
 }
 
-/// La copertina vale con almeno 2 pagine, se la pagina 1 non è bloccata né «a cavallo» (`_cover_active`).
-bool coverActive(Scene sc) =>
-    sc.coverPage &&
-    !sc.isReel &&
-    sc.numFrames >= 2 &&
-    !sc.pageLocked(0) &&
-    !sc.joined(0);
+/// `_relayout_pages`: ridispone solo queste pagine (con il loro gruppo «a cavallo»), se ci sono foto.
+void relayoutPages(Scene sc, Iterable<int> pages) {
+  if (sc.photos.isNotEmpty) applyAutoLayoutIn(sc, null, pages);
+}
 
-/// Pagina che la disposizione non riempie: bloccata, o la copertina, che ha la sua foto (`_page_reserved`).
-bool pageReserved(Scene sc, int k) =>
-    sc.pageLocked(k) || (k == 0 && coverActive(sc));
+/// La foto di copertina: tutta la pagina [page], senza margini (`_place_cover`).
+void _placeCover(Scene sc, PhotoItem p, int page) => _place(
+  sc,
+  p,
+  (page * sc.frameW).toDouble(),
+  0.0,
+  sc.frameW.toDouble(),
+  sc.frameH.toDouble(),
+);
 
-/// La foto di copertina: tutta la pagina 1, senza margini (`_place_cover`).
-void _placeCover(Scene sc, PhotoItem p) =>
-    _place(sc, p, 0.0, 0.0, sc.frameW.toDouble(), sc.frameH.toDouble());
+/// Impostazioni in uso nella pagina [k] (`_page_settings`): le sue, oppure quelle comuni a tutte le pagine.
+/// [style] è null quando la pagina usa lo stile comune della sua disposizione.
+({
+  String mode,
+  String? style,
+  double gap,
+  double margin,
+  int shadow,
+  int depth,
+  int? seed,
+})
+pageSettings(Scene sc, int k) {
+  final own = 0 <= k && k < sc.pageLayouts.length ? sc.pageLayouts[k] : null;
+  final style = own?.style;
+  return (
+    mode: own?.mode ?? sc.defaultPageMode,
+    // Uno stile vuoto vale come assente: la disposizione usa quello comune
+    style: style != null && style.isNotEmpty ? style : null,
+    gap: own?.gap ?? sc.gap.toDouble(),
+    margin: own?.margin ?? sc.margin.toDouble(),
+    shadow: own?.shadow ?? sc.polaroidShadow,
+    depth: own?.depth ?? sc.polaroidDepth,
+    seed: own?.seed,
+  );
+}
+
+/// Stile in uso nella pagina [k] per la sua disposizione: il suo oppure quello comune (`_page_settings`).
+String? pageStyle(Scene sc, int k) {
+  final s = pageSettings(sc, k);
+  return s.style ??
+      switch (s.mode) {
+        LayoutModes.mosaic => sc.mosaicStyle,
+        LayoutModes.film => sc.filmStyle,
+        LayoutModes.tree => sc.treeStyle,
+        _ => null,
+      };
+}
 
 Rect _pagesRect(Scene sc, int first, int last) {
   final fw = sc.frameW.toDouble();
@@ -224,7 +239,7 @@ List<((int, int), List<PhotoItem>)> _freeStretches(
   var runs = <(int, int)>[];
   int? start;
   for (var k = 0; k <= n; k++) {
-    final free = k < n && !pageReserved(sc, k);
+    final free = k < n && !sc.pageLocked(k);
     if (free && start == null) {
       start = k;
     } else if (!free && start != null) {
@@ -250,23 +265,24 @@ List<((int, int), List<PhotoItem>)> _freeStretches(
   return out;
 }
 
-/// Quante foto vanno in ogni pagina, nell'ordine delle pagine (`_page_photo_counts`). La copertina ne ha una.
-List<int> pagePhotoCounts(Scene sc, int n) {
-  final fixed = sc.pageCounts;
-  final perPage = sc.perPage;
-  final cover = coverActive(sc);
-
+/// Quante foto vanno in ogni pagina per dividerne [n] (Ridistribuisci, `_page_photo_counts`): [perPage] per
+/// pagina oppure, con 0, in parti uguali tra le pagine che ci sono. Le pagine bloccate non ne ricevono, una
+/// copertina ne ha una.
+List<int> pagePhotoCounts(Scene sc, int n, [int perPage = 0]) {
   int? fixedAt(int i) {
     if (sc.pageLocked(i)) return 0; // Pagina bloccata: non riceve altre foto
-    if (i == 0 && cover) return 1;
-    return i < fixed.length ? fixed[i] : null;
+    if (sc.pageGroup(i) == (i, i) &&
+        pageSettings(sc, i).mode == LayoutModes.cover) {
+      return 1;
+    }
+    return null;
   }
 
   void putExtra(List<int> counts, int extra) {
     // Le foto in più vanno nell'ultima pagina non bloccata, altrimenti in una pagina nuova
     final free = [
       for (var i = 0; i < counts.length; i++)
-        if (!pageReserved(sc, i)) i,
+        if (!sc.pageLocked(i)) i,
     ];
     if (free.isNotEmpty) {
       counts[free.last] += extra;

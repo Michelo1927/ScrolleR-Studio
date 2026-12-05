@@ -917,7 +917,12 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
       _ctrl.conferma();
       return;
     }
-    final r = photosDropped(bozza, uids, _sessione.ctx);
+    final r = photosDropped(
+      bozza,
+      uids,
+      _sessione.ctx,
+      prima: _stato.cronologia.current,
+    );
     _ctrl.conferma(r.snapshot, r.notices);
     // La pagina può essere cambiata (foto rilasciata su un'altra pagina): la vista la segue
     _animaA(_pos.round());

@@ -12,11 +12,15 @@
   "margin": 24,
   "per_frame": true,
   "per_page": 0,
-  "page_counts": [],
+  "page_counts": [
+   1,
+   1
+  ],
   "page_layouts": [],
   "page_seams": [],
   "page_locks": [],
   "layout_mode": "grid",
+  "page_mode": "grid",
   "mosaic_style": "auto",
   "film_style": "auto",
   "tree_style": "balanced",
@@ -30,6 +34,7 @@
   "bg_blur_path": "",
   "bg_blur_amount": 50,
   "bg_dim": 15,
+  "page_bgs": [],
   "page_numbers": false,
   "page_number_format": "slash",
   "page_number_pos": "bc",
@@ -43,7 +48,7 @@
  "library": [],
  "items": [
   {
-   "uid": 22454,
+   "uid": 27,
    "path": "foto_01.png",
    "x": 24.0,
    "y": 24.0,
@@ -51,7 +56,7 @@
    "h": 1392.0,
    "rotation": 0.0,
    "z": 1.0,
-   "layout_index": 1,
+   "layout_index": 0,
    "inner_zoom": 1.0,
    "pan_x": 0.0,
    "pan_y": 0.0,
@@ -98,7 +103,7 @@
    "rel": "foto_01.png"
   },
   {
-   "uid": 22455,
+   "uid": 28,
    "path": "foto_02.png",
    "x": 1104.0,
    "y": 24.0,
@@ -106,7 +111,7 @@
    "h": 1392.0,
    "rotation": 0.0,
    "z": 2.0,
-   "layout_index": 2,
+   "layout_index": 1,
    "inner_zoom": 1.0,
    "pan_x": 0.0,
    "pan_y": 0.0,
@@ -153,7 +158,7 @@
    "rel": "foto_02.png"
   },
   {
-   "uid": 22456,
+   "uid": 29,
    "path": "video_prova.mp4",
    "x": 1350.0,
    "y": 300.0,
@@ -161,7 +166,7 @@
    "h": 720.0,
    "rotation": 0.0,
    "z": 3.0,
-   "layout_index": 3,
+   "layout_index": 2,
    "inner_zoom": 1.0,
    "pan_x": 0.0,
    "pan_y": 0.0,
@@ -217,7 +222,7 @@
  "shapes": [],
  "captions": [
   {
-   "uid": 834,
+   "uid": 10,
    "text": "",
    "x": 1163.6,
    "y": 1013.52,
@@ -241,7 +246,7 @@
    "page_locked": false,
    "group": 0,
    "kind": "caption",
-   "video_uid": 22456,
+   "video_uid": 29,
    "lang": "it",
    "tr_lang": "en",
    "wrap_w": 864.0,

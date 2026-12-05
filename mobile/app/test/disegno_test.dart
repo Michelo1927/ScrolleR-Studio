@@ -27,7 +27,7 @@ class _Risorse implements RisorseDisegno {
   bool mancante(PhotoItem p) => !immagini.containsKey(p.path);
 
   @override
-  ui.Image? get sfondoSfocato => null;
+  ui.Image? sfondoSfocato(Sfondo bg) => null;
 
   @override
   ui.Image? get grana => null;
@@ -188,5 +188,49 @@ void main() {
     final n = (fw ~/ 2) * (fh ~/ 2);
     expect(somma / (n * 3), lessThan(1.5));
     expect(diversi / n, lessThan(0.005));
+  });
+
+  test('sfondo proprio della pagina (page_bgs) sopra quello comune', () async {
+    // Pagina 1 con lo sfondo comune (sfumatura), pagina 2 con una tinta sua: come `paint_canvas_background`
+    final s = Snapshot.fromJson({
+      'canvas': {
+        'frame_w': 40,
+        'frame_h': 30,
+        'num_frames': 2,
+        'bg_mode': 'gradient',
+        'bg_color': '#ffff0000',
+        'bg_color2': '#ff0000ff',
+        'bg_direction': 'horizontal',
+        'page_bgs': [
+          null,
+          {'mode': 'solid', 'color': '#ff00ff00', 'blur_path': ''},
+        ],
+      },
+      'items': <Object?>[],
+    });
+    Future<Uint8List> pagina(int k) async {
+      final rec = ui.PictureRecorder();
+      disegnaPagina(
+        ui.Canvas(rec),
+        s,
+        k,
+        _Risorse(const {}),
+        const OpzioniDisegno(testi: testi, esportazione: true),
+      );
+      return _pixel(await rec.endRecording().toImage(40, 30));
+    }
+
+    List<int> punto(Uint8List px, int x, int y) => [
+      for (var c = 0; c < 4; c++) px[(y * 40 + x) * 4 + c],
+    ];
+    final prima = await pagina(0);
+    final seconda = await pagina(1);
+    expect(punto(seconda, 5, 5), [0, 255, 0, 255]);
+    expect(punto(seconda, 35, 25), [0, 255, 0, 255]);
+    // La sfumatura comune attraversa tutta la tela: la pagina 1 ne ha la prima metà (dal rosso verso il viola)
+    final sinistra = punto(prima, 0, 15), destra = punto(prima, 39, 15);
+    expect(sinistra[0], greaterThan(240));
+    expect(destra[0], inInclusiveRange(110, 145));
+    expect(destra[2], inInclusiveRange(110, 145));
   });
 }

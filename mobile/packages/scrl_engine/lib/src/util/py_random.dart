@@ -4,6 +4,10 @@
 /// allo stesso modo. Semina da intero come `random.seed(int)` (chiave = blocchi da 32 bit di |seme|).
 library;
 
+import 'dart:convert';
+
+import 'sha512.dart';
+
 class PyRandom {
   static const int _n = 624;
   static const int _m = 397;
@@ -14,6 +18,31 @@ class PyRandom {
 
   PyRandom(int seme) {
     seed(seme);
+  }
+
+  /// `random.Random("testo")`: semina da un testo, come fa il desktop per il caso di ogni pagina.
+  PyRandom.fromString(String seme) {
+    seedString(seme);
+  }
+
+  /// `random.seed(testo)` (versione 2): l'intero big endian dei byte UTF-8 del testo seguiti dal loro SHA-512,
+  /// poi diviso in blocchi da 32 bit partendo dai meno significativi.
+  void seedString(String seme) {
+    final byte = utf8.encode(seme);
+    final tutti = [...byte, ...sha512(byte)];
+    final chiave = <int>[];
+    for (var fine = tutti.length; fine > 0; fine -= 4) {
+      var v = 0;
+      for (var i = fine - 4 < 0 ? 0 : fine - 4; i < fine; i++) {
+        v = (v << 8) | tutti[i];
+      }
+      chiave.add(v);
+    }
+    // Gli zeri in testa non contano nell'intero di Python
+    while (chiave.length > 1 && chiave.last == 0) {
+      chiave.removeLast();
+    }
+    _initByArray(chiave);
   }
 
   /// `random.seed(seme)` con un intero.

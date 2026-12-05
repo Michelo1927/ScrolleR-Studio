@@ -2,8 +2,8 @@
 /// elimina, sposta, riordina, blocca, unisci «a cavallo», disposizione e numero di foto di una pagina.
 ///
 /// Ogni operazione sposta gli elementi di `frame_w` e tiene allineate le quattro liste per pagina
-/// (`page_counts`, `page_layouts`, `page_seams`, `page_locks`). Le conferme (es. «Eliminare la pagina?»)
-/// spettano all'app, prima di chiamare il motore.
+/// (`page_layouts`, `page_seams`, `page_locks`, `page_bgs`). Come nel desktop 1.15 ogni foto appartiene alla
+/// pagina in cui si trova: niente conferme, si riprende con Annulla.
 library;
 
 import '../layout/layout.dart';
@@ -19,6 +19,16 @@ import '../model/snapshot.dart';
 int pageOf(Snapshot s, CanvasElement e, EngineContext ctx) =>
     Scene(s, ctx).pageOf(e);
 
+/// `_apply_targets("page")`: vero per gli elementi che stanno nella stessa pagina di [e] (dal loro centro).
+bool Function(CanvasElement) nellaPaginaDi(
+  Snapshot s,
+  CanvasElement e,
+  EngineContext ctx,
+) {
+  final k = pageOf(s, e, ctx);
+  return (x) => pageOf(s, x, ctx) == k;
+}
+
 /// Elementi che stanno nella pagina [k] (per chiedere conferma prima di eliminarla).
 List<CanvasElement> elementsInPage(Snapshot s, int k, EngineContext ctx) {
   final sc = Scene(s, ctx);
@@ -31,20 +41,25 @@ List<CanvasElement> elementsInPage(Snapshot s, int k, EngineContext ctx) {
 /// `_insert_page_at`: pagina vuota in posizione [i] (0 = all'inizio); le pagine da [i] in poi scorrono a destra.
 EngineResult insertPageAt(Snapshot s, int i, EngineContext ctx) {
   final sc = Scene(s, ctx);
+  return insertPageAtIn(sc, i)
+      ? EngineResult.done(sc)
+      : EngineResult.refused(s, sc);
+}
+
+bool insertPageAtIn(Scene sc, int i) {
   final n = sc.numFrames;
   if (n >= sc.maxPages) {
     sc.notice(
       sc.maxPages == 1 ? NoticeKind.reelSinglePage : NoticeKind.maxPages,
       [n],
     );
-    return EngineResult.refused(s, sc);
+    return false;
   }
-  final inside = sc.joined(
-    i - 1,
-  ); // Pagina nuova in mezzo a un gruppo «a cavallo»: ne fa parte
+  // Pagina nuova in mezzo a un gruppo «a cavallo»: ne fa parte
+  final inside = sc.joined(i - 1);
   if (inside && sc.pageLocked(i - 1)) {
     sc.notice(NoticeKind.seamPagesLocked, [i + 1]);
-    return EngineResult.refused(s, sc);
+    return false;
   }
   final fw = sc.frameW.toDouble();
   for (final it in sc.allElements()) {
@@ -57,15 +72,10 @@ EngineResult insertPageAt(Snapshot s, int i, EngineContext ctx) {
     Scene.padTo(sc.pageSeams, i + 1);
     sc.pageSeams[i] = true;
   }
-  if (sc.photos.isNotEmpty) {
-    // La pagina nuova resta vuota (copertina, testo…): il prossimo ridisegno non ci sposta foto
-    Scene.padTo(sc.pageCounts, i + 1);
-    sc.pageCounts[i] = 0;
-  }
-  ctx.seamAddedFrames = null;
+  sc.ctx.seamAddedFrames = null;
   sc.setFramesSilently(n + 1);
-  if (inside) relayoutKeep(sc);
-  return EngineResult.done(sc);
+  if (inside) relayoutPages(sc, [i]);
+  return true;
 }
 
 /// `_insert_page_after`.
@@ -73,8 +83,8 @@ EngineResult insertPageAfter(Snapshot s, int k, EngineContext ctx) =>
     insertPageAt(s, k + 1, ctx);
 
 /// `_duplicate_page`: copia la pagina [k] subito dopo di lei, con elementi e impostazioni della pagina.
-/// Con una disposizione per ogni pagina le foto copiate restano nella disposizione della pagina nuova;
-/// con la tela continua diventano foto libere, così la copia resta identica.
+/// Le foto copiate restano nella disposizione della pagina nuova; con «A cavallo» o «Scala» su tutta la tela (o
+/// da pagine «a cavallo») diventano foto libere, così la copia resta identica.
 EngineResult duplicatePage(Snapshot s, int k, EngineContext ctx) {
   final sc = Scene(s, ctx);
   final n = sc.numFrames;
@@ -90,8 +100,7 @@ EngineResult duplicatePage(Snapshot s, int k, EngineContext ctx) {
     sc.notice(NoticeKind.seamPageLocked, [k + 1]);
     return EngineResult.refused(s, sc);
   }
-  final split = pagesSplit(sc);
-  final current = split ? photoPages(sc) : <int, int>{};
+  final split = sc.canvasMode == null && !sc.joined(k) && !sc.joined(k - 1);
   final inside = [
     for (final it in sc.allElements())
       if (sc.pageOf(it) == k) it,
@@ -103,10 +112,9 @@ EngineResult duplicatePage(Snapshot s, int k, EngineContext ctx) {
   }
   for (final values in sc.pageLists) {
     if (k < values.length) {
-      values.insert(
-        k + 1,
-        values[k],
-      ); // Valori immutabili: la copia è implicita
+      // Valori immutabili (gli sfondi si copiano): la copia è implicita
+      final v = values[k];
+      values.insert(k + 1, v is Map ? Map<String, Object?>.of(v.cast()) : v);
     }
   }
   if (k + 1 < sc.pageLocks.length) {
@@ -118,7 +126,6 @@ EngineResult duplicatePage(Snapshot s, int k, EngineContext ctx) {
 
   final firstGroup = sc.newGroupId();
   final groups = <int, int>{};
-  final copies = <int>{};
   final nuoviUid =
       <int, int>{}; // Video copiati: i loro sottotitoli seguono la copia
   // I sottotitoli dopo i video, così sanno a quale copia collegarsi
@@ -182,7 +189,6 @@ EngineResult duplicatePage(Snapshot s, int k, EngineContext ctx) {
           isVideo: it.isVideo,
         );
         nuoviUid[it.uid] = dup.uid;
-        copies.add(dup.uid);
         sc.put(
           it.copyWith(
             uid: dup.uid,
@@ -198,27 +204,18 @@ EngineResult duplicatePage(Snapshot s, int k, EngineContext ctx) {
   }
 
   if (split) {
-    // Ordine delle foto per pagina, con le copie nella pagina nuova: ogni pagina fissa le sue
-    final byPage = [for (var i = 0; i <= n; i++) <int>[]];
-    for (final p in sc.layoutPhotos()) {
-      if (copies.contains(p.uid)) {
-        byPage[k + 1].add(p.uid);
-      } else {
-        final page = current[p.uid] ?? n - 1;
-        byPage[page > k ? page + 1 : page].add(p.uid);
-      }
+    // Le copie in fondo all'ordine delle foto: la disposizione le tiene nella pagina nuova
+    final index =
+        sc.photos.values.fold<int>(
+          0,
+          (m, p) => p.layoutIndex > m ? p.layoutIndex : m,
+        ) +
+        1;
+    final copie = [for (final u in nuoviUid.values) ?sc.photos[u]]
+      ..sort((a, b) => a.layoutIndex.compareTo(b.layoutIndex));
+    for (var i = 0; i < copie.length; i++) {
+      sc.put(copie[i].copyWith(layoutIndex: index + i));
     }
-    Scene.padTo(sc.pageCounts, n + 1);
-    sc.pageCounts[k] = byPage[k].length;
-    sc.pageCounts[k + 1] = byPage[k + 1].length;
-    sc.trimPageLists();
-    var i = 0;
-    for (final page in byPage) {
-      for (final u in page) {
-        sc.put(sc.photo(u).copyWith(layoutIndex: i++));
-      }
-    }
-    relayoutKeep(sc);
   }
   return EngineResult.done(sc);
 }
@@ -328,10 +325,10 @@ EngineResult reorderPages(Snapshot s, List<int> order, EngineContext ctx) {
       ..addAll(nuovi);
   }
 
-  riordina(sc.pageCounts);
-  riordina(sc.pageLayouts);
-  riordina(sc.pageSeams);
-  riordina(sc.pageLocks);
+  riordina<PageLayout>(sc.pageLayouts);
+  riordina<bool>(sc.pageSeams);
+  riordina<bool>(sc.pageLocks);
+  riordina<Map<String, Object?>>(sc.pageBgs);
   // Due pagine restano «a cavallo» solo se restano vicine e nello stesso ordine
   final seams = [
     for (var j = 0; j < n - 1; j++)
@@ -381,15 +378,8 @@ EngineResult setPageLock(Snapshot s, int k, bool on, EngineContext ctx) {
     sc.put(sc.current(it).withPageLocked(on));
   }
   if (!on) {
-    // Le foto tornano nella disposizione là dove sono: ogni pagina sbloccata fissa il suo numero di foto
+    // Le foto tornano nella disposizione là dove sono, nell'ordine delle pagine
     _reindexByPage(sc, sc.layoutPhotos());
-    if (pagesSplit(sc)) {
-      final photos = sc.layoutPhotos();
-      Scene.padTo(sc.pageCounts, b + 1);
-      for (var f = a; f <= b; f++) {
-        sc.pageCounts[f] = photos.where((p) => sc.pageOf(p) == f).length;
-      }
-    }
   }
   sc.trimPageLists();
   return EngineResult.done(sc);
@@ -398,20 +388,6 @@ EngineResult setPageLock(Snapshot s, int k, bool on, EngineContext ctx) {
 /// `_toggle_page_lock`.
 EngineResult togglePageLock(Snapshot s, int k, EngineContext ctx) =>
     setPageLock(s, k, !s.canvas.pageLocked(k), ctx);
-
-/// `_apply_page_setting`: dopo una scelta su una singola pagina ridispone, accendendo la divisione per pagina.
-void _applyPageSetting(Scene sc) {
-  if (sc.layoutMode == LayoutModes.seam) {
-    sc.notice(NoticeKind.seamIgnoresPageSettings);
-  } else if (sc.layoutMode == LayoutModes.stair) {
-    sc.notice(NoticeKind.stairIgnoresPageSettings);
-  } else if (!sc.perFrame) {
-    sc.perFrame = true; // Senza, le foto non si dividono per pagina (il desktop ridispone al cambio)
-    relayoutKeep(sc);
-  } else {
-    relayoutKeep(sc);
-  }
-}
 
 /// `_set_page_joined`: unisce (o separa) «a cavallo» la pagina [k] e la successiva, e ridispone.
 EngineResult setPageJoined(Snapshot s, int k, bool on, EngineContext ctx) {
@@ -425,7 +401,17 @@ EngineResult setPageJoined(Snapshot s, int k, bool on, EngineContext ctx) {
   Scene.padTo(sc.pageSeams, k + 1);
   sc.pageSeams[k] = on ? true : null;
   sc.trimPageLists();
-  _applyPageSetting(sc);
+  final cross = sc.canvasMode;
+  if (cross != null) {
+    // Le pagine «a cavallo» valgono quando si torna alle pagine separate
+    sc.notice(
+      cross == LayoutModes.seam
+          ? NoticeKind.seamIgnoresPageSettings
+          : NoticeKind.stairIgnoresPageSettings,
+    );
+  } else {
+    relayoutPages(sc, [k, k + 1]);
+  }
   return EngineResult.done(sc);
 }
 
@@ -441,38 +427,39 @@ EngineResult togglePageJoined(Snapshot s, int k, EngineContext ctx) {
   return setPageJoined(s, k, !s.canvas.joined(k), ctx);
 }
 
-/// `_set_page_layout`: disposizione propria della pagina [k] (null = come le altre) e ridispone.
+/// `_set_page_layout`: disposizione della pagina [k] (null = torna alle impostazioni comuni) e ridispone solo lei.
+/// Con «A cavallo» o «Scala» su tutto il progetto si torna prima alle pagine separate.
 EngineResult setPageLayout(
   Snapshot s,
   int k,
   String? mode,
   EngineContext ctx, [
   String? style,
+  int? seed,
 ]) {
   final sc = Scene(s, ctx);
   if (sc.pageLocked(k)) {
     sc.notice(NoticeKind.pageLocked, [k + 1]);
     return EngineResult.refused(s, sc);
   }
-  Scene.padTo(sc.pageLayouts, k + 1);
-  sc.pageLayouts[k] = mode != null && mode.isNotEmpty
-      ? PageLayout(mode, style)
-      : null;
-  sc.trimPageLists();
-  _applyPageSetting(sc);
-  return EngineResult.done(sc);
-}
-
-/// `_set_page_count`: quante foto vanno nella pagina [k] (null = automatico) e ridispone.
-EngineResult setPageCount(Snapshot s, int k, int? value, EngineContext ctx) {
-  final sc = Scene(s, ctx);
-  if (sc.pageLocked(k)) {
-    sc.notice(NoticeKind.pageLocked, [k + 1]);
-    return EngineResult.refused(s, sc);
+  if (sc.canvasMode != null) {
+    sc.layoutMode = sc.pageMode; // Si torna alle pagine separate
+    applyAutoLayoutIn(sc);
   }
-  Scene.padTo(sc.pageCounts, k + 1);
-  sc.pageCounts[k] = value;
-  sc.trimPageLists();
-  _applyPageSetting(sc);
+  if (mode == null || mode.isEmpty) {
+    final (a, b) = sc.pageGroup(k);
+    for (var f = a; f <= b && f < sc.pageLayouts.length; f++) {
+      sc.pageLayouts[f] = null;
+    }
+    sc.trimPageLists();
+    relayoutPages(sc, [k]);
+    return EngineResult.done(sc);
+  }
+  if (mode == LayoutModes.cover) makeRoomForCover(sc, k);
+  setPageSettingsIn(sc, k, {
+    'mode': mode,
+    'style': style,
+    'seed': seed ?? CanvasState.newLayoutSeed(),
+  });
   return EngineResult.done(sc);
 }
