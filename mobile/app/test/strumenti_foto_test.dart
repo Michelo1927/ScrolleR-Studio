@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:scrl_engine/scrl_engine.dart' hide Rect;
 import 'package:scrollr_studio/editor/editor_page.dart';
 import 'package:scrollr_studio/editor/geometria_tela.dart';
+import 'package:scrollr_studio/editor/pagina_ritaglio.dart';
 import 'package:scrollr_studio/editor/sessione.dart';
 import 'package:scrollr_studio/editor/stato.dart';
 import 'package:scrollr_studio/editor/tela.dart';
@@ -163,7 +164,11 @@ class _Banco {
 
   /// Aspetta che la pagina del ritaglio abbia letto la foto (file veri: il tempo passa davvero).
   Future<void> attendiRitaglio() async {
-    for (var i = 0; i < 30 && find.text('Libera').evaluate().isEmpty; i++) {
+    final libera = find.descendant(
+      of: find.byType(PaginaRitaglio),
+      matching: find.text('Libera'),
+    );
+    for (var i = 0; i < 30 && libera.evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
@@ -791,7 +796,13 @@ void main() {
         final prima = b.foto(1);
         await toccaVoceBarra(tester, 'Ritaglia', settle: false);
         await b.attendiRitaglio();
-        expect(find.text('Libera'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(PaginaRitaglio),
+            matching: find.text('Libera'),
+          ),
+          findsOneWidget,
+        );
         for (final r in [
           'Originale',
           'Riquadro',
@@ -1070,6 +1081,24 @@ void main() {
         expect(nomePngSagoma(f), 'foto1_sagoma.png');
       },
     );
+
+    testWidgets('la tessera Sagoma apre Ritaglia già nel modo Sagoma', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(conFile: true);
+      await b.seleziona(1);
+      await toccaVoceBarra(tester, 'Sagoma', settle: false);
+      await b.attendiRitaglio();
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is CustomPaint &&
+              w.painter.runtimeType.toString() == '_PittoreSagoma',
+        ),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('i video non hanno il modo Sagoma', (tester) async {
       final v = PhotoItem(uid: 1, path: 'v.mp4', isVideo: true);

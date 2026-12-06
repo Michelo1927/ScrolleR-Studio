@@ -537,7 +537,7 @@ void _etichettaVideo(
       style: const TextStyle(
         fontSize: 11,
         fontWeight: TestoScrl.marcato,
-        color: ColoriScrl.suAccento,
+        color: ColoriScrl.bianco,
       ),
     ),
     textDirection: TextDirection.ltr,
@@ -553,7 +553,7 @@ void _etichettaVideo(
     ui.RRect.fromRectXY(ui.Rect.fromLTWH(0, 0, w, h), h / 2.0, h / 2.0),
     ui.Paint()..color = ColoriScrl.veloEtichetta,
   );
-  final bianco = ui.Paint()..color = ColoriScrl.suAccento;
+  final bianco = ui.Paint()..color = ColoriScrl.bianco;
   if (e.inRiproduzione) {
     canvas.drawRect(const ui.Rect.fromLTWH(8.0, 5.0, 2.6, 8.0), bianco);
     canvas.drawRect(const ui.Rect.fromLTWH(12.4, 5.0, 2.6, 8.0), bianco);
@@ -799,7 +799,7 @@ void _segnoOriginaleMancante(ui.Canvas canvas, PhotoItem p, String etichetta) {
   final tp = TextPainter(
     text: TextSpan(
       text: etichetta,
-      style: TextStyle(fontSize: px, color: ColoriScrl.suAccento),
+      style: TextStyle(fontSize: px, color: ColoriScrl.bianco),
     ),
     textDirection: TextDirection.ltr,
     maxLines: 1,

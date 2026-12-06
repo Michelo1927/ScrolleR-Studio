@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:scrl_engine/scrl_engine.dart' hide Rect;
+import 'package:scrollr_studio/editor/barra_selezione.dart';
 import 'package:scrollr_studio/editor/editor_page.dart';
 import 'package:scrollr_studio/editor/geometria_tela.dart';
+import 'package:scrollr_studio/editor/pannello_libreria.dart';
 import 'package:scrollr_studio/editor/sessione.dart';
 import 'package:scrollr_studio/editor/stato.dart';
 import 'package:scrollr_studio/editor/tela.dart';
@@ -166,7 +168,8 @@ void main() {
     );
     await tester.pump();
     expect(b.stato.selezione, isEmpty);
-    expect(find.text('Impagina'), findsOneWidget); // La barra è tornata
+    // Torna il pannello del passo Modifica, con le tessere per aggiungere
+    expect(find.byKey(const ValueKey('aggiungi-testo')), findsOneWidget);
   });
 
   testWidgets('trascinare sul vuoto non sposta niente e cambia pagina', (
@@ -327,8 +330,7 @@ void main() {
   ) async {
     final b = _Banco(tester);
     await b.apri(foto: 6);
-    await tester.tap(find.text('Impagina'));
-    await tester.pumpAndSettle();
+    await apriDisposizione(tester);
     expect(b.stato.strumento, Strumento.disposizione);
     for (final k in [
       'disp-scheda-disposizione',
@@ -453,8 +455,7 @@ void main() {
     final b = _Banco(tester);
     await b.apri(foto: 6);
     expect(_modo(b.snapshot), LayoutModes.grid);
-    await tester.tap(find.text('Impagina'));
-    await tester.pumpAndSettle();
+    await apriDisposizione(tester);
     // La pagina resta visibile con il pannello aperto
     expect(b.stato.strumento, Strumento.disposizione);
     expect(find.byType(TelaEditor), findsOneWidget);
@@ -474,8 +475,7 @@ void main() {
     expect(_modo(b.snapshot), LayoutModes.grid);
     expect(b.stato.strumento, Strumento.nessuno);
 
-    await tester.tap(find.text('Impagina'));
-    await tester.pumpAndSettle();
+    await apriDisposizione(tester);
     await toccaNelPannello(
       tester,
       find.byKey(const ValueKey('disp-scheda-disposizione')),
@@ -519,8 +519,7 @@ void main() {
           .where((p) => p.x >= b.snapshot.canvas.frameW)
           .map((p) => (p.uid, p.x, p.y, p.w, p.h))
           .toList();
-      await tester.tap(find.text('Impagina'));
-      await tester.pumpAndSettle();
+      await apriDisposizione(tester);
       // Lo stile dell'albero compare solo con la disposizione Albero
       expect(find.byKey(const ValueKey('disp-scheda-albero')), findsNothing);
       await toccaNelPannello(
@@ -591,8 +590,7 @@ void main() {
   ) async {
     final b = _Banco(tester);
     await b.apri(foto: 6, pagine: 2);
-    await tester.tap(find.text('Impagina'));
-    await tester.pumpAndSettle();
+    await apriDisposizione(tester);
     await toccaNelPannello(
       tester,
       find.byKey(const ValueKey('disp-scheda-progetto')),
@@ -621,8 +619,7 @@ void main() {
   ) async {
     final b = _Banco(tester);
     await b.apri(foto: 6);
-    await tester.tap(find.text('Impagina'));
-    await tester.pumpAndSettle();
+    await apriDisposizione(tester);
     await toccaNelPannello(
       tester,
       find.byKey(const ValueKey('disp-scheda-pagine')),
@@ -639,7 +636,7 @@ void main() {
     expect(b.snapshot.canvas.numFrames, 3);
     expect(b.passi, 2);
     // La striscia delle pagine mostra 3 pagine
-    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('PAGINA 1 DI 3'), findsOneWidget);
   });
 
   testWidgets('Libreria: aggiunge alla tela le foto scelte', (tester) async {
@@ -647,27 +644,188 @@ void main() {
     await b.apri(foto: 3, libreriaExtra: 2);
     expect(b.snapshot.items.length, 3);
     expect(b.stato.libreria.length, 5);
-    await tester.tap(find.text('Foto'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Libreria · 5 foto'), findsOneWidget);
+    await apriLibreria(tester);
+    expect(find.textContaining('LIBRERIA · 5 FOTO'), findsOneWidget);
     // Le miniature sono nella fila: si scelgono le ultime due
     await tester.tap(find.bySemanticsLabel('Foto 4'));
     await tester.tap(find.bySemanticsLabel('Foto 5'));
     await tester.pump();
-    expect(find.text('2 foto scelte'), findsOneWidget);
+    expect(find.text('2 FOTO SCELTE'), findsOneWidget);
     await tester.tap(find.text('Aggiungi alla tela'));
     await tester.pumpAndSettle();
     expect(b.snapshot.items.length, 5);
     expect(b.passi, 2);
-    // Restano selezionate le foto nuove
-    expect(b.stato.selezione.length, 2);
+    // Dal passo Foto le foto nuove non si selezionano: si resta nel passo
+    expect(b.stato.selezione, isEmpty);
+    expect(b.stato.passo, PassoEditor.foto);
+  });
+
+  testWidgets('Passo Foto: le foto scelte entrano in ordine di scelta', (
+    tester,
+  ) async {
+    final b = _Banco(tester);
+    await b.apri(foto: 3, libreriaExtra: 2);
+    await apriLibreria(tester);
+    // Prima la 5, poi la 4: i numeri sulle miniature dicono l'ordine
+    await tester.tap(find.bySemanticsLabel('Foto 5'));
+    await tester.tap(find.bySemanticsLabel('Foto 4'));
+    await tester.pump();
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Foto 5')),
+      matchesSemantics(
+        label: 'Foto 5',
+        value: 'scelta numero 1',
+        isButton: true,
+        isSelected: true,
+        hasSelectedState: true,
+        hasTapAction: true,
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('lib-aggiungi')));
+    await tester.pumpAndSettle();
+    final nuove = [
+      for (final p in b.snapshot.items.whereType<PhotoItem>())
+        if (p.uid > 3) p.path,
+    ];
+    expect(nuove, ['foto5.jpg', 'foto4.jpg']);
+    // Deseleziona toglie la scelta senza toccare la tela
+    // «Foto 1» c'è anche sulla tela: si tocca quella della libreria
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PassoFoto),
+        matching: find.bySemanticsLabel('Foto 1'),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('libreria-annulla-scelta')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('lib-aggiungi')), findsNothing);
+    expect(find.byKey(const ValueKey('lib-metti-tutte')), findsOneWidget);
+  });
+
+  testWidgets('Passo Foto: Ridistribuisci solo con più pagine', (tester) async {
+    final b = _Banco(tester);
+    await b.apri(foto: 6);
+    await apriLibreria(tester);
+    expect(find.byKey(const ValueKey('lib-ridistribuisci')), findsNothing);
+    b.controllo.aggiungiPagina();
+    await tester.pumpAndSettle();
+    final passi = b.passi;
+    await toccaNelPannello(
+      tester,
+      find.byKey(const ValueKey('lib-ridistribuisci')),
+    );
+    expect(b.passi, passi + 1);
+    // Le foto ora stanno su tutte e due le pagine
+    final sc = Scene(b.snapshot, b.sessione.ctx);
+    expect(sc.layoutPageMap().keys.toSet(), {0, 1});
+  });
+
+  group('Passo Modifica (R4)', () {
+    List<String> tessere(WidgetTester tester) => [
+      for (final w
+          in tester.widget<FileTessere>(find.byType(FileTessere)).tessere)
+        (w.key! as ValueKey<String>).value,
+    ];
+
+    testWidgets('una foto: tessere dirette e gruppi che si aprono con ‹', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri();
+      await tester.tapAt(b.centroFoto(1));
+      await tester.pump();
+      expect(b.stato.passo, PassoEditor.modifica);
+      expect(
+        find.descendant(
+          of: find.byType(BarraSelezione),
+          matching: find.text('FOTO'),
+        ),
+        findsOneWidget,
+      );
+      expect(tessere(tester), [
+        'voce-ritaglia',
+        'voce-inquadra',
+        'voce-ruota',
+        'voce-sagoma',
+        'voce-filtri',
+        'voce-regola',
+        'voce-effetti',
+        'voce-cornice',
+        'voce-ombra',
+        'voce-libera',
+        'cat-disponi',
+        'cat-altro',
+      ]);
+      await toccaNelPannello(
+        tester,
+        find.byKey(const ValueKey('cat-altro')),
+        settle: false,
+      );
+      expect(find.text('FOTO · ALTRO'), findsOneWidget);
+      expect(tessere(tester), containsAll(['voce-duplica', 'voce-elimina']));
+      await tester.tap(find.byKey(const ValueKey('barra-indietro')));
+      await tester.pump();
+      expect(tessere(tester).first, 'voce-ritaglia');
+      // Con due foto: il nome dice quanti sono e c'è Gruppo
+      b.controllo.seleziona([
+        (tipo: ElementKind.photo, uid: 1),
+        (tipo: ElementKind.photo, uid: 2),
+      ]);
+      await tester.pump();
+      expect(find.text('2 ELEMENTI'), findsOneWidget);
+      expect(tessere(tester), contains('cat-gruppo'));
+      // ✕ toglie la selezione e tornano le tessere per aggiungere
+      await tester.tap(find.byKey(const ValueKey('barra-deseleziona')));
+      await tester.pump();
+      expect(b.stato.selezione, isEmpty);
+      expect(find.byKey(const ValueKey('aggiungi-testo')), findsOneWidget);
+    });
+
+    testWidgets('con un elemento scelto: «Aggiungi» e di nuovo la scheda 03', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri();
+      await tester.tapAt(b.centroFoto(1));
+      await tester.pump();
+      // «Aggiungi» mostra le tessere per aggiungere senza togliere la selezione
+      await tester.tap(find.byKey(const ValueKey('barra-aggiungi')));
+      await tester.pump();
+      expect(
+        tessere(tester),
+        containsAll(['aggiungi-testo', 'aggiungi-forma']),
+      );
+      expect(b.stato.selezione, isNotEmpty);
+      await tester.tap(find.byKey(const ValueKey('barra-indietro')));
+      await tester.pump();
+      expect(tessere(tester).first, 'voce-ritaglia');
+      // Toccare di nuovo «03 Modifica» toglie la selezione
+      await tester.tap(find.byKey(const ValueKey('passo-3')));
+      await tester.pump();
+      expect(b.stato.selezione, isEmpty);
+      expect(b.stato.passo, PassoEditor.modifica);
+      expect(find.byKey(const ValueKey('aggiungi-testo')), findsOneWidget);
+    });
+
+    testWidgets(
+      'senza selezione «Filtro a tutte» sceglie le foto e apre Filtri',
+      (tester) async {
+        final b = _Banco(tester);
+        await b.apri(foto: 3, pagine: 2);
+        await toccaTesseraPasso(tester, 3, 'filtro-tutte', settle: false);
+        expect(b.stato.selezione, hasLength(3));
+        expect(b.stato.strumento, Strumento.filtri);
+      },
+    );
   });
 
   testWidgets('Libreria: Svuota tela e Annulla', (tester) async {
     final b = _Banco(tester);
     await b.apri(foto: 4);
-    await tester.tap(find.text('Foto'));
-    await tester.pumpAndSettle();
+    await apriLibreria(tester);
     await tester.tap(find.text('Svuota tela'));
     await tester.pumpAndSettle();
     expect(b.snapshot.items, isEmpty);
@@ -748,15 +906,15 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Vai alla pagina 3'));
     await tester.pumpAndSettle();
     expect(b.stato.pagina, 2);
-    expect(find.text('3/3'), findsOneWidget);
-    expect(find.textContaining('Pagina 3'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Pagina precedente'));
+    // La barra superiore dice la pagina in vista
+    expect(find.text('PAGINA 3 DI 3'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Vai alla pagina 2'));
     await tester.pumpAndSettle();
     expect(b.stato.pagina, 1);
   });
 
   testWidgets(
-    'pagina vuota: invito a toccare ＋; il pannello ＋ aggiunge una pagina',
+    'pagina vuota: invito al passo Foto; il passo Modifica aggiunge una pagina',
     (tester) async {
       final b = _Banco(tester);
       await b.apri(foto: 3);
@@ -764,8 +922,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(b.snapshot.canvas.numFrames, 2);
       expect(b.stato.pagina, 1);
-      expect(find.text('Tocca ＋ per aggiungere le foto'), findsOneWidget);
-      await tester.tap(find.text('Aggiungi'));
+      expect(find.text('Aggiungi le foto dal passo 01 Foto'), findsOneWidget);
+      await vaiAlPasso(tester, 3);
       await tester.pumpAndSettle();
       expect(find.text('Foto o video'), findsOneWidget);
       expect(find.text('Pagina nuova'), findsOneWidget);
@@ -773,6 +931,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(b.snapshot.canvas.numFrames, 3);
       expect(b.stato.strumento, Strumento.nessuno);
+      // Il salvataggio (e la miniatura della Home) partiti intanto finiscono prima che la cartella della prova
+      // si cancelli
+      await _attendiDisco(tester);
+      for (var i = 0; i < 50; i++) {
+        final aperti = b.radice
+            .listSync(recursive: true)
+            .where((f) => f.path.endsWith('.tmp'));
+        if (aperti.isEmpty) break;
+        await _attendiDisco(tester);
+      }
     },
   );
 
@@ -858,8 +1026,7 @@ void mainPercorso() {
       expect(contenitore.read(editorProvider).snapshot.items.length, 12);
 
       // 5 pagine, poi il mosaico
-      await tester.tap(find.text('Impagina'));
-      await tester.pumpAndSettle();
+      await apriDisposizione(tester);
       await toccaNelPannello(
         tester,
         find.byKey(const ValueKey('disp-scheda-pagine')),
@@ -912,7 +1079,7 @@ void mainPercorso() {
       ).read(editorProvider);
       expect(riaperto.snapshot, fatto);
       expect(riaperto.libreria.length, 12);
-      expect(find.text('1/5'), findsOneWidget);
+      expect(find.text('PAGINA 1 DI 5'), findsOneWidget);
       // E il file su disco è quello che il desktop si aspetta
       final testo = await tester.runAsync(
         () => archivio
@@ -937,10 +1104,22 @@ void mainPercorso() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final b = _Banco(tester);
       await b.apriSenzaVista(foto: 6, pagine: 2);
-      for (final voce in ['Foto', 'Impagina', 'Aggiungi']) {
-        await tester.tap(find.text(voce).last);
+      // Ogni passo e gli strumenti che si aprono dal passo Impagina
+      for (final (passo, tessera) in [
+        (1, null),
+        (2, 'passo-disposizione'),
+        (2, 'passo-pagine'),
+        (3, null),
+        (4, null),
+      ]) {
+        await vaiAlPasso(tester, passo);
         await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: voce);
+        expect(tester.takeException(), isNull, reason: 'passo $passo');
+        if (tessera != null) {
+          await tester.tap(find.byKey(ValueKey(tessera)));
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull, reason: tessera);
         expect(
           tester.getSize(find.byType(TelaEditor)).height,
           greaterThan(150),
@@ -950,6 +1129,8 @@ void mainPercorso() {
       }
       await tester.tapAt(b.centroFoto(1));
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await toccaNelPannello(tester, find.byKey(const ValueKey('cat-altro')));
       expect(tester.takeException(), isNull);
     },
   );

@@ -6,6 +6,9 @@ Serve `fonttools` (`pip install fonttools`). Si lancia da un ambiente con quel p
 
     python -I mobile/tools/prepara_font.py --origine CARTELLA_NUOVA --destinazione mobile/app/assets/fonts
 
+Con `--solo-interfaccia` rifà solo il carattere dell'interfaccia (Space Grotesk, aspetto «Camera oscura» del
+ridisegno) e ne aggiunge la licenza a `LICENZE.txt` se manca: le famiglie dei testi restano come sono.
+
 I file scaricati sono dati non fidati: la cartella di origine è nuova e vuota, e lo script gira con `-I`.
 I TTF e `LICENZE.txt` generati stanno nel repo; lo script serve solo a rifarli o ad aggiungere famiglie.
 """
@@ -64,6 +67,10 @@ FAMIGLIE = [
      ("SpaceMono-Regular.ttf|SpaceMono-Bold.ttf", "SpaceMono-Italic.ttf|SpaceMono-BoldItalic.ttf")),
 ]
 
+# Carattere dell'interfaccia (non compare tra quelli dei testi): famiglia, cartella, licenza, file variabile, pesi.
+INTERFACCIA = ("Space Grotesk", "ofl/spacegrotesk", "OFL.txt", "SpaceGrotesk[wght].ttf", (400, 600, 700))
+_NOMI_PESO = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold"}
+
 
 def scarica(origine: Path, cartella: str, nome: str) -> bytes:
     """Scarica un file (una sola volta: poi si legge da `origine`)."""
@@ -104,13 +111,40 @@ def riduci(font: TTFont, destinazione: Path) -> None:
     font.save(destinazione)
 
 
+def interfaccia(origine: Path, destinazione: Path) -> tuple[list[str], list[str]]:
+    """Istanze statiche del carattere dell'interfaccia: righe per `pubspec.yaml` e blocco della licenza."""
+    famiglia, cartella, licenza, nome, pesi = INTERFACCIA
+    base = famiglia.replace(" ", "")
+    dati = scarica(origine, cartella, nome)
+    yaml = [f"    - family: {famiglia}", "      fonts:"]
+    for peso in pesi:
+        file = f"{base}-{_NOMI_PESO[peso]}.ttf"
+        riduci(istanza(dati, peso), destinazione / file)
+        yaml.append(f"        - asset: assets/fonts/{file}")
+        if peso != 400:
+            yaml.append(f"          weight: {peso}")
+    testo = scarica(origine, cartella, licenza).decode("utf-8", errors="replace").strip()
+    return yaml, ["=" * 78, famiglia, "=" * 78, testo, ""]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--origine", type=Path, required=True, help="cartella nuova per i file scaricati")
     ap.add_argument("--destinazione", type=Path, required=True)
+    ap.add_argument("--solo-interfaccia", action="store_true", help="solo il carattere dell'interfaccia")
     args = ap.parse_args()
     args.origine.mkdir(parents=True, exist_ok=True)
     args.destinazione.mkdir(parents=True, exist_ok=True)
+
+    if args.solo_interfaccia:
+        yaml, blocco = interfaccia(args.origine, args.destinazione)
+        file_licenze = args.destinazione / "LICENZE.txt"
+        esistente = file_licenze.read_text(encoding="utf-8") if file_licenze.exists() else ""
+        if f"\n{INTERFACCIA[0]}\n" not in esistente:
+            testo = esistente.rstrip("\n") + "\n\n" + "\n".join(blocco)
+            file_licenze.write_text(testo, encoding="utf-8", newline="\n")
+        print("\n".join(yaml))
+        return 0
 
     yaml = ["  fonts:"]
     licenze = [
@@ -152,6 +186,9 @@ def main() -> int:
                 yaml.append("          style: italic")
         testo = scarica(args.origine, cartella, licenza).decode("utf-8", errors="replace").strip()
         licenze += ["=" * 78, famiglia, "=" * 78, testo, ""]
+    yaml_ui, blocco = interfaccia(args.origine, args.destinazione)
+    yaml += yaml_ui
+    licenze += blocco
     (args.destinazione / "LICENZE.txt").write_text("\n".join(licenze), encoding="utf-8", newline="\n")
     print("\n".join(yaml))
     return 0

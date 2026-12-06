@@ -282,8 +282,6 @@ void main() {
       final ctrl = c.read(editorProvider.notifier);
       ctrl.seleziona([(tipo: ElementKind.photo, uid: 1)]);
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('cat-video')));
-      await tester.pump();
       for (final k in ['riproduci', 'taglia', 'copertina', 'audio']) {
         expect(find.byKey(ValueKey('voce-$k')), findsOneWidget, reason: k);
       }
@@ -293,7 +291,7 @@ void main() {
       // La foto da sola non ha gli strumenti Video
       ctrl.seleziona([(tipo: ElementKind.photo, uid: 2)]);
       await tester.pump();
-      expect(find.byKey(const ValueKey('cat-video')), findsNothing);
+      expect(find.byKey(const ValueKey('voce-riproduci')), findsNothing);
     });
 
     testWidgets('Audio: un tocco = un passo, con il nome giusto', (
@@ -304,8 +302,6 @@ void main() {
       ctrl.seleziona([(tipo: ElementKind.photo, uid: 1)]);
       await tester.pump();
       final passi = c.read(editorProvider).cronologia.states.length;
-      await tester.tap(find.byKey(const ValueKey('cat-video')));
-      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('voce-audio')));
       await tester.pump();
       final st = c.read(editorProvider);
@@ -320,8 +316,6 @@ void main() {
       final c = await apri(tester);
       final ctrl = c.read(editorProvider.notifier);
       ctrl.seleziona([(tipo: ElementKind.photo, uid: 1)]);
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('cat-video')));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('voce-taglia')));
       await tester.runAsync(
@@ -367,8 +361,6 @@ void main() {
       ctrl.alternaRiproduzione();
       expect(c.read(editorProvider).videoInRiproduzione, {1});
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('cat-video')));
-      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('voce-copertina')));
       await tester.pumpAndSettle();
       expect(c.read(editorProvider).videoInRiproduzione, isEmpty);
@@ -386,8 +378,6 @@ void main() {
       final c = await apri(tester);
       final ctrl = c.read(editorProvider.notifier);
       ctrl.seleziona([(tipo: ElementKind.photo, uid: 1)]);
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('cat-video')));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('voce-riproduci')));
       await tester.pump();

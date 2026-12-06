@@ -81,7 +81,7 @@ void main() {
       expect(find.text('Nessun progetto'), findsOneWidget);
 
       // Passo 1: formato 4:5
-      await tester.tap(find.text('Nuovo'));
+      await tester.tap(find.text('Crea nuovo'));
       await tester.pumpAndSettle();
       // Tutti i formati in una schermata, divisi per tipo: sopra il carosello (in cima 4:5, 3:4, 1:1), sotto il reel
       expect(find.text('Carosello o foto'), findsOneWidget);
@@ -185,7 +185,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Nuovo'));
+    await tester.tap(find.text('Crea nuovo'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continua'));
     await tester.pumpAndSettle();
@@ -200,7 +200,7 @@ void main() {
       (stato.snapshot.canvas.frameW, stato.snapshot.canvas.frameH),
       (1080, 1440),
     );
-    expect(find.text('Tocca ＋ per aggiungere le foto'), findsOneWidget);
+    expect(find.text('Aggiungi le foto dal passo 01 Foto'), findsOneWidget);
   });
 
   testWidgets('Nuovo progetto: un formato del gruppo Reel crea un reel', (
@@ -222,7 +222,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Nuovo'));
+    await tester.tap(find.text('Crea nuovo'));
     await tester.pumpAndSettle();
     expect(
       find.text('Il formato vale per ogni pagina del carosello.'),
@@ -282,7 +282,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Nuovo'));
+    await tester.tap(find.text('Crea nuovo'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continua'));
     await tester.pumpAndSettle();

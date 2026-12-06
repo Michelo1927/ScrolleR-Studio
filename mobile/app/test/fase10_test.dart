@@ -848,15 +848,15 @@ void main() {
         ColoriScrl.accentoTesto,
         ColoriScrl.premuto,
       );
-      // Testo bianco su riempimenti
+      // Testo sui riempimenti: scuro sull'ambra, bianco sul rosso
       minimo(
-        'bianco su accentoPieno',
+        'suAccento su accentoPieno',
         ColoriScrl.suAccento,
         ColoriScrl.accentoPieno,
       );
       minimo(
-        'bianco su pericoloPieno',
-        ColoriScrl.suAccento,
+        'suPericolo su pericoloPieno',
+        ColoriScrl.suPericolo,
         ColoriScrl.pericoloPieno,
       );
       // L'accento «vero» (cursori, bordi, icone) è un elemento grafico: almeno 3:1 sul pannello e sulla barra
@@ -938,11 +938,10 @@ void main() {
         expect(tester.takeException(), isNull);
         final ctrl = _contenitore(tester).read(editorProvider.notifier);
         for (final s in [
-          Strumento.libreria,
           Strumento.disposizione,
           Strumento.pagine,
-          Strumento.stile,
-          Strumento.aggiungi,
+          Strumento.sfondo,
+          Strumento.formaNuova,
         ]) {
           ctrl.apriStrumento(s);
           await tester.pumpAndSettle();
@@ -1065,7 +1064,13 @@ void main() {
           }
         }
         expect(senzaEtichetta, isEmpty);
-        for (final etichetta in ['Indietro', 'Annulla', 'Ripeti', 'Esporta']) {
+        for (final etichetta in [
+          'Indietro',
+          'Annulla',
+          'Ripeti',
+          'Anteprima',
+          'Passo 4 di 4: Esporta',
+        ]) {
           expect(
             find.bySemanticsLabel(etichetta),
             findsWidgets,

@@ -16,10 +16,10 @@ class TestiIt extends Testi {
   String get homeVuotaTitolo => 'Nessun progetto';
 
   @override
-  String get homeVuotaAiuto => 'Crea il tuo primo carosello';
+  String get homeVuotaAiuto => 'Crea il tuo primo carosello o reel';
 
   @override
-  String get nuovoProgetto => 'Nuovo';
+  String get nuovoProgetto => 'Crea nuovo';
 
   @override
   String get inArrivo => 'In arrivo nelle prossime versioni';
@@ -282,7 +282,7 @@ class TestiIt extends Testi {
   }
 
   @override
-  String get paginaVuota => 'Tocca ＋ per aggiungere le foto';
+  String get paginaVuota => 'Aggiungi le foto dal passo 01 Foto';
 
   @override
   String get indietro => 'Indietro';
@@ -2995,4 +2995,98 @@ class TestiIt extends Testi {
 
   @override
   String get sotLinguaTraduzione => 'Lingua della traduzione';
+
+  @override
+  String get homeAltriProgetti => 'Altri progetti';
+
+  @override
+  String get homeTipoCarosello => 'Carosello';
+
+  @override
+  String homeAzioniProgetto(String nome) {
+    return 'Azioni del progetto $nome';
+  }
+
+  @override
+  String get passoNomeFoto => 'Foto';
+
+  @override
+  String get passoNomeImpagina => 'Impagina';
+
+  @override
+  String get passoNomeModifica => 'Modifica';
+
+  @override
+  String get passoNomeEsporta => 'Esporta';
+
+  @override
+  String get passoAiutoModifica =>
+      'Tocca un elemento sulla pagina per vederne gli strumenti, oppure aggiungine uno.';
+
+  @override
+  String passoSemantica(int n, String nome) {
+    return 'Passo $n di 4: $nome';
+  }
+
+  @override
+  String ordineScelta(int n) {
+    return 'scelta numero $n';
+  }
+
+  @override
+  String ambitoPagina(int n) {
+    return 'Solo pagina $n';
+  }
+
+  @override
+  String get ambitoTutte => 'Tutte le pagine';
+
+  @override
+  String get notaAmbitoTutte =>
+      'Con ✓ vale per tutte le pagine (le bloccate restano come sono).';
+
+  @override
+  String get sfondoTutteLePagine => 'Sfondo di tutte le pagine';
+
+  @override
+  String selElementi(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n elementi',
+      one: '1 elemento',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get strScrivi => 'Scrivi';
+
+  @override
+  String get filtroATutte => 'Filtro a tutte';
+
+  @override
+  String get espOpzioni => 'Opzioni';
+
+  @override
+  String espSalvaImmagini(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'Salva $n immagini in Galleria',
+      one: 'Salva 1 immagine in Galleria',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String espSalvaPagine(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'Salva $n pagine in Galleria',
+      one: 'Salva 1 pagina in Galleria',
+    );
+    return '$_temp0';
+  }
 }

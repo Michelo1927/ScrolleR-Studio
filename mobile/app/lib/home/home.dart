@@ -1,5 +1,7 @@
-/// Home (piano §4.1): griglia dei progetti con miniatura, nome, pagine e data; pulsante grande «Nuovo» in basso;
-/// pressione lunga su un progetto per Rinomina, Duplica, Elimina (fogli dal basso, niente finestre al centro).
+/// Home (ridisegno, `docs/piano-ridisegno-mobile.md`): in cima la scheda **«Continua»** col progetto più recente in
+/// grande, sotto **«Altri progetti»** in elenco (miniatura, tipo, pagine e data); in basso il pulsante grande
+/// **«Crea nuovo»** (carosello o reel). Pressione lunga su un progetto, o il suo ⋯, per Rinomina, Duplica, Condividi,
+/// Elimina (fogli dal basso, niente finestre al centro).
 library;
 
 import 'dart:async';
@@ -86,7 +88,7 @@ class HomePage extends ConsumerWidget {
               child: progetti.when(
                 data: (l) => l.isEmpty
                     ? const _StatoVuoto()
-                    : _Griglia(
+                    : _Elenco(
                         progetti: l,
                         onApri: (p) => _apri(context, ref, p.cartella),
                         onLungo: (p) => _azioni(context, ref, p),
@@ -100,10 +102,23 @@ class HomePage extends ConsumerWidget {
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(MisureScrl.spazio),
+          padding: const EdgeInsets.fromLTRB(
+            MisureScrl.spazio + 4,
+            MisureScrl.spazioPiccolo,
+            MisureScrl.spazio + 4,
+            MisureScrl.spazio + 4,
+          ),
           child: FilledButton.icon(
+            key: const ValueKey('home-crea-nuovo'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(MisureScrl.pulsanteGrande),
+              textStyle: const TextStyle(
+                fontSize: TestoScrl.grande + 1,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             onPressed: () => _nuovo(context, ref),
-            icon: const Icon(Icons.add_rounded),
+            icon: const Icon(Icons.add_rounded, size: 26),
             label: Text(t.nuovoProgetto),
           ),
         ),
@@ -213,6 +228,7 @@ class HomePage extends ConsumerWidget {
                       child: FilledButton(
                         style: FilledButton.styleFrom(
                           backgroundColor: ColoriScrl.pericoloPieno,
+                          foregroundColor: ColoriScrl.suPericolo,
                         ),
                         onPressed: () => Navigator.of(context).pop(true),
                         child: Text(t.elimina),
@@ -396,8 +412,9 @@ class _StatoVuoto extends StatelessWidget {
   }
 }
 
-class _Griglia extends StatelessWidget {
-  const _Griglia({
+/// La scheda «Continua» col progetto più recente, poi gli altri in elenco.
+class _Elenco extends StatelessWidget {
+  const _Elenco({
     required this.progetti,
     required this.onApri,
     required this.onLungo,
@@ -409,91 +426,246 @@ class _Griglia extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(MisureScrl.spazio),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: MisureScrl.spazio,
-        crossAxisSpacing: MisureScrl.spazio,
-        childAspectRatio: 0.78,
+    final t = Testi.of(context);
+    final primo = progetti.first;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        MisureScrl.spazio + 4,
+        MisureScrl.spazioPiccolo,
+        MisureScrl.spazio + 4,
+        MisureScrl.spazio,
       ),
-      itemCount: progetti.length,
-      itemBuilder: (context, i) => _Tessera(
-        progetto: progetti[i],
-        onTap: () => onApri(progetti[i]),
-        onLungo: () => onLungo(progetti[i]),
+      children: [
+        EtichettaSezione(t.continua),
+        const SizedBox(height: MisureScrl.spazioPiccolo + 2),
+        _SchedaContinua(
+          progetto: primo,
+          onTap: () => onApri(primo),
+          onAzioni: () => onLungo(primo),
+        ),
+        if (progetti.length > 1) ...[
+          const SizedBox(height: MisureScrl.spazio + 8),
+          EtichettaSezione(t.homeAltriProgetti),
+          const SizedBox(height: 4),
+          for (final p in progetti.skip(1))
+            _RigaProgetto(
+              progetto: p,
+              onTap: () => onApri(p),
+              onAzioni: () => onLungo(p),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+/// «Carosello · 5 pagine · 3 dic» (per il reel niente pagine: ne ha una sola).
+String _dettagli(BuildContext context, InfoProgetto p) {
+  final t = Testi.of(context);
+  final data = MaterialLocalizations.of(context).formatMediumDate(p.modificato);
+  return [
+    p.reel ? t.tipoReel : t.homeTipoCarosello,
+    if (!p.reel) t.numeroPagine(p.pagine),
+    data,
+  ].join(' · ');
+}
+
+/// Miniatura della prima pagina del progetto (si rilegge a ogni salvataggio).
+class _Miniatura extends ConsumerWidget {
+  const _Miniatura(this.progetto, {this.angolo = MisureScrl.angoloTessera});
+
+  final InfoProgetto progetto;
+  final double angolo;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final miniatura = ref
+        .read(archivioProvider)
+        .fileMiniatura(progetto.cartella);
+    return Container(
+      decoration: BoxDecoration(
+        color: ColoriScrl.rilievo,
+        borderRadius: BorderRadius.circular(angolo),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: miniatura.existsSync()
+          ? Image.file(
+              miniatura,
+              fit: BoxFit.contain,
+              // Cambia a ogni salvataggio: la chiave la rilegge
+              key: ValueKey(miniatura.lastModifiedSync()),
+            )
+          : const Center(
+              child: Icon(
+                Icons.photo_library_outlined,
+                color: ColoriScrl.testoSpento,
+              ),
+            ),
+    );
+  }
+}
+
+/// Il progetto più recente, in grande: un tocco lo riapre dove si era rimasti.
+class _SchedaContinua extends StatelessWidget {
+  const _SchedaContinua({
+    required this.progetto,
+    required this.onTap,
+    required this.onAzioni,
+  });
+
+  final InfoProgetto progetto;
+  final VoidCallback onTap;
+  final VoidCallback onAzioni;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Testi.of(context);
+    final stili = Theme.of(context).textTheme;
+    final dettagli = _dettagli(context, progetto);
+    return Material(
+      color: ColoriScrl.pannello,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(MisureScrl.angoloScheda),
+        side: const BorderSide(color: ColoriScrl.separatore),
+      ),
+      clipBehavior: Clip.antiAlias,
+      // Tutta la scheda si tocca (e si tiene premuta); il ⋯ in basso a destra apre le azioni
+      child: Stack(
+        children: [
+          Semantics(
+            button: true,
+            label: '${t.continua}: ${progetto.nome}, $dettagli',
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onAzioni,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(MisureScrl.spazioPiccolo + 4),
+                    child: SizedBox(
+                      height: MisureScrl.miniaturaContinua,
+                      child: _Miniatura(progetto),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      MisureScrl.spazio,
+                      0,
+                      MisureScrl.tocco + 8,
+                      MisureScrl.spazio - 2,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          progetto.nome,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: stili.titleMedium,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          dettagli,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: stili.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            right: 4,
+            bottom: 4,
+            child: PulsanteIcona(
+              icona: Icons.more_horiz_rounded,
+              etichetta: t.homeAzioniProgetto(progetto.nome),
+              onTap: onAzioni,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _Tessera extends ConsumerWidget {
-  const _Tessera({
+/// Un progetto dell'elenco: miniatura, nome, dettagli e ⋯.
+class _RigaProgetto extends StatelessWidget {
+  const _RigaProgetto({
     required this.progetto,
     required this.onTap,
-    required this.onLungo,
+    required this.onAzioni,
   });
 
   final InfoProgetto progetto;
   final VoidCallback onTap;
-  final VoidCallback onLungo;
+  final VoidCallback onAzioni;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final t = Testi.of(context);
     final stili = Theme.of(context).textTheme;
-    final miniatura = ref
-        .read(archivioProvider)
-        .fileMiniatura(progetto.cartella);
-    final data = MaterialLocalizations.of(context)
-        .formatMediumDate(progetto.modificato);
-    return Semantics(
-      button: true,
-      label: '${progetto.nome}, ${t.numeroPagine(progetto.pagine)}, $data',
-      excludeSemantics: true,
-      child: GestureDetector(
-        onTap: onTap,
-        onLongPress: onLungo,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Container(
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: ColoriScrl.rilievo,
-                  borderRadius: BorderRadius.circular(MisureScrl.angoloTessera),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: miniatura.existsSync()
-                    ? Image.file(
-                        miniatura,
-                        fit: BoxFit.contain,
-                        // Cambia a ogni salvataggio: la chiave la rilegge
-                        key: ValueKey(miniatura.lastModifiedSync()),
-                      )
-                    : const Icon(
-                        Icons.photo_library_outlined,
-                        color: ColoriScrl.testoSpento,
+    final dettagli = _dettagli(context, progetto);
+    return Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: '${progetto.nome}, $dettagli',
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onAzioni,
+              borderRadius: BorderRadius.circular(MisureScrl.angoloTessera),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 56,
+                      height: 64,
+                      child: _Miniatura(progetto, angolo: 8),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            progetto.nome,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: stili.titleMedium?.copyWith(
+                              fontSize: TestoScrl.normale + 1,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            dettagli,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: stili.bodySmall,
+                          ),
+                        ],
                       ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: MisureScrl.spazioPiccolo),
-            Text(
-              progetto.nome,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: stili.titleMedium?.copyWith(fontSize: TestoScrl.normale),
-            ),
-            Text(
-              '${t.numeroPagine(progetto.pagine)} · $data',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: stili.bodySmall,
-            ),
-          ],
+          ),
         ),
-      ),
+        PulsanteIcona(
+          icona: Icons.more_horiz_rounded,
+          etichetta: t.homeAzioniProgetto(progetto.nome),
+          onTap: onAzioni,
+        ),
+      ],
     );
   }
 }

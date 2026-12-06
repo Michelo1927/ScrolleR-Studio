@@ -9,6 +9,31 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/tokens.dart';
 
+/// Etichetta di una sezione in maiuscoletto spaziato (aspetto «Camera oscura»): «CONTINUA», «ALTRI PROGETTI»…
+/// I lettori di schermo leggono il testo normale, come titolo.
+class EtichettaSezione extends StatelessWidget {
+  const EtichettaSezione(this.testo, {super.key, this.colore});
+
+  final String testo;
+  final Color? colore;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    label: testo,
+    excludeSemantics: true,
+    child: Text(
+      testo.toUpperCase(),
+      style: TextStyle(
+        fontSize: TestoScrl.etichetta,
+        fontWeight: TestoScrl.marcato,
+        letterSpacing: TestoScrl.spaziaturaEtichetta,
+        color: colore ?? ColoriScrl.testoSecondario,
+      ),
+    ),
+  );
+}
+
 /// Pulsante a sola icona, 48 dp, con etichetta per i lettori di schermo. Senza [onTap] è spento.
 class PulsanteIcona extends StatelessWidget {
   const PulsanteIcona({
@@ -170,6 +195,53 @@ class TesseraVoce extends StatelessWidget {
         colore: colore,
       ),
     ),
+  );
+}
+
+/// Tessere a colonne di due che scorrono di lato (passi Impagina e Modifica): se ne vedono quattro e mezza, così si
+/// capisce che ce ne sono altre.
+class FileTessere extends StatelessWidget {
+  const FileTessere({super.key, required this.tessere, this.chiaveLista});
+
+  final List<Widget> tessere;
+
+  /// Chiave della lista che scorre (per le prove).
+  final Key? chiaveLista;
+
+  static const double altezzaTessera = 56;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, vincoli) {
+      final larga = (vincoli.maxWidth - MisureScrl.spazio) / 4.5 - 4;
+      return ListView(
+        key: chiaveLista,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio - 4),
+        children: [
+          for (var i = 0; i < tessere.length; i += 2)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Column(
+                children: [
+                  for (final w in [
+                    tessere[i],
+                    if (i + 1 < tessere.length) tessere[i + 1],
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: SizedBox(
+                        width: larga,
+                        height: altezzaTessera,
+                        child: w,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      );
+    },
   );
 }
 

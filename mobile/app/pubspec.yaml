@@ -188,3 +188,11 @@ flutter:
         - asset: assets/fonts/SpaceMono-BoldItalic.ttf
           weight: 700
           style: italic
+    # Carattere dell'interfaccia (aspetto «Camera oscura»), non tra quelli dei testi
+    - family: Space Grotesk
+      fonts:
+        - asset: assets/fonts/SpaceGrotesk-Regular.ttf
+        - asset: assets/fonts/SpaceGrotesk-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/SpaceGrotesk-Bold.ttf
+          weight: 700

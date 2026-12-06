@@ -16,10 +16,10 @@ class TestiEn extends Testi {
   String get homeVuotaTitolo => 'No projects';
 
   @override
-  String get homeVuotaAiuto => 'Create your first carousel';
+  String get homeVuotaAiuto => 'Create your first carousel or reel';
 
   @override
-  String get nuovoProgetto => 'New';
+  String get nuovoProgetto => 'Create new';
 
   @override
   String get inArrivo => 'Coming in a future version';
@@ -283,7 +283,7 @@ class TestiEn extends Testi {
   }
 
   @override
-  String get paginaVuota => 'Tap ＋ to add photos';
+  String get paginaVuota => 'Add photos from step 01 Photos';
 
   @override
   String get indietro => 'Back';
@@ -2987,4 +2987,98 @@ class TestiEn extends Testi {
 
   @override
   String get sotLinguaTraduzione => 'Translation language';
+
+  @override
+  String get homeAltriProgetti => 'Other projects';
+
+  @override
+  String get homeTipoCarosello => 'Carousel';
+
+  @override
+  String homeAzioniProgetto(String nome) {
+    return 'Actions for project $nome';
+  }
+
+  @override
+  String get passoNomeFoto => 'Photos';
+
+  @override
+  String get passoNomeImpagina => 'Layout';
+
+  @override
+  String get passoNomeModifica => 'Edit';
+
+  @override
+  String get passoNomeEsporta => 'Export';
+
+  @override
+  String get passoAiutoModifica =>
+      'Tap an element on the page to see its tools, or add a new one.';
+
+  @override
+  String passoSemantica(int n, String nome) {
+    return 'Step $n of 4: $nome';
+  }
+
+  @override
+  String ordineScelta(int n) {
+    return 'choice number $n';
+  }
+
+  @override
+  String ambitoPagina(int n) {
+    return 'Page $n only';
+  }
+
+  @override
+  String get ambitoTutte => 'All pages';
+
+  @override
+  String get notaAmbitoTutte =>
+      '✓ applies it to all pages (locked ones stay as they are).';
+
+  @override
+  String get sfondoTutteLePagine => 'Background of all pages';
+
+  @override
+  String selElementi(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n elements',
+      one: '1 element',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get strScrivi => 'Write';
+
+  @override
+  String get filtroATutte => 'Filter all';
+
+  @override
+  String get espOpzioni => 'Options';
+
+  @override
+  String espSalvaImmagini(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'Save $n images to Gallery',
+      one: 'Save 1 image to Gallery',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String espSalvaPagine(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: 'Save $n pages to Gallery',
+      one: 'Save 1 page to Gallery',
+    );
+    return '$_temp0';
+  }
 }

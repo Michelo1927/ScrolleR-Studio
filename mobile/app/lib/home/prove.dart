@@ -474,10 +474,7 @@ class _MiniaturaState extends State<_Miniatura> {
           if (elemento.video)
             const Align(
               alignment: Alignment.bottomLeft,
-              child: Icon(
-                Icons.play_circle_outline,
-                color: ColoriScrl.suAccento,
-              ),
+              child: Icon(Icons.play_circle_outline, color: ColoriScrl.bianco),
             ),
           if (scelto)
             DecoratedBox(

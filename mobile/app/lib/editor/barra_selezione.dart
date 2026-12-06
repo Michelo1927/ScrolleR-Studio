@@ -1,11 +1,14 @@
-/// Barra inferiore con un elemento selezionato (piano §4.3), su **due livelli** perché i comandi non stiano più
-/// schiacciati in una striscia lunga:
-/// - **categorie** (al massimo sei, tutte nello schermo): per una foto Ritaglia · Colore · Aspetto · Disponi · Altro
-///   (più Video per i video), per un testo Modifica · Carattere · Colore · Disponi · Altro, per una forma Tipo · Colore ·
-///   Disponi · Altro; con più elementi anche Gruppo;
-/// - **strumenti della categoria**, con ‹ (e il nome della categoria) per tornare alle categorie; anche il gesto
-///   «indietro» di sistema ci torna. Chiuso uno strumento con ✓ o ✕ si torna qui, nella stessa categoria.
-/// La categoria aperta la tiene la zona inferiore dell'editor, così resta mentre uno strumento è aperto.
+/// Passo 03 Modifica con un elemento selezionato (ridisegno R4, al posto della barra a due livelli): in cima ✕ e il
+/// nome di ciò che è selezionato, sotto le tessere dei suoi strumenti a colonne di due che scorrono di lato.
+/// - Foto: Ritaglia, Inquadra, Ruota, Sagoma, Filtri, Regola, Effetti, Cornice, Ombra, Libera; i video in più
+///   Riproduci, Taglia, Copertina, Audio, Sottotitoli (e niente colori né sagoma).
+/// - Testo: Scrivi, Carattere, Dimensione, Formato, Spaziatura, Colore, Contorno, Etichetta, Ombra, Opacità.
+/// - Forma: Tipo, Riempimento, Bordo, Angoli, Opacità, Ruota.
+/// - Sottotitoli: Sottotitoli, Larghezza, gli strumenti del testo e Traduzione.
+/// - Sempre Disponi e Altro, con più elementi anche Gruppo: sono gruppi che mostrano le loro tessere al posto delle
+///   altre, con ‹ (e il nome del gruppo) per tornare; anche il gesto «indietro» di sistema ci torna. Chiuso uno
+///   strumento con ✓ o ✕ si torna qui, nello stesso gruppo.
+/// Il gruppo aperto lo tiene la zona inferiore dell'editor, così resta mentre uno strumento è aperto.
 library;
 
 import 'dart:async';
@@ -25,27 +28,39 @@ import 'mancanti_ui.dart';
 import 'menu_pressione_lunga.dart';
 import 'pagina_ritaglio.dart';
 import 'pagina_sottotitoli.dart';
+import 'passi.dart';
 import 'stato.dart';
 import 'widget_comuni.dart';
 
-/// Una categoria della barra: apre i suoi strumenti ([voci]) o, se non ne ha, agisce subito ([onTap]).
-class _Categoria {
-  const _Categoria(
-    this.id,
+/// Una tessera del passo Modifica: uno strumento ([onTap] agisce o apre il suo pannello), una tessera fatta a parte
+/// ([tessera]) o un gruppo (Disponi, Gruppo, Altro, Traduzione) che mostra le sue [voci] al posto delle altre.
+class _Voce {
+  const _Voce(
+    this.chiave,
     this.icona,
     this.etichetta, {
-    this.voci = const [],
     this.onTap,
+    this.voci = const [],
+    this.attiva = false,
+    this.spenta = false,
+    this.colore,
+    this.tessera,
   });
 
-  final String id;
+  final String chiave;
   final IconData icona;
   final String etichetta;
-  final List<Widget> voci;
   final VoidCallback? onTap;
+  final List<_Voce> voci;
+  final bool attiva;
+  final bool spenta;
+  final Color? colore;
+  final Widget? tessera;
+
+  bool get gruppo => onTap == null && tessera == null;
 }
 
-/// Firma della selezione: quando cambia il tipo di cosa è selezionata, la categoria aperta non vale più.
+/// Firma della selezione: quando cambia il tipo di cosa è selezionata, il gruppo aperto non vale più.
 String tipoSelezione(StatoEditor s) {
   final sel = s.elementiSelezionati;
   if (sel.isEmpty) return '';
@@ -60,6 +75,17 @@ String tipoSelezione(StatoEditor s) {
   ].join();
 }
 
+/// Il nome di ciò che è selezionato, in cima al passo: il tipo dell'elemento o quanti sono.
+String nomeSelezione(Testi t, List<CanvasElement> sel) {
+  if (sel.length != 1) return t.selElementi(sel.length);
+  return switch (sel.first) {
+    final PhotoItem p => p.isVideo ? t.catVideo : t.barraFoto,
+    TextItem() => t.testo,
+    ShapeItem() => t.forma,
+    CaptionItem() => t.strSottotitoli,
+  };
+}
+
 class BarraSelezione extends ConsumerWidget {
   const BarraSelezione({
     super.key,
@@ -67,7 +93,7 @@ class BarraSelezione extends ConsumerWidget {
     required this.onCategoria,
   });
 
-  /// Categoria aperta (null = le categorie).
+  /// Gruppo aperto (la chiave della sua tessera; null = le tessere dell'elemento).
   final String? categoria;
   final ValueChanged<String?> onCategoria;
 
@@ -77,80 +103,111 @@ class BarraSelezione extends ConsumerWidget {
     final ctrl = ref.read(editorProvider.notifier);
     final stato = ref.watch(editorProvider);
     final sel = stato.elementiSelezionati;
-    if (sel.isEmpty) {
-      return SizedBox(
-        height: MisureScrl.barraInferiore,
-        child: Row(
-          children: [
-            _Bordo(
-              child: PulsanteIcona(
-                icona: Icons.close_rounded,
-                etichetta: t.deseleziona,
-                onTap: ctrl.deseleziona,
-              ),
-            ),
-            Expanded(
-              child: Text(
-                t.selezionaPiuAiuto,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    final categorie = _categorie(context, ref, t, stato);
-    final aperta = categorie.where((c) => c.id == categoria).firstOrNull;
-    if (aperta == null) {
-      return SizedBox(
-        height: MisureScrl.barraInferiore,
-        child: Row(
-          children: [
-            _Bordo(
-              child: PulsanteIcona(
-                icona: Icons.close_rounded,
-                etichetta: t.deseleziona,
-                onTap: ctrl.deseleziona,
-              ),
-            ),
-            Expanded(
-              child: _Riga(
-                voci: [
-                  for (final c in categorie)
-                    VoceBarra(
-                      key: ValueKey('cat-${c.id}'),
-                      icona: c.icona,
-                      etichetta: c.etichetta,
-                      onTap: c.onTap ?? () => onCategoria(c.id),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    return RitornoLocale(
-      onIndietro: () => onCategoria(null),
-      child: SizedBox(
-        height: MisureScrl.barraInferiore,
-        child: Row(
-          children: [
-            _Bordo(
-              child: _VoceIndietro(
-                etichetta: aperta.etichetta,
-                indietro: t.indietro,
-                onTap: () => onCategoria(null),
-              ),
-            ),
-            Expanded(child: _Riga(voci: aperta.voci)),
-          ],
-        ),
-      ),
+    final deseleziona = PulsanteIcona(
+      key: const ValueKey('barra-deseleziona'),
+      icona: Icons.close_rounded,
+      etichetta: t.deseleziona,
+      onTap: ctrl.deseleziona,
     );
+    if (sel.isEmpty) {
+      // «Seleziona più» senza niente di scelto: si toccano gli elementi sulla pagina
+      return Column(
+        children: [
+          SizedBox(
+            height: MisureScrl.tocco,
+            child: Row(
+              children: [
+                deseleziona,
+                Expanded(
+                  child: Text(
+                    t.selezionaPiuAiuto,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    final voci = _voci(context, ref, t, stato);
+    // «Aggiungi» (testo, forma, foto, pagina) resta a portata anche con un elemento selezionato: senza, si dovrebbe
+    // trovare un punto vuoto della pagina per togliere la selezione
+    final aggiungi = categoria == _aggiungi;
+    final aperta = aggiungi
+        ? _Voce(_aggiungi, Icons.add_rounded, t.barraAggiungi)
+        : voci.where((v) => v.gruppo && v.chiave == categoria).firstOrNull;
+    final Widget testata;
+    if (aperta == null) {
+      testata = Row(
+        children: [
+          deseleziona,
+          const SizedBox(width: MisureScrl.spazioPiccolo),
+          Expanded(child: EtichettaSezione(nomeSelezione(t, sel))),
+          TextButton.icon(
+            key: const ValueKey('barra-aggiungi'),
+            onPressed: () => onCategoria(_aggiungi),
+            icon: const Icon(Icons.add_rounded, size: 20),
+            label: Text(t.barraAggiungi),
+          ),
+        ],
+      );
+    } else {
+      testata = Row(
+        children: [
+          PulsanteIcona(
+            key: const ValueKey('barra-indietro'),
+            icona: Icons.arrow_back_rounded,
+            etichetta: '${t.indietro}, ${aperta.etichetta}',
+            onTap: () => onCategoria(null),
+          ),
+          const SizedBox(width: MisureScrl.spazioPiccolo),
+          Expanded(
+            child: EtichettaSezione(
+              '${nomeSelezione(t, sel)} · ${aperta.etichetta}',
+              colore: ColoriScrl.accentoTesto,
+            ),
+          ),
+        ],
+      );
+    }
+    final corpo = Column(
+      children: [
+        SizedBox(height: MisureScrl.tocco, child: testata),
+        const SizedBox(height: MisureScrl.spazioPiccolo),
+        Expanded(
+          child: FileTessere(
+            key: ValueKey('modifica-${aperta?.chiave ?? 'elemento'}'),
+            chiaveLista: const ValueKey('modifica-tessere'),
+            tessere: aggiungi
+                ? PannelloPasso.tessereAggiungi(context, ref, t)
+                : [for (final v in aperta?.voci ?? voci) _tessera(v)],
+          ),
+        ),
+      ],
+    );
+    if (aperta == null) return corpo;
+    return RitornoLocale(onIndietro: () => onCategoria(null), child: corpo);
   }
 
-  List<_Categoria> _categorie(
+  /// Chiave del gruppo «Aggiungi».
+  static const _aggiungi = 'cat-aggiungi';
+
+  Widget _tessera(_Voce v) =>
+      v.tessera ??
+      TesseraVoce(
+        key: ValueKey(v.chiave),
+        icona: v.icona,
+        etichetta: v.etichetta,
+        attiva: v.attiva,
+        spenta: v.spenta,
+        colore: v.colore,
+        larghezza: null,
+        margine: false,
+        onTap: v.onTap ?? () => onCategoria(v.chiave),
+      );
+
+  List<_Voce> _voci(
     BuildContext context,
     WidgetRef ref,
     Testi t,
@@ -185,8 +242,10 @@ class BarraSelezione extends ConsumerWidget {
         : (soloSottotitoli ? sottotitoli.first.stile : null);
     // Sottotitoli solo per un video alla volta, e solo dove il telefono sa leggerne l'audio (Android)
     final unVideo = soloFoto && foto.length == 1 && foto.first.isVideo;
+    // La sagoma vale per la prima foto (come il ritaglio), mai per un video
+    final conSagoma = soloFoto && !foto.first.isVideo;
     final multi = sel.length > 1;
-    // Una foto selezionata che non si trova più: «Ricollega» sta in testa alla barra
+    // Una foto selezionata che non si trova più: «Ricollega» sta in testa
     final mancanteSel = ref
         .watch(mancantiProvider)
         .value
@@ -198,298 +257,358 @@ class BarraSelezione extends ConsumerWidget {
     final tutteLinee = soloForme && forme.every((f) => f.isLine);
     final conAngoli = soloForme && forme.any((f) => f.kind == 'rect');
     void apri(Strumento s) => ctrl.apriStrumento(s);
-    VoceBarra voce(
+    _Voce v(
+      String chiave,
       IconData icona,
       String etichetta,
       VoidCallback onTap, {
       bool attiva = false,
       bool spenta = false,
       Color? colore,
-      String? chiave,
-    }) => VoceBarra(
-      key: chiave == null ? null : ValueKey(chiave),
-      icona: icona,
-      etichetta: etichetta,
+    }) => _Voce(
+      chiave,
+      icona,
+      etichetta,
       onTap: onTap,
       attiva: attiva,
       spenta: spenta,
       colore: colore,
     );
 
-    // Disponi: livelli e spostamento, allineamento, distribuzione; per le foto anche Libera e Sposta in pagina
-    final disponi = _Categoria(
-      'disponi',
+    // Disponi: livelli e spostamento, allineamento, distribuzione; per i testi anche Ruota, per le foto Sposta in pagina
+    final disponi = _Voce(
+      'cat-disponi',
       Icons.open_with_rounded,
       t.strDisponi,
       voci: [
-        if (soloTesti || soloForme)
-          voce(
+        if (soloTesti)
+          v(
+            'voce-ruota',
             Icons.rotate_right_rounded,
             t.strRuota,
-            () => apri(soloTesti ? Strumento.testoRuota : Strumento.formaRuota),
+            () => apri(Strumento.testoRuota),
           ),
-        voce(
+        v(
+          'voce-disponi',
           Icons.layers_outlined,
           t.dispLivello,
           () => apri(Strumento.disponi),
-          chiave: 'voce-disponi',
         ),
-        voce(
+        v(
+          'voce-allinea',
           Icons.align_horizontal_left_rounded,
           t.strAllinea,
           () => apri(Strumento.allinea),
-          chiave: 'voce-allinea',
         ),
         if (multi)
-          voce(
+          v(
+            'voce-distribuisci',
             Icons.horizontal_distribute_rounded,
             t.strDistribuisci,
             () => apri(Strumento.distribuisci),
-            chiave: 'voce-distribuisci',
           ),
-        if (soloFoto) ...[
-          voce(
-            tutteLibere ? Icons.grid_view_rounded : Icons.open_with_rounded,
-            tutteLibere ? t.inDisposizione : t.libera,
-            ctrl.liberaSelezione,
-            chiave: 'voce-libera',
-          ),
-          voce(
+        if (soloFoto)
+          v(
+            'voce-sposta-pagina',
             Icons.drive_file_move_outlined,
             t.menuSpostaInPagina,
             () => unawaited(mostraMenuElemento(context, soloPagina: true)),
-            chiave: 'voce-sposta-pagina',
           ),
-        ],
       ],
     );
     // Gruppo (più elementi): raggruppa o separa, scambia due foto, blocca
-    final gruppo = _Categoria(
-      'gruppo',
+    final gruppo = _Voce(
+      'cat-gruppo',
       Icons.workspaces_outline,
       t.catGruppo,
       voci: [
         if (!unGruppo)
-          voce(
+          v(
+            'voce-raggruppa',
             Icons.workspaces_outline,
             t.strRaggruppa,
             ctrl.raggruppaSelezione,
-            chiave: 'voce-raggruppa',
           ),
         if (inGruppi)
-          voce(
+          v(
+            'voce-separa',
             Icons.workspaces_filled,
             t.strSepara,
             ctrl.separaSelezione,
-            chiave: 'voce-separa',
           ),
         if (foto.length == 2 && sel.length == 2)
-          voce(
+          v(
+            'voce-scambia',
             Icons.swap_horiz_rounded,
             t.strScambia,
             ctrl.scambiaFoto,
-            chiave: 'voce-scambia',
           ),
-        voce(
+        v(
+          'voce-blocca',
           bloccati ? Icons.lock_open_rounded : Icons.lock_outline,
           bloccati ? t.strSblocca : t.strBlocca,
           ctrl.bloccaSelezione,
           attiva: bloccati,
-          chiave: 'voce-blocca',
         ),
       ],
     );
-    // Altro: copia e incolla lo stile (foto), separa (un elemento in un gruppo), duplica, elimina
-    final altro = _Categoria(
-      'altro',
+    // Altro: copia e incolla lo stile e la sagoma (foto), separa (un elemento in un gruppo), duplica, elimina
+    final altro = _Voce(
+      'cat-altro',
       Icons.more_horiz_rounded,
       t.catAltro,
       voci: [
         if (soloFoto) ...[
-          voce(
+          v(
+            'voce-copia-stile',
             Icons.colorize_rounded,
             t.strCopiaStile,
             ctrl.copiaStile,
-            chiave: 'voce-copia-stile',
           ),
-          voce(
+          v(
+            'voce-incolla-stile',
             Icons.format_paint_rounded,
             t.strIncollaStile,
             ctrl.incollaStileCopiato,
             spenta: stato.stileCopiato == null,
-            chiave: 'voce-incolla-stile',
           ),
+          if (foto.length == 1 && haSagoma(foto.first))
+            v(
+              'voce-salva-sagoma',
+              Icons.download_rounded,
+              t.strSalvaSagoma,
+              () => unawaited(_salvaSagoma(context, ref, foto.first)),
+            ),
+          if (foto.any(haSagoma))
+            v(
+              'voce-togli-sagoma',
+              Icons.hide_image_outlined,
+              t.strTogliSagoma,
+              ctrl.togliSagoma,
+            ),
         ],
         if (!multi && inGruppi)
-          voce(
+          v(
+            'voce-separa',
             Icons.workspaces_filled,
             t.strSepara,
             ctrl.separaSelezione,
-            chiave: 'voce-separa',
           ),
         // I sottotitoli non si duplicano: ogni video ne ha un blocco solo
         if (!soloSottotitoli)
-          voce(
+          v(
+            'voce-duplica',
             Icons.copy_rounded,
             t.duplica,
             ctrl.duplicaSelezione,
-            chiave: 'voce-duplica',
           ),
-        voce(
+        v(
+          'voce-elimina',
           Icons.delete_outline_rounded,
           t.elimina,
           ctrl.eliminaSelezione,
           colore: ColoriScrl.pericoloTesto,
-          chiave: 'voce-elimina',
         ),
       ],
     );
 
     return [
       if (soloFoto && mancanteSel != null)
-        _Categoria(
-          'ricollega',
+        v(
+          'voce-ricollega',
           Icons.link_rounded,
           t.strRicollega,
-          onTap: () => unawaited(ricollegaUna(context, ref, mancanteSel)),
+          () => unawaited(ricollegaUna(context, ref, mancanteSel)),
         ),
-      if (soloFoto && conVideo)
-        _Categoria(
-          'video',
-          Icons.movie_outlined,
-          t.catVideo,
-          voci: [
-            voce(
-              videoGira ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              videoGira ? t.videoPausa : t.videoRiproduci,
-              ctrl.alternaRiproduzione,
-              attiva: videoGira,
-              chiave: 'voce-riproduci',
-            ),
-            voce(
-              Icons.content_cut_rounded,
-              t.strTaglia,
-              () => apri(Strumento.videoTaglia),
-              chiave: 'voce-taglia',
-            ),
-            voce(
-              Icons.image_outlined,
-              t.strCopertina,
-              () => apri(Strumento.videoCopertina),
-              chiave: 'voce-copertina',
-            ),
-            const _VoceAudio(key: ValueKey('voce-audio')),
-            if (unVideo && sottotitoliDisponibili)
-              voce(
-                Icons.subtitles_outlined,
-                t.strSottotitoli,
-                () => unawaited(apriSottotitoli(context, ref, foto.first.uid)),
-                chiave: 'voce-sottotitoli',
-              ),
-          ],
+      if (soloFoto && conVideo) ...[
+        v(
+          'voce-riproduci',
+          videoGira ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          videoGira ? t.videoPausa : t.videoRiproduci,
+          ctrl.alternaRiproduzione,
+          attiva: videoGira,
         ),
+        v(
+          'voce-taglia',
+          Icons.content_cut_rounded,
+          t.strTaglia,
+          () => apri(Strumento.videoTaglia),
+        ),
+        v(
+          'voce-copertina',
+          Icons.image_outlined,
+          t.strCopertina,
+          () => apri(Strumento.videoCopertina),
+        ),
+        _Voce(
+          'voce-audio',
+          Icons.volume_up_rounded,
+          t.strAudio,
+          tessera: const _VoceAudio(key: ValueKey('voce-audio')),
+        ),
+        if (unVideo && sottotitoliDisponibili)
+          v(
+            'voce-sottotitoli',
+            Icons.subtitles_outlined,
+            t.strSottotitoli,
+            () => unawaited(apriSottotitoli(context, ref, foto.first.uid)),
+          ),
+      ],
       if (soloFoto) ...[
-        _Categoria(
-          'ritaglia',
+        v(
+          'voce-ritaglia',
           Icons.crop_rounded,
           t.strRitaglia,
-          voci: [
-            voce(
-              Icons.crop_rounded,
-              t.strRitaglia,
-              () => unawaited(_ritaglia(context, ref)),
-              chiave: 'voce-ritaglia',
-            ),
-            voce(
-              Icons.center_focus_strong_outlined,
-              t.strInquadra,
-              () => apri(Strumento.inquadra),
-              chiave: 'voce-inquadra',
-            ),
-            voce(
-              Icons.rotate_right_rounded,
-              t.strRuota,
-              () => apri(Strumento.ruota),
-              chiave: 'voce-ruota',
-            ),
-            if (foto.length == 1 && haSagoma(foto.first))
-              voce(
-                Icons.download_rounded,
-                t.strSalvaSagoma,
-                () => unawaited(_salvaSagoma(context, ref, foto.first)),
-                chiave: 'voce-salva-sagoma',
-              ),
-            if (foto.any(haSagoma))
-              voce(
-                Icons.hide_image_outlined,
-                t.strTogliSagoma,
-                ctrl.togliSagoma,
-                chiave: 'voce-togli-sagoma',
-              ),
-          ],
+          () => unawaited(_ritaglia(context, ref)),
         ),
-        if (conColori)
-          _Categoria(
-            'colore',
-            Icons.tune_rounded,
-            t.parColore,
-            voci: [
-              voce(
-                Icons.auto_awesome_outlined,
-                t.strFiltri,
-                () => apri(Strumento.filtri),
-                chiave: 'voce-filtri',
-              ),
-              voce(
-                Icons.tune_rounded,
-                t.strRegola,
-                () => apri(Strumento.regola),
-                chiave: 'voce-regola',
-              ),
-              voce(
-                Icons.auto_fix_high_rounded,
-                t.strEffetti,
-                () => apri(Strumento.effetti),
-                chiave: 'voce-effetti',
-              ),
-            ],
+        v(
+          'voce-inquadra',
+          Icons.center_focus_strong_outlined,
+          t.strInquadra,
+          () => apri(Strumento.inquadra),
+        ),
+        v(
+          'voce-ruota',
+          Icons.rotate_right_rounded,
+          t.strRuota,
+          () => apri(Strumento.ruota),
+        ),
+        if (conSagoma)
+          v(
+            'voce-sagoma',
+            Icons.gesture_rounded,
+            t.ritModoSagoma,
+            () => unawaited(_ritaglia(context, ref, sagoma: true)),
           ),
-        _Categoria(
-          'aspetto',
+        if (conColori) ...[
+          v(
+            'voce-filtri',
+            Icons.auto_awesome_outlined,
+            t.strFiltri,
+            () => apri(Strumento.filtri),
+          ),
+          v(
+            'voce-regola',
+            Icons.tune_rounded,
+            t.strRegola,
+            () => apri(Strumento.regola),
+          ),
+          v(
+            'voce-effetti',
+            Icons.auto_fix_high_rounded,
+            t.strEffetti,
+            () => apri(Strumento.effetti),
+          ),
+        ],
+        v(
+          'voce-cornice',
           Icons.rounded_corner_rounded,
-          t.catAspetto,
-          voci: [
-            voce(
-              Icons.rounded_corner_rounded,
-              t.strCornice,
-              () => apri(Strumento.cornice),
-              chiave: 'voce-cornice',
-            ),
-            voce(
-              Icons.blur_on_rounded,
-              t.strOmbra,
-              () => apri(Strumento.ombra),
-              chiave: 'voce-ombra',
-            ),
-          ],
+          t.strCornice,
+          () => apri(Strumento.cornice),
+        ),
+        v(
+          'voce-ombra',
+          Icons.blur_on_rounded,
+          t.strOmbra,
+          () => apri(Strumento.ombra),
+        ),
+        v(
+          'voce-libera',
+          tutteLibere ? Icons.grid_view_rounded : Icons.open_with_rounded,
+          tutteLibere ? t.inDisposizione : t.libera,
+          ctrl.liberaSelezione,
         ),
       ],
       if (soloSottotitoli) ...[
         if (sottotitoliDisponibili)
-          _Categoria(
-            'sottotitoli',
+          v(
+            'voce-sottotitoli',
             Icons.subtitles_outlined,
             t.strSottotitoli,
-            onTap: () => unawaited(
+            () => unawaited(
               apriSottotitoli(context, ref, sottotitoli.first.videoUid),
             ),
           ),
-        _Categoria(
-          'traduzione',
+        v(
+          'voce-larghezza',
+          Icons.width_normal_outlined,
+          t.strLarghezza,
+          () => apri(Strumento.sottotitoliLarghezza),
+        ),
+      ],
+      if (soloTesti)
+        v(
+          'voce-scrivi',
+          Icons.edit_outlined,
+          t.strScrivi,
+          () => apri(Strumento.testoModifica),
+        ),
+      if (stileTesto != null) ...[
+        v(
+          'voce-carattere',
+          Icons.font_download_outlined,
+          t.strCarattere,
+          () => apri(Strumento.testoCarattere),
+        ),
+        v(
+          'voce-dimensione',
+          Icons.format_size_rounded,
+          t.strDimensione,
+          () => apri(Strumento.testoDimensione),
+        ),
+        v(
+          'voce-formato',
+          Icons.format_bold_rounded,
+          t.strFormato,
+          () => apri(Strumento.testoFormato),
+        ),
+        v(
+          'voce-spaziatura',
+          Icons.format_line_spacing_rounded,
+          t.strSpaziatura,
+          () => apri(Strumento.testoSpaziatura),
+        ),
+        v(
+          'voce-colore',
+          Icons.format_color_text_rounded,
+          t.parColore,
+          () => apri(Strumento.testoColore),
+        ),
+        v(
+          'voce-contorno',
+          Icons.border_color_outlined,
+          t.strContorno,
+          () => apri(Strumento.testoContorno),
+        ),
+        v(
+          'voce-etichetta',
+          Icons.label_outline_rounded,
+          t.strEtichetta,
+          () => apri(Strumento.testoEtichetta),
+          attiva: stileTesto.box,
+        ),
+        v(
+          'voce-ombra-testo',
+          Icons.blur_on_rounded,
+          t.strOmbra,
+          ctrl.alternaOmbraTesto,
+          attiva: stileTesto.shadow,
+        ),
+        v(
+          'voce-opacita',
+          Icons.opacity_rounded,
+          t.parOpacita,
+          () => apri(Strumento.testoOpacita),
+        ),
+      ],
+      if (soloSottotitoli)
+        _Voce(
+          'cat-traduzione',
           Icons.translate_rounded,
           t.sotTraduzione,
           voci: [
-            voce(
+            v(
+              'voce-mostra-traduzione',
               Icons.subtitles_outlined,
               t.sotMostraTraduzione,
               () => ctrl.comandoSottotitoli(
@@ -497,157 +616,68 @@ class BarraSelezione extends ConsumerWidget {
                     conTraduzioneVisibile(c, !sottotitoli.first.trShow, ctx),
               ),
               attiva: sottotitoli.first.trShow,
-              chiave: 'voce-mostra-traduzione',
             ),
-            voce(
+            v(
+              'voce-colore-traduzione',
               Icons.format_color_text_rounded,
               t.parColore,
               () => apri(Strumento.sottotitoliColoreTraduzione),
-              chiave: 'voce-colore-traduzione',
             ),
-            voce(
+            v(
+              'voce-dimensione-traduzione',
               Icons.format_size_rounded,
               t.strDimensione,
               () => apri(Strumento.sottotitoliDimensioneTraduzione),
-              chiave: 'voce-dimensione-traduzione',
             ),
-            voce(
+            v(
+              'voce-corsivo-traduzione',
               Icons.format_italic_rounded,
               t.azCorsivo,
               () => ctrl.comandoSottotitoli(
                 (c, _) => conCorsivoTraduzione(c, !sottotitoli.first.trItalic),
               ),
               attiva: sottotitoli.first.trItalic,
-              chiave: 'voce-corsivo-traduzione',
             ),
           ],
         ),
-      ],
-      if (soloTesti)
-        _Categoria(
-          'modifica',
-          Icons.edit_outlined,
-          t.strModifica,
-          onTap: () => apri(Strumento.testoModifica),
-        ),
-      if (stileTesto != null) ...[
-        _Categoria(
-          'carattere',
-          Icons.font_download_outlined,
-          t.strCarattere,
-          voci: [
-            if (soloSottotitoli)
-              voce(
-                Icons.width_normal_outlined,
-                t.strLarghezza,
-                () => apri(Strumento.sottotitoliLarghezza),
-                chiave: 'voce-larghezza',
-              ),
-            voce(
-              Icons.font_download_outlined,
-              t.strCarattere,
-              () => apri(Strumento.testoCarattere),
-              chiave: 'voce-carattere',
-            ),
-            voce(
-              Icons.format_size_rounded,
-              t.strDimensione,
-              () => apri(Strumento.testoDimensione),
-              chiave: 'voce-dimensione',
-            ),
-            voce(
-              Icons.format_bold_rounded,
-              t.strFormato,
-              () => apri(Strumento.testoFormato),
-              chiave: 'voce-formato',
-            ),
-            voce(
-              Icons.format_line_spacing_rounded,
-              t.strSpaziatura,
-              () => apri(Strumento.testoSpaziatura),
-              chiave: 'voce-spaziatura',
-            ),
-          ],
-        ),
-        _Categoria(
-          'colore',
-          Icons.format_color_text_rounded,
-          t.parColore,
-          voci: [
-            voce(
-              Icons.format_color_text_rounded,
-              t.parColore,
-              () => apri(Strumento.testoColore),
-              chiave: 'voce-colore',
-            ),
-            voce(
-              Icons.border_color_outlined,
-              t.strContorno,
-              () => apri(Strumento.testoContorno),
-              chiave: 'voce-contorno',
-            ),
-            voce(
-              Icons.label_outline_rounded,
-              t.strEtichetta,
-              () => apri(Strumento.testoEtichetta),
-              attiva: stileTesto.box,
-              chiave: 'voce-etichetta',
-            ),
-            voce(
-              Icons.blur_on_rounded,
-              t.strOmbra,
-              ctrl.alternaOmbraTesto,
-              attiva: stileTesto.shadow,
-              chiave: 'voce-ombra-testo',
-            ),
-            voce(
-              Icons.opacity_rounded,
-              t.parOpacita,
-              () => apri(Strumento.testoOpacita),
-              chiave: 'voce-opacita',
-            ),
-          ],
-        ),
-      ],
       if (soloForme) ...[
-        _Categoria(
-          'tipo',
+        v(
+          'voce-tipo',
           Icons.category_outlined,
           t.strTipo,
-          onTap: () => apri(Strumento.formaTipo),
+          () => apri(Strumento.formaTipo),
         ),
-        _Categoria(
-          'colore',
-          Icons.format_color_fill_rounded,
-          t.parColore,
-          voci: [
-            if (!tutteLinee)
-              voce(
-                Icons.format_color_fill_rounded,
-                t.strRiempimento,
-                () => apri(Strumento.formaRiempimento),
-                chiave: 'voce-riempimento',
-              ),
-            voce(
-              Icons.line_weight_rounded,
-              tutteLinee ? t.parLinea : t.parBordo,
-              () => apri(Strumento.formaBordo),
-              chiave: 'voce-bordo',
-            ),
-            if (conAngoli)
-              voce(
-                Icons.rounded_corner_rounded,
-                t.parAngoli,
-                () => apri(Strumento.formaAngoli),
-                chiave: 'voce-angoli',
-              ),
-            voce(
-              Icons.opacity_rounded,
-              t.parOpacita,
-              () => apri(Strumento.formaOpacita),
-              chiave: 'voce-opacita',
-            ),
-          ],
+        if (!tutteLinee)
+          v(
+            'voce-riempimento',
+            Icons.format_color_fill_rounded,
+            t.strRiempimento,
+            () => apri(Strumento.formaRiempimento),
+          ),
+        v(
+          'voce-bordo',
+          Icons.line_weight_rounded,
+          tutteLinee ? t.parLinea : t.parBordo,
+          () => apri(Strumento.formaBordo),
+        ),
+        if (conAngoli)
+          v(
+            'voce-angoli',
+            Icons.rounded_corner_rounded,
+            t.parAngoli,
+            () => apri(Strumento.formaAngoli),
+          ),
+        v(
+          'voce-opacita',
+          Icons.opacity_rounded,
+          t.parOpacita,
+          () => apri(Strumento.formaOpacita),
+        ),
+        v(
+          'voce-ruota',
+          Icons.rotate_right_rounded,
+          t.strRuota,
+          () => apri(Strumento.formaRuota),
         ),
       ],
       disponi,
@@ -656,8 +686,13 @@ class BarraSelezione extends ConsumerWidget {
     ];
   }
 
-  /// Ritaglio a schermo intero: si apre una pagina nuova e, con ✓, il ritaglio entra in cronologia.
-  Future<void> _ritaglia(BuildContext context, WidgetRef ref) async {
+  /// Ritaglio a schermo intero (con [sagoma] si apre già nel modo «Sagoma»): si apre una pagina nuova e, con ✓, il
+  /// ritaglio o la sagoma entrano in cronologia.
+  Future<void> _ritaglia(
+    BuildContext context,
+    WidgetRef ref, {
+    bool sagoma = false,
+  }) async {
     final ctrl = ref.read(editorProvider.notifier);
     final s = ref.read(sessioneProvider);
     final foto = ctrl.fotoSelezionate;
@@ -665,14 +700,15 @@ class BarraSelezione extends ConsumerWidget {
     final r = await Navigator.of(context).push<RisultatoRitaglio>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => PaginaRitaglio(sessione: s, foto: foto.first),
+        builder: (_) =>
+            PaginaRitaglio(sessione: s, foto: foto.first, sagoma: sagoma),
       ),
     );
     if (r == null) return;
-    final sagoma = r.sagoma;
-    if (sagoma != null) {
+    final forma = r.sagoma;
+    if (forma != null) {
       // La sagoma vale per la foto mostrata nella pagina Ritaglia (come il desktop, una foto alla volta)
-      ctrl.applicaSagoma(foto.first.uid, sagoma, r.morbidezza);
+      ctrl.applicaSagoma(foto.first.uid, forma, r.morbidezza);
     } else {
       ctrl.applicaRitaglio(r.ritaglio, adattaRiquadro: r.adattaRiquadro);
     }
@@ -762,94 +798,6 @@ class _AttesaSagoma extends StatelessWidget {
   }
 }
 
-/// Le voci di un livello della barra: fino a sei stanno tutte nello schermo, di uguale larghezza; oltre scorrono.
-class _Riga extends StatelessWidget {
-  const _Riga({required this.voci});
-
-  final List<Widget> voci;
-
-  @override
-  Widget build(BuildContext context) {
-    if (voci.length <= 6) {
-      return Row(children: [for (final v in voci) Expanded(child: v)]);
-    }
-    return ListView(
-      scrollDirection: Axis.horizontal,
-      children: [for (final v in voci) SizedBox(width: 76, child: v)],
-    );
-  }
-}
-
-/// Primo posto della barra (✕ o ‹), separato dalle voci da un filo sottile.
-class _Bordo extends StatelessWidget {
-  const _Bordo({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 64,
-    decoration: const BoxDecoration(
-      border: Border(right: BorderSide(color: ColoriScrl.bordo)),
-    ),
-    child: Center(child: child),
-  );
-}
-
-/// ‹ con sotto il nome della categoria aperta (in colore d'accento): dice dove si è e riporta alle categorie.
-class _VoceIndietro extends StatelessWidget {
-  const _VoceIndietro({
-    required this.etichetta,
-    required this.indietro,
-    required this.onTap,
-  });
-
-  final String etichetta;
-  final String indietro;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: '$indietro, $etichetta',
-    excludeSemantics: true,
-    child: InkWell(
-      key: const ValueKey('barra-indietro'),
-      onTap: onTap,
-      child: SizedBox(
-        width: 64,
-        height: MisureScrl.barraInferiore,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.arrow_back_rounded,
-              size: 24,
-              color: ColoriScrl.testo,
-            ),
-            const SizedBox(height: 2),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  etichetta,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    fontSize: TestoScrl.piccolo,
-                    fontWeight: TestoScrl.marcato,
-                    color: ColoriScrl.accentoTesto,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 /// «Audio» del video selezionato (`chk_video_audio`): acceso o spento nell'MP4 esportato, un tocco = un passo.
 /// Un video senza traccia audio ha la voce spenta, e il tocco lo dice.
 class _VoceAudio extends ConsumerWidget {
@@ -874,11 +822,13 @@ class _VoceAudio extends ConsumerWidget {
       builder: (context, _) {
         final audio = risorse.infoVideo(video)?.audio ?? false;
         final acceso = audio && !video.muted;
-        return VoceBarra(
+        return TesseraVoce(
           icona: acceso ? Icons.volume_up_rounded : Icons.volume_off_rounded,
           etichetta: t.strAudio,
           attiva: acceso,
           spenta: !audio,
+          larghezza: null,
+          margine: false,
           onTap: audio
               ? ctrl.alternaAudioVideo
               : () => ctrl.messaggio(MessaggioEditor.videoSenzaAudio),

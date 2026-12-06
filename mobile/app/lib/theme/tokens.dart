@@ -1,67 +1,74 @@
 /// Token del design system (piano §4.7): l'unico posto dove compaiono colori, misure e durate.
 ///
-/// I colori partono da `THEME` di `scrollr/theme.py`: grigi neutri senza dominanti (servono a giudicare
-/// i colori delle foto) e **un solo accento**. Nei widget non si scrivono mai esadecimali: si usano questi token.
+/// Aspetto «Camera oscura» (ridisegno, `docs/piano-ridisegno-mobile.md`): nero e grigi neutri senza dominanti
+/// (servono a giudicare i colori delle foto) e **un solo accento**, ambra. Nei widget non si scrivono mai esadecimali: si usano questi token.
 library;
 
 import 'package:flutter/widgets.dart';
 
 /// Colori dell'interfaccia (solo tema scuro nella v1).
 abstract final class ColoriScrl {
-  /// Fondo attorno alla pagina (`backdrop` del desktop).
-  static const Color fondo = Color(0xFF1E1E1E);
+  /// Fondo attorno alla pagina: nero, come una camera oscura.
+  static const Color fondo = Color(0xFF000000);
 
-  /// Barre superiore e inferiore (`frame` del desktop).
-  static const Color barra = Color(0xFF252525);
+  /// Barre superiore e inferiore: tutt'uno con il fondo.
+  static const Color barra = Color(0xFF000000);
 
-  /// Superficie dei pannelli che salgono dal basso, un tono sopra il fondo (`panel`).
-  static const Color pannello = Color(0xFF323232);
+  /// Superficie dei pannelli che salgono dal basso, un tono sopra il fondo.
+  static const Color pannello = Color(0xFF121212);
 
-  /// Pulsanti e tessere (`raised`).
-  static const Color rilievo = Color(0xFF3D3D3D);
+  /// Pulsanti e tessere.
+  static const Color rilievo = Color(0xFF1C1C1C);
 
-  /// Elemento premuto o evidenziato (`hover`).
-  static const Color premuto = Color(0xFF4A4A4A);
+  /// Elemento premuto o evidenziato.
+  static const Color premuto = Color(0xFF2A2A2A);
 
-  /// Separatori sottili (`line`).
-  static const Color separatore = Color(0xFF181818);
+  /// Separatori sottili.
+  static const Color separatore = Color(0xFF1F1F1F);
 
-  /// Contorni di campi e tessere (`edge`).
-  static const Color bordo = Color(0xFF4F4F4F);
+  /// Contorni di campi e tessere.
+  static const Color bordo = Color(0xFF333333);
 
-  /// Testo principale (`text`).
-  static const Color testo = Color(0xFFDADADA);
+  /// Testo principale.
+  static const Color testo = Color(0xFFF2F2F2);
 
-  /// Testo secondario (`muted`).
-  static const Color testoSecondario = Color(0xFFA3A3A3);
+  /// Testo secondario.
+  static const Color testoSecondario = Color(0xFFA6A6A6);
 
-  /// Testo disattivato (`faint`).
-  static const Color testoSpento = Color(0xFF696969);
+  /// Testo disattivato.
+  static const Color testoSpento = Color(0xFF5E5E5E);
 
-  /// L'unico accento: azioni principali e selezione.
-  static const Color accento = Color(0xFF2680EB);
+  /// L'unico accento, ambra: azioni principali e selezione.
+  static const Color accento = Color(0xFFFFB547);
 
-  /// Testo sopra l'accento (`accent_ink`).
-  static const Color suAccento = Color(0xFFFFFFFF);
+  /// Testo e icone sopra un riempimento d'accento (`accentoPieno`): scuro, perché l'ambra è chiara.
+  static const Color suAccento = Color(0xFF111111);
 
   /// Azioni distruttive.
   static const Color pericolo = Color(0xFFE34850);
 
   // Tinte derivate per il contrasto AA (4,5:1 sul testo piccolo, piano §4.7). L'accento resta uno solo, `accento`:
-  // selezioni, cursori, bordi e icone. Queste sono la stessa tinta schiarita o scurita quanto basta, e servono
-  // solo dove c'è del TESTO: testo colorato sui pannelli e testo bianco su un riempimento.
+  // selezioni, cursori, bordi e icone. Queste servono solo dove c'è del TESTO: testo colorato sui pannelli
+  // (`accentoTesto`, un po' più chiaro) e testo scuro `suAccento` sul riempimento `accentoPieno`.
 
   /// Accento schiarito: testo e icone colorati con l'accento sui pannelli e sulle tessere (≥ 4,5:1 fino a `premuto`).
-  static const Color accentoTesto = Color(0xFF8CBCFA);
+  static const Color accentoTesto = Color(0xFFFFC56E);
 
-  /// Accento scurito: riempimento (pulsanti, pillole) con testo bianco `suAccento` (≥ 4,5:1).
-  static const Color accentoPieno = Color(0xFF1F6FD0);
+  /// Riempimento d'accento (pulsanti, pillole) con il testo scuro `suAccento` (≥ 4,5:1).
+  static const Color accentoPieno = Color(0xFFFFB547);
 
   /// Pericolo schiarito, per testo e icone di azioni distruttive sui pannelli.
   static const Color pericoloTesto = Color(0xFFFF868C);
 
-  /// Pericolo scurito, per i pulsanti distruttivi con testo bianco.
+  /// Pericolo scurito, per i pulsanti distruttivi con testo bianco `suPericolo`.
   static const Color pericoloPieno = Color(0xFFC4333C);
+
+  /// Testo e icone sui pulsanti distruttivi (`pericoloPieno`).
+  static const Color suPericolo = Color(0xFFFFFFFF);
+
+  /// Segni bianchi sopra le foto e la tela (maniglie, spunte, icone dei video, cornici del ritaglio): non dipendono
+  /// dall'accento.
+  static const Color bianco = Color(0xFFFFFFFF);
 
   /// Guide di centro.
   static const Color guida = Color(0xFF29D5F5);
@@ -80,11 +87,18 @@ abstract final class ColoriScrl {
   static const Color veloEscluso = Color(0x96000000);
 }
 
-/// Tipografia: font di sistema (Roboto / San Francisco), 3 misure e 2 pesi.
+/// Tipografia: Space Grotesk (incluso nell'app, licenza OFL in `assets/fonts/LICENZE.txt`), 3 misure e 2 pesi.
 abstract final class TestoScrl {
+  /// Carattere dell'interfaccia. Non è tra quelli proposti per i testi del collage (`render/caratteri.dart`).
+  static const String famiglia = 'Space Grotesk';
+
   static const double piccolo = 12;
   static const double normale = 14;
   static const double grande = 17;
+
+  /// Etichette di sezione in maiuscoletto (aspetto «Camera oscura»), con la loro spaziatura.
+  static const double etichetta = 11;
+  static const double spaziaturaEtichetta = 1.3;
 
   static const FontWeight regolare = FontWeight.w400;
   static const FontWeight marcato = FontWeight.w600;
@@ -96,8 +110,18 @@ abstract final class TestoScrl {
 /// Misure in dp.
 abstract final class MisureScrl {
   static const double barraSuperiore = 48;
-  static const double strisciaPagine = 32;
   static const double barraInferiore = 64;
+
+  /// Schede dei quattro passi sotto la barra superiore dell'editor.
+  static const double schedePassi = 44;
+
+  /// Striscia delle pagine sotto la tela e altezza delle sue miniature.
+  static const double strisciaPagine = 60;
+  static const double miniaturaPagina = 44;
+
+  /// Pannello del passo aperto (sempre alto uguale: la pagina non salta) e altezza delle sue tessere.
+  static const double pannelloPasso = 176;
+  static const double tesseraPasso = 64;
 
   /// Area toccabile minima, anche quando il disegno è più piccolo.
   static const double tocco = 48;
@@ -107,6 +131,15 @@ abstract final class MisureScrl {
 
   /// Angoli delle tessere.
   static const double angoloTessera = 12;
+
+  /// Angoli delle schede grandi (la scheda «Continua» della Home).
+  static const double angoloScheda = 18;
+
+  /// Altezza del pulsante principale di una schermata («Crea nuovo», «Continua», «Crea»).
+  static const double pulsanteGrande = 60;
+
+  /// Altezza della miniatura nella scheda «Continua» della Home.
+  static const double miniaturaContinua = 240;
 
   /// Altezza massima di un pannello, in frazione dello schermo.
   static const double pannelloMassimo = 0.4;

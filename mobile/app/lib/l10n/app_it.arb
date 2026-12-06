@@ -8,11 +8,11 @@
   "@homeVuotaTitolo": {
     "description": "Home senza progetti"
   },
-  "homeVuotaAiuto": "Crea il tuo primo carosello",
+  "homeVuotaAiuto": "Crea il tuo primo carosello o reel",
   "@homeVuotaAiuto": {
     "description": "Riga di aiuto sotto la Home vuota"
   },
-  "nuovoProgetto": "Nuovo",
+  "nuovoProgetto": "Crea nuovo",
   "@nuovoProgetto": {
     "description": "Pulsante principale della Home"
   },
@@ -380,7 +380,7 @@
       }
     }
   },
-  "paginaVuota": "Tocca ＋ per aggiungere le foto",
+  "paginaVuota": "Aggiungi le foto dal passo 01 Foto",
   "@paginaVuota": {
     "description": "Invito sulla pagina vuota"
   },
@@ -4140,5 +4140,123 @@
   "sotLinguaTraduzione": "Lingua della traduzione",
   "@sotLinguaTraduzione": {
     "description": "Sigla della lingua (en, es, fr…): serve al nome del file .srt della traduzione"
+  },
+  "homeAltriProgetti": "Altri progetti",
+  "@homeAltriProgetti": {
+    "description": "Home: titolo dell'elenco sotto la scheda Continua"
+  },
+  "homeTipoCarosello": "Carosello",
+  "@homeTipoCarosello": {
+    "description": "Home: tipo di progetto nella riga dei dettagli"
+  },
+  "homeAzioniProgetto": "Azioni del progetto {nome}",
+  "@homeAzioniProgetto": {
+    "description": "Home: etichetta per i lettori di schermo del pulsante ⋯ di un progetto",
+    "placeholders": {
+      "nome": {
+        "type": "String"
+      }
+    }
+  },
+  "passoNomeFoto": "Foto",
+  "@passoNomeFoto": {
+    "description": "Editor: nome del passo 01"
+  },
+  "passoNomeImpagina": "Impagina",
+  "@passoNomeImpagina": {
+    "description": "Editor: nome del passo 02"
+  },
+  "passoNomeModifica": "Modifica",
+  "@passoNomeModifica": {
+    "description": "Editor: nome del passo 03"
+  },
+  "passoNomeEsporta": "Esporta",
+  "@passoNomeEsporta": {
+    "description": "Editor: nome del passo 04"
+  },
+  "passoAiutoModifica": "Tocca un elemento sulla pagina per vederne gli strumenti, oppure aggiungine uno.",
+  "@passoAiutoModifica": {
+    "description": "Editor: riga d'aiuto del passo Modifica senza selezione"
+  },
+  "passoSemantica": "Passo {n} di 4: {nome}",
+  "@passoSemantica": {
+    "description": "Editor: etichetta per i lettori di schermo di una scheda dei passi",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "nome": {
+        "type": "String"
+      }
+    }
+  },
+  "ordineScelta": "scelta numero {n}",
+  "@ordineScelta": {
+    "description": "Editor, passo Foto: ordine di una foto scelta, per i lettori di schermo",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ambitoPagina": "Solo pagina {n}",
+  "@ambitoPagina": {
+    "description": "Editor, passo Impagina: ambito della pagina in vista",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ambitoTutte": "Tutte le pagine",
+  "@ambitoTutte": {
+    "description": "Editor, passo Impagina: ambito di tutte le pagine"
+  },
+  "notaAmbitoTutte": "Con ✓ vale per tutte le pagine (le bloccate restano come sono).",
+  "@notaAmbitoTutte": {
+    "description": "Disposizione: nota con l'ambito Tutte le pagine"
+  },
+  "sfondoTutteLePagine": "Sfondo di tutte le pagine",
+  "@sfondoTutteLePagine": {
+    "description": "Sfondo: nome dello strumento con l'ambito Tutte le pagine"
+  },
+  "selElementi": "{n, plural, =1{1 elemento} other{{n} elementi}}",
+  "@selElementi": {
+    "description": "Passo Modifica: nome in cima con più elementi selezionati",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "strScrivi": "Scrivi",
+  "@strScrivi": {
+    "description": "Passo Modifica: tessera che apre la scrittura del testo selezionato"
+  },
+  "filtroATutte": "Filtro a tutte",
+  "@filtroATutte": {
+    "description": "Passo Modifica senza selezione: un filtro per tutte le foto del progetto"
+  },
+  "espOpzioni": "Opzioni",
+  "@espOpzioni": {
+    "description": "Passo Esporta: apre il foglio con tutte le opzioni di esportazione"
+  },
+  "espSalvaImmagini": "{n, plural, =1{Salva 1 immagine in Galleria} other{Salva {n} immagini in Galleria}}",
+  "@espSalvaImmagini": {
+    "description": "Passo Esporta: pulsante grande",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "espSalvaPagine": "{n, plural, =1{Salva 1 pagina in Galleria} other{Salva {n} pagine in Galleria}}",
+  "@espSalvaPagine": {
+    "description": "Passo Esporta: pulsante grande quando tra le pagine ci sono video (escono come MP4)",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   }
 }

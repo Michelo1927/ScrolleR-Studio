@@ -277,6 +277,13 @@ class _SceltaFotoState extends ConsumerState<SceltaFoto>
               ),
             const Spacer(),
             FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(120, MisureScrl.pulsanteGrande - 4),
+                textStyle: const TextStyle(
+                  fontSize: TestoScrl.grande - 1,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               onPressed: conAccesso && n > 0 ? _conferma : null,
               child: Text(widget.etichettaFatto(t, n)),
             ),
@@ -339,7 +346,7 @@ class _TesseraGalleriaState extends State<_TesseraGalleria> {
                 child: Icon(
                   Icons.videocam_rounded,
                   size: 18,
-                  color: ColoriScrl.suAccento,
+                  color: ColoriScrl.bianco,
                 ),
               ),
             if (scelta)

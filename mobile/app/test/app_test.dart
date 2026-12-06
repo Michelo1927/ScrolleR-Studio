@@ -23,14 +23,14 @@ void main() {
     await tester.pumpWidget(_app(const Locale('it')));
     await tester.pumpAndSettle();
     expect(find.text('Nessun progetto'), findsOneWidget);
-    expect(find.text('Nuovo'), findsOneWidget);
+    expect(find.text('Crea nuovo'), findsOneWidget);
   });
 
   testWidgets('Home vuota in inglese', (tester) async {
     await tester.pumpWidget(_app(const Locale('en')));
     await tester.pumpAndSettle();
     expect(find.text('No projects'), findsOneWidget);
-    expect(find.text('New'), findsOneWidget);
+    expect(find.text('Create new'), findsOneWidget);
   });
 
   testWidgets('Tema scuro con un solo accento dai token', (tester) async {
@@ -44,7 +44,7 @@ void main() {
   testWidgets('Nuovo apre la scelta del formato con le sagome', (tester) async {
     await tester.pumpWidget(_app(const Locale('it')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Nuovo'));
+    await tester.tap(find.text('Crea nuovo'));
     await tester.pumpAndSettle();
     expect(find.text('Formato'), findsWidgets);
     expect(find.text('3:4 verticale'), findsOneWidget);

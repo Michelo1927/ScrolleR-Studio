@@ -259,6 +259,13 @@ class _NuovoProgettoPageState extends ConsumerState<NuovoProgettoPage> {
               ),
               const SizedBox(width: MisureScrl.spazio),
               FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(120, MisureScrl.pulsanteGrande - 4),
+                  textStyle: const TextStyle(
+                    fontSize: TestoScrl.grande - 1,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 onPressed: () => setState(() => _passo = 1),
                 child: Text(t.continua),
               ),
@@ -311,7 +318,7 @@ class _TitoloSezione extends StatelessWidget {
         Row(
           children: [
             if (icona != null) ...[
-              Icon(icona, size: 18, color: ColoriScrl.accento),
+              Icon(icona, size: 18, color: ColoriScrl.testoSecondario),
               const SizedBox(width: 6),
             ],
             Text(
@@ -399,12 +406,18 @@ class _TesseraFormato extends StatelessWidget {
       ].join(', '),
       excludeSemantics: true,
       child: Material(
-        color: scelto ? ColoriScrl.rilievo : ColoriScrl.pannello,
+        // Scelta: velo d'ambra e bordo d'accento, come nel mockup «Camera oscura»
+        color: scelto
+            ? Color.alphaBlend(
+                ColoriScrl.accento.withAlpha(30),
+                ColoriScrl.pannello,
+              )
+            : ColoriScrl.pannello,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(MisureScrl.angoloTessera),
+          borderRadius: BorderRadius.circular(MisureScrl.angoloTessera + 2),
           side: BorderSide(
-            color: scelto ? ColoriScrl.accento : ColoriScrl.bordo,
-            width: scelto ? 2 : 1,
+            color: scelto ? ColoriScrl.accento : ColoriScrl.separatore,
+            width: scelto ? 1.5 : 1,
           ),
         ),
         clipBehavior: Clip.antiAlias,
@@ -427,12 +440,14 @@ class _TesseraFormato extends StatelessWidget {
                       height: h,
                       decoration: BoxDecoration(
                         color: scelto
-                            ? ColoriScrl.accento.withAlpha(60)
-                            : ColoriScrl.rilievo,
+                            ? ColoriScrl.accento.withAlpha(90)
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(
-                          color: scelto ? ColoriScrl.accento : ColoriScrl.bordo,
-                          width: scelto ? 2 : 1,
+                          color: scelto
+                              ? ColoriScrl.accento
+                              : ColoriScrl.testoSecondario,
+                          width: 1.5,
                         ),
                       ),
                     ),
@@ -446,8 +461,8 @@ class _TesseraFormato extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: TestoScrl.normale,
-                    fontWeight: scelto ? TestoScrl.marcato : TestoScrl.regolare,
-                    color: ColoriScrl.testo,
+                    fontWeight: TestoScrl.marcato,
+                    color: scelto ? ColoriScrl.accentoTesto : ColoriScrl.testo,
                   ),
                 ),
                 if (uso != null) ...[

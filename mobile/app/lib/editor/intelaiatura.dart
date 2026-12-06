@@ -75,6 +75,13 @@ class AzioneStrumento {
 }
 
 /// Telaio di ogni strumento. Senza [schede] mostra solo [contenuto]; [azioni] stanno sotto, in una riga.
+/// Posizione in [schede] della scheda con chiave [chiave] (la `schedaRichiesta` dello stato), o null.
+int? indiceScheda(List<SchedaStrumento> schede, String? chiave) {
+  if (chiave == null) return null;
+  final i = schede.indexWhere((s) => s.chiave == ValueKey(chiave));
+  return i < 0 ? null : i;
+}
+
 class Intelaiatura extends ConsumerStatefulWidget {
   const Intelaiatura({
     super.key,
@@ -150,7 +157,6 @@ class _IntelaiaturaState extends ConsumerState<Intelaiatura> {
   Widget build(BuildContext context) {
     final t = Testi.of(context);
     final ctrl = ref.read(editorProvider.notifier);
-    final strumento = ref.watch(editorProvider.select((s) => s.strumento));
     final schede = widget.schede;
     final scelta = schede.isEmpty ? 0 : _scelta.clamp(0, schede.length - 1);
     final Widget corpo;
@@ -168,7 +174,6 @@ class _IntelaiaturaState extends ConsumerState<Intelaiatura> {
     } else {
       corpo = _griglia(t, schede, scelta);
     }
-    final genitore = strumento.genitore;
     return PannelloBasso(
       onScarta: ctrl.chiudiStrumentoDaGesto,
       child: Column(
@@ -180,9 +185,6 @@ class _IntelaiaturaState extends ConsumerState<Intelaiatura> {
           if (widget.azioni.isNotEmpty) RigaAzioni(azioni: widget.azioni),
           PiedeStrumento(
             nome: widget.nome,
-            percorso: genitore == Strumento.nessuno
-                ? null
-                : nomeMenu(t, genitore),
             etichettaAnnulla: t.annulla,
             etichettaConferma: t.conferma,
             onAnnulla: ctrl.chiudiStrumento,
@@ -524,13 +526,6 @@ List<AzioneStrumento> azioniRotazione(
     onTap: dritta,
   ),
 ];
-
-/// Nome di un menu da cui si aprono altri strumenti (per il percorso «Stile › Sfondo» nel piede).
-String nomeMenu(Testi t, Strumento s) => switch (s) {
-  Strumento.stile => t.barraStile,
-  Strumento.aggiungi => t.barraAggiungi,
-  _ => '',
-};
 
 /// Riga di tessere della stessa larghezza, che stanno tutte nello schermo (niente scorrimento).
 class RigaTessere extends StatelessWidget {

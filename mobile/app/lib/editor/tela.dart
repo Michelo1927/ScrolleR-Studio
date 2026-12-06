@@ -1079,7 +1079,7 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
                           icona: Icons.fit_screen_rounded,
                           etichetta: t.vistaCentra,
                           onTap: _centraVista,
-                          colore: ColoriScrl.suAccento,
+                          colore: ColoriScrl.bianco,
                         ),
                       ),
                     ),
@@ -1267,7 +1267,7 @@ class _PitturaSelezione extends CustomPainter {
   }
 
   void _disegnaManiglie(Canvas canvas, PhotoItem p) {
-    final riempi = Paint()..color = ColoriScrl.suAccento;
+    final riempi = Paint()..color = ColoriScrl.bianco;
     final bordo = Paint()
       ..color = ColoriScrl.accento
       ..style = PaintingStyle.stroke
@@ -1285,7 +1285,7 @@ class _PitturaSelezione extends CustomPainter {
   /// Forma piena: otto maniglie e il pallino di rotazione sopra il lato alto, unito da un filo. Linea o freccia: i due
   /// estremi, che la allungano e la orientano.
   void _disegnaManigliaForma(Canvas canvas, ShapeItem f) {
-    final riempi = Paint()..color = ColoriScrl.suAccento;
+    final riempi = Paint()..color = ColoriScrl.bianco;
     final bordo = Paint()
       ..color = ColoriScrl.accento
       ..style = PaintingStyle.stroke

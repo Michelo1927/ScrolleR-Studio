@@ -5,46 +5,64 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:scrollr_studio/editor/barra_selezione.dart';
+import 'package:scrollr_studio/editor/passi.dart';
 import 'package:scrollr_studio/editor/widget_comuni.dart';
 
-/// Categorie che agiscono subito, senza aprire un secondo livello.
-const _dirette = {
-  'cat-modifica',
-  'cat-tipo',
-  'cat-ricollega',
-  'cat-sottotitoli',
-};
+/// Apre il passo [n] dell'editor (1 Foto, 2 Impagina, 3 Modifica, 4 Esporta) con la sua scheda in cima.
+Future<void> vaiAlPasso(WidgetTester tester, int n) async {
+  await tester.tap(find.byKey(ValueKey('passo-$n')));
+  await tester.pump();
+}
+
+/// Tocca la tessera [chiave] del pannello del passo [n] (prima apre il passo).
+Future<void> toccaTesseraPasso(
+  WidgetTester tester,
+  int n,
+  String chiave, {
+  bool settle = true,
+}) async {
+  await vaiAlPasso(tester, n);
+  // Le tessere di Impagina scorrono di lato: l'aiuto le porta in vista
+  await toccaNelPannello(tester, find.byKey(ValueKey(chiave)), settle: settle);
+}
+
+/// Passo Impagina → Disposizione.
+Future<void> apriDisposizione(WidgetTester tester, {bool settle = true}) =>
+    toccaTesseraPasso(tester, 2, 'passo-disposizione', settle: settle);
+
+/// Passo Foto: la libreria sta nel pannello del passo.
+Future<void> apriLibreria(WidgetTester tester) async {
+  await vaiAlPasso(tester, 1);
+  await tester.pumpAndSettle();
+}
+
+/// Passo Impagina → Pagine.
+Future<void> apriPagine(WidgetTester tester, {bool settle = true}) =>
+    toccaTesseraPasso(tester, 2, 'passo-pagine', settle: settle);
 
 final Finder _indietro = find.byKey(const ValueKey('barra-indietro'));
 
-/// La voce [voce] nel livello aperto della barra (non il nome della categoria accanto a ‹).
-Finder _inBarra(String voce) => find.descendant(
-  of: find.byType(BarraSelezione),
-  matching: find.widgetWithText(VoceBarra, voce),
-);
-
-/// Le categorie della barra, con prima quella che si chiama come [voce].
-List<VoceBarra> _categorie([String? voce]) {
+/// Le tessere del passo Modifica che si vedono ora (quelle dell'elemento o quelle del gruppo aperto), anche le
+/// tessere fuori schermo della fila che scorre.
+List<Widget> _tessere(WidgetTester tester) {
   final f = find.descendant(
     of: find.byType(BarraSelezione),
-    matching: find.byWidgetPredicate(
-      (w) =>
-          w is VoceBarra &&
-          w.key is ValueKey<String> &&
-          (w.key! as ValueKey<String>).value.startsWith('cat-'),
-    ),
+    matching: find.byType(FileTessere),
   );
-  final c = [for (final e in f.evaluate()) e.widget as VoceBarra];
-  c.sort(
-    (a, b) =>
-        (a.etichetta == voce ? 0 : 1).compareTo(b.etichetta == voce ? 0 : 1),
-  );
-  return c;
+  if (f.evaluate().isEmpty) return const [];
+  return tester.widget<FileTessere>(f).tessere;
 }
 
-String _chiave(VoceBarra v) => (v.key! as ValueKey<String>).value;
+String _chiave(Widget w) => (w.key! as ValueKey<String>).value;
 
-/// Riporta la barra di selezione alle categorie.
+/// La tessera che si chiama [voce] (null se non c'è tra quelle che si vedono ora).
+Widget? _tessera(WidgetTester tester, String voce) =>
+    _tessere(tester)
+        .whereType<TesseraVoce>()
+        .where((w) => w.etichetta == voce)
+        .firstOrNull;
+
+/// Riporta il passo Modifica alle tessere dell'elemento (fuori dal gruppo aperto).
 Future<void> categorieBarra(WidgetTester tester) async {
   if (_indietro.evaluate().isNotEmpty) {
     await tester.tap(_indietro);
@@ -52,70 +70,63 @@ Future<void> categorieBarra(WidgetTester tester) async {
   }
 }
 
-/// Tocca la voce [voce] della barra di selezione: entra nella categoria che la contiene (o tocca la categoria, se
-/// agisce subito).
+/// Apre il gruppo [chiave] (Disponi, Gruppo, Altro, Traduzione) del passo Modifica.
+Future<void> _apriGruppo(WidgetTester tester, String chiave) =>
+    toccaNelPannello(tester, find.byKey(ValueKey(chiave)), settle: false);
+
+/// Tocca la voce [voce] del passo Modifica: la cerca tra le tessere dell'elemento e poi nei gruppi.
 Future<void> toccaVoceBarra(
   WidgetTester tester,
   String voce, {
   bool settle = true,
 }) async {
-  Future<void> fine() async {
-    if (settle) {
-      await tester.pumpAndSettle();
-    } else {
-      await tester.pump();
-    }
-  }
+  Future<void> tocca(Widget w) =>
+      toccaNelPannello(tester, find.byKey(w.key!), settle: settle);
 
-  if (_indietro.evaluate().isNotEmpty) {
-    if (_inBarra(voce).evaluate().isNotEmpty) {
-      await tester.tap(_inBarra(voce).first);
-      return fine();
-    }
+  var w = _tessera(tester, voce);
+  if (w != null) return tocca(w);
+  await categorieBarra(tester);
+  w = _tessera(tester, voce);
+  if (w != null) return tocca(w);
+  final gruppi = [
+    for (final g in _tessere(tester))
+      if (_chiave(g).startsWith('cat-')) _chiave(g),
+  ];
+  for (final g in gruppi) {
+    await _apriGruppo(tester, g);
+    w = _tessera(tester, voce);
+    if (w != null) return tocca(w);
     await categorieBarra(tester);
   }
-  for (final c in _categorie(voce)) {
-    final diretta = _dirette.contains(_chiave(c));
-    if (diretta && c.etichetta != voce) continue;
-    await tester.tap(find.byKey(c.key!));
-    if (diretta) return fine();
-    await tester.pump();
-    if (_inBarra(voce).evaluate().isNotEmpty) {
-      await tester.tap(_inBarra(voce).first);
-      return fine();
-    }
-    await categorieBarra(tester);
-  }
-  throw TestFailure('Voce «$voce» non trovata nella barra di selezione');
+  throw TestFailure('Voce «$voce» non trovata nel passo Modifica');
 }
 
-/// Tutti i nomi raggiungibili dalla barra di selezione (le categorie dirette e le voci delle altre).
+/// Tutti i nomi raggiungibili dal passo Modifica (le tessere dell'elemento e quelle dei gruppi).
 Future<Set<String>> vociBarra(WidgetTester tester) async {
   await categorieBarra(tester);
   final voci = <String>{};
-  for (final c in _categorie()) {
-    if (_dirette.contains(_chiave(c))) {
-      voci.add(c.etichetta);
-      continue;
+  final gruppi = <String>[];
+  for (final w in _tessere(tester)) {
+    if (_chiave(w).startsWith('cat-')) {
+      gruppi.add(_chiave(w));
+    } else if (w is TesseraVoce) {
+      voci.add(w.etichetta);
+    } else {
+      voci.add(_chiave(w));
     }
-    await tester.tap(find.byKey(c.key!));
-    await tester.pump();
-    for (final e
-        in find
-            .descendant(
-              of: find.byType(BarraSelezione),
-              matching: find.byType(VoceBarra),
-            )
-            .evaluate()) {
-      voci.add((e.widget as VoceBarra).etichetta);
-    }
+  }
+  for (final g in gruppi) {
+    await _apriGruppo(tester, g);
+    voci.addAll([
+      for (final w in _tessere(tester).whereType<TesseraVoce>()) w.etichetta,
+    ]);
     await categorieBarra(tester);
   }
   return voci;
 }
 
-/// Tocca [f] nel pannello aperto: se è nella griglia delle schede ci torna con ‹, se è in una fila che scorre la fa
-/// scorrere fino a vederlo.
+/// Tocca [f] nel pannello aperto (o nel passo Impagina): se è nella griglia delle schede ci torna con ‹, se è in una
+/// fila che scorre la fa scorrere fino a vederlo.
 Future<void> toccaNelPannello(
   WidgetTester tester,
   Finder f, {
@@ -127,11 +138,22 @@ Future<void> toccaNelPannello(
     await tester.pump();
   }
   if (f.evaluate().isEmpty) {
-    final liste = find.descendant(
-      of: find.byType(PannelloBasso),
-      matching: find.byType(Scrollable),
-    );
-    for (final l in liste.evaluate().toList()) {
+    // Le file dei pannelli degli strumenti e quelle del pannello del passo (tessere di Impagina, azioni della libreria)
+    final liste = [
+      ...find
+          .descendant(
+            of: find.byType(PannelloBasso),
+            matching: find.byType(Scrollable),
+          )
+          .evaluate(),
+      ...find
+          .descendant(
+            of: find.byType(PannelloPasso),
+            matching: find.byType(Scrollable),
+          )
+          .evaluate(),
+    ];
+    for (final l in liste) {
       final lista = find.byWidget(l.widget);
       await tester.drag(lista, const Offset(10000, 0));
       await tester.pump();

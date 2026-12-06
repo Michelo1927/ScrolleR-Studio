@@ -18,13 +18,14 @@ import '../media/mancanti.dart' show Ritrovata;
 import '../render/caratteri.dart';
 import 'sessione.dart';
 
+/// I quattro passi dell'editor (ridisegno «Camera oscura guidata»): ognuno ha il suo pannello di strumenti a tessere.
+enum PassoEditor { foto, impagina, modifica, esporta }
+
 /// Pannello aperto dal basso. Da `inquadra` a `ruota` sono gli strumenti Foto della foto selezionata, poi quelli del
 /// Testo e delle Forme (piano §4.3); il Ritaglio non è un pannello ma una pagina a schermo intero.
 enum Strumento {
   nessuno,
-  libreria,
   disposizione,
-  aggiungi,
   inquadra,
   filtri,
   regola,
@@ -54,9 +55,8 @@ enum Strumento {
   formaOpacita,
   formaRuota,
 
-  // Pagine e carosello (Fase 6): pannello delle azioni di pagina, Stile e i suoi strumenti
+  // Pagine e carosello (Fase 6): pannello delle azioni di pagina e gli strumenti della pagina
   pagine,
-  stile,
   sfondo,
   numeriPagina,
   scorri,
@@ -103,13 +103,6 @@ enum Strumento {
   /// Lo stile scelto con questo strumento diventa quello delle prossime forme (`_remember_shape_style`).
   bool get ricordaStileForma =>
       this == formaRiempimento || this == formaBordo || this == formaAngoli;
-
-  /// Il menu da cui si apre lo strumento: ✓ e ✕ (e il gesto «indietro») ci tornano, invece di chiudere tutto.
-  Strumento get genitore => switch (this) {
-    sfondo || numeriPagina || scorri => stile,
-    formaNuova => aggiungi,
-    _ => nessuno,
-  };
 
   /// Strumento che cambia i colori: ha il confronto prima/dopo `◐`.
   bool get eColore =>
@@ -242,6 +235,9 @@ class StatoEditor {
     this.aggancioAttivo = true,
     this.selezionePiu = false,
     this.videoInRiproduzione = const {},
+    this.passo = PassoEditor.impagina,
+    this.schedaRichiesta,
+    this.ambitoTutte = false,
   });
 
   final History cronologia;
@@ -285,6 +281,17 @@ class StatoEditor {
   /// non entra in Annulla né nel progetto.
   final Set<int> videoInRiproduzione;
 
+  /// Passo aperto in cima all'editor (Foto, Impagina, Modifica, Esporta): stato della vista, non del progetto.
+  final PassoEditor passo;
+
+  /// Scheda con cui aprire lo strumento (la `chiave` della sua `SchedaStrumento`): la chiedono le tessere che portano
+  /// dritte a una parte di uno strumento (Spazi → Disposizione, Formato → Pagine). Null = la solita.
+  final String? schedaRichiesta;
+
+  /// Ambito del passo Impagina: «Tutte le pagine» (vero) o solo la pagina in vista. Con «Tutte» Rimescola rimescola
+  /// ogni pagina e il ✓ di Disposizione e Sfondo copia la pagina in vista sulle altre. Stato della vista.
+  final bool ambitoTutte;
+
   /// Ciò che si vede: la bozza se c'è, altrimenti l'ultimo passo.
   Snapshot get snapshot => bozza ?? cronologia.current;
 
@@ -312,6 +319,9 @@ class StatoEditor {
     bool? aggancioAttivo,
     bool? selezionePiu,
     Set<int>? videoInRiproduzione,
+    PassoEditor? passo,
+    String? Function()? schedaRichiesta,
+    bool? ambitoTutte,
   }) => StatoEditor(
     cronologia: cronologia ?? this.cronologia,
     bozza: bozza != null ? bozza() : this.bozza,
@@ -329,6 +339,11 @@ class StatoEditor {
     aggancioAttivo: aggancioAttivo ?? this.aggancioAttivo,
     selezionePiu: selezionePiu ?? this.selezionePiu,
     videoInRiproduzione: videoInRiproduzione ?? this.videoInRiproduzione,
+    passo: passo ?? this.passo,
+    schedaRichiesta: schedaRichiesta != null
+        ? schedaRichiesta()
+        : this.schedaRichiesta,
+    ambitoTutte: ambitoTutte ?? this.ambitoTutte,
   );
 }
 
@@ -393,7 +408,12 @@ class ControlloEditor extends Notifier<StatoEditor> {
     _s.ctx.observe(r.snapshot.allElements);
     // Misure delle foto non ancora note: dopo, per non rallentare l'apertura
     scheduleMicrotask(_completaMisure);
-    return StatoEditor(cronologia: r.history, libreria: _s.libreriaIniziale);
+    return StatoEditor(
+      cronologia: r.history,
+      libreria: _s.libreriaIniziale,
+      // Tela vuota: si parte dalle foto; altrimenti dall'impaginazione
+      passo: r.snapshot.items.isEmpty ? PassoEditor.foto : PassoEditor.impagina,
+    );
   }
 
   Future<void> _completaMisure() async {
@@ -417,6 +437,74 @@ class ControlloEditor extends Notifier<StatoEditor> {
   void seleziona(Iterable<RifElemento> refs) =>
       state = state.copia(selezione: refs.toSet());
 
+  /// Apre il passo [p] (le schede in cima all'editor). Con uno strumento aperto no: prima si chiude con ✕ o ✓.
+  void vaiAlPasso(PassoEditor p) {
+    if (state.strumento != Strumento.nessuno || p == state.passo) return;
+    state = state.copia(passo: p);
+  }
+
+  /// Tocco sulla scheda del passo [p]: come [vaiAlPasso], ma toccare di nuovo «03 Modifica» con un elemento
+  /// selezionato toglie la selezione (tornano le tessere per aggiungere).
+  void toccaPasso(PassoEditor p) {
+    if (state.strumento == Strumento.nessuno &&
+        p == state.passo &&
+        p == PassoEditor.modifica) {
+      deseleziona();
+      return;
+    }
+    vaiAlPasso(p);
+  }
+
+  /// Ambito del passo Impagina (vedi `StatoEditor.ambitoTutte`).
+  void impostaAmbito({required bool tutte}) =>
+      state = state.copia(ambitoTutte: tutte);
+
+  /// L'ambito «Tutte le pagine» vale solo con più pagine e senza una disposizione su tutto il progetto.
+  bool ambitoTutteAttivo(Snapshot s) =>
+      state.ambitoTutte &&
+      s.canvas.numFrames > 1 &&
+      Scene(s, _s.ctx).canvasMode == null;
+
+  /// «Rimescola» del passo Impagina: le foto della pagina in vista o, con l'ambito «Tutte le pagine», di ogni
+  /// pagina (un gruppo «a cavallo» alla volta, le bloccate no). Un solo passo di cronologia.
+  void rimescola() {
+    final ctx = _s.ctx;
+    final s0 = state.snapshot;
+    if (!ambitoTutteAttivo(s0)) {
+      final k = state.pagina;
+      if (s0.canvas.pageLocked(k)) {
+        avvisaNotice([
+          Notice(NoticeKind.pageLocked, [k + 1]),
+        ]);
+        return;
+      }
+      applica(shufflePhotos(s0, ctx, page: k));
+      return;
+    }
+    var s = s0;
+    final notice = <Notice>[];
+    var fatto = false;
+    var f = 0;
+    while (f < s.canvas.numFrames) {
+      final (a, b) = Scene(s, ctx).pageGroup(f);
+      final libere = [for (var i = a; i <= b; i++) i]
+          .every((i) => !s.canvas.pageLocked(i));
+      if (libere) {
+        final r = shufflePhotos(s, ctx, page: a);
+        if (r.applied) {
+          s = r.snapshot;
+          fatto = true;
+        } else {
+          notice.addAll(r.notices);
+        }
+      }
+      f = b + 1;
+    }
+    applica(
+      EngineResult(s, notices: fatto ? const [] : notice, applied: fatto),
+    );
+  }
+
   /// Toglie la selezione ed esce dalla modalità «Seleziona più».
   void deseleziona() {
     if (state.selezione.isNotEmpty || state.selezionePiu) {
@@ -424,7 +512,8 @@ class ControlloEditor extends Notifier<StatoEditor> {
     }
   }
 
-  void apriStrumento(Strumento s) {
+  /// Apre lo strumento [s]; [scheda] è la chiave della scheda da mostrare subito (vedi `schedaRichiesta`).
+  void apriStrumento(Strumento s, {String? scheda}) {
     if (s == state.strumento) return;
     // Copertina: si vede il fotogramma scelto, non quello della riproduzione
     final gira = s == Strumento.videoCopertina
@@ -438,6 +527,7 @@ class ControlloEditor extends Notifier<StatoEditor> {
       bozza: () => null,
       contagocce: false,
       videoInRiproduzione: gira,
+      schedaRichiesta: () => scheda,
     );
   }
 
@@ -449,7 +539,7 @@ class ControlloEditor extends Notifier<StatoEditor> {
 
   /// ✕: scarta la bozza e chiude il pannello (si torna al menu da cui lo strumento si è aperto, se c'è).
   void chiudiStrumento() => state = state.copia(
-    strumento: state.strumento.genitore,
+    strumento: Strumento.nessuno,
     selezione: _selezioneIn(state.cronologia.current),
     bozza: () => null,
     soloRiquadro: false,
@@ -467,7 +557,7 @@ class ControlloEditor extends Notifier<StatoEditor> {
       _scartata = b;
       _baseScartata = state.cronologia.current;
       state = state.copia(
-        strumento: state.strumento.genitore,
+        strumento: Strumento.nessuno,
         selezione: _selezioneIn(state.cronologia.current),
         bozza: () => null,
         soloRiquadro: false,
@@ -514,7 +604,7 @@ class ControlloEditor extends Notifier<StatoEditor> {
     final ricorda = state.strumento.ricordaStileForma;
     if (b != null) _commit(b, notice: notice);
     state = state.copia(
-      strumento: state.strumento.genitore,
+      strumento: Strumento.nessuno,
       soloRiquadro: false,
       contagocce: false,
     );
@@ -723,6 +813,18 @@ class ControlloEditor extends Notifier<StatoEditor> {
         solo: soloPagina ? nellaPaginaDi(s, p.first, _s.ctx) : null,
       ),
     );
+  }
+
+  /// «Filtro a tutte» del passo Modifica: seleziona tutte le foto (non i video né le foto delle pagine bloccate) e
+  /// apre Filtri, così il filtro scelto vale per tutte.
+  void filtroATutteLeFoto() {
+    final foto = {
+      for (final e in state.snapshot.allElements)
+        if (e is PhotoItem && !e.isVideo && !e.pageLocked) rifDi(e),
+    };
+    if (foto.isEmpty) return;
+    state = state.copia(selezione: foto, passo: PassoEditor.modifica);
+    apriStrumento(Strumento.filtri);
   }
 
   void impostaSoloRiquadro(bool v) => state = state.copia(soloRiquadro: v);
@@ -1404,8 +1506,13 @@ class ControlloEditor extends Notifier<StatoEditor> {
   static int _quantiVideo(List<LibraryEntry> voci, int n) =>
       voci.where((v) => Scene.isVideoPath(v.path)).length.clamp(0, n);
 
-  /// «Aggiungi alla tela» / «Fuori dalla disposizione»: le foto entrano nella pagina corrente e restano selezionate.
-  void aggiungiATela(List<LibraryEntry> voci, {bool libere = false}) {
+  /// «Aggiungi alla tela» / «Fuori dalla disposizione»: le foto entrano nella pagina corrente e, con [seleziona],
+  /// restano selezionate (dal passo Foto no: la selezione porterebbe al passo Modifica).
+  void aggiungiATela(
+    List<LibraryEntry> voci, {
+    bool libere = false,
+    bool seleziona = true,
+  }) {
     if (voci.isEmpty) return;
     final a = aggiungiFoto(
       state.snapshot,
@@ -1421,7 +1528,9 @@ class ControlloEditor extends Notifier<StatoEditor> {
     _commit(
       a.risultato.snapshot,
       notice: a.risultato.notices,
-      selezione: {for (final u in a.uids) (tipo: ElementKind.photo, uid: u)},
+      selezione: seleziona
+          ? {for (final u in a.uids) (tipo: ElementKind.photo, uid: u)}
+          : {},
       messaggio: MessaggioEditor.fotoAggiunte,
       n: a.uids.length,
       nVideo: _quantiVideo(voci, a.uids.length),

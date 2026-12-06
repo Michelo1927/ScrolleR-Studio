@@ -22,6 +22,8 @@ import 'package:scrollr_studio/project/provider.dart';
 import 'package:scrollr_studio/render/regolazioni.dart';
 import 'package:scrollr_studio/theme/tema.dart';
 
+import 'aiuto_barra.dart';
+
 /// Un elemento della galleria finta.
 typedef _Voce = ({String nome, int w, int h, bool video});
 
@@ -418,10 +420,10 @@ void main() {
       final due = stato().snapshot.items.firstWhere((p) => p.asset!.id == '2');
       ctrl.seleziona([(tipo: ElementKind.photo, uid: uno.uid)]);
       await t.pumpAndSettle();
-      expect(find.byKey(const ValueKey('cat-ricollega')), findsNothing);
+      expect(find.byKey(const ValueKey('voce-ricollega')), findsNothing);
       ctrl.seleziona([(tipo: ElementKind.photo, uid: due.uid)]);
       await t.pumpAndSettle();
-      expect(find.byKey(const ValueKey('cat-ricollega')), findsOneWidget);
+      expect(find.byKey(const ValueKey('voce-ricollega')), findsOneWidget);
     });
 
     testWidgets(
@@ -436,7 +438,9 @@ void main() {
         for (final p in stato().snapshot.items) {
           expect(risorse.mancante(p), isFalse, reason: p.path);
         }
-        await t.tap(find.bySemanticsLabel('Esporta'));
+        await vaiAlPasso(t, 4);
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const ValueKey('esporta-opzioni')));
         await t.pumpAndSettle();
         await t.tap(find.text('Galleria'));
         await _finoA(t, find.byKey(const ValueKey('esporta-ricollega')));

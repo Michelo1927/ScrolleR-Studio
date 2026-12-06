@@ -43,10 +43,18 @@ class RisultatoRitaglio {
 }
 
 class PaginaRitaglio extends StatefulWidget {
-  const PaginaRitaglio({super.key, required this.sessione, required this.foto});
+  const PaginaRitaglio({
+    super.key,
+    required this.sessione,
+    required this.foto,
+    this.sagoma = false,
+  });
 
   final SessioneEditor sessione;
   final PhotoItem foto;
+
+  /// Si apre già nel modo «Sagoma» (tessera Sagoma del passo Modifica).
+  final bool sagoma;
 
   @override
   State<PaginaRitaglio> createState() => _PaginaRitaglioState();
@@ -104,7 +112,7 @@ class _PaginaRitaglioState extends State<PaginaRitaglio> {
           flipH: foto.flipH,
           flipV: foto.flipV,
         );
-        _modoSagoma = _sagoma!.chiusa;
+        _modoSagoma = widget.sagoma || _sagoma!.chiusa;
         _morbidezza = foto.cutoutSoft;
       }
     });
@@ -514,7 +522,7 @@ class _PittoreRitaglio extends CustomPainter {
       Paint()..color = ColoriScrl.veloEscluso,
     );
 
-    const inchiostro = ColoriScrl.suAccento;
+    const inchiostro = ColoriScrl.bianco;
     final terzi = Paint()
       ..color = inchiostro.withAlpha(90)
       ..strokeWidth = 1;
@@ -1215,7 +1223,7 @@ class _PittoreSagoma extends CustomPainter {
       canvas.drawPath(
         _contorno,
         Paint()
-          ..color = ColoriScrl.suAccento
+          ..color = ColoriScrl.bianco
           ..maskFilter = sigma > 0.05
               ? MaskFilter.blur(BlurStyle.normal, sigma)
               : null,
@@ -1242,7 +1250,7 @@ class _PittoreSagoma extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final sopra = Paint()
-      ..color = ColoriScrl.suAccento
+      ..color = ColoriScrl.bianco
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2 * k
       ..strokeCap = StrokeCap.round
@@ -1274,7 +1282,7 @@ class _PittoreSagoma extends CustomPainter {
       canvas.drawCircle(
         c,
         r * k,
-        Paint()..color = acceso ? ColoriScrl.accento : ColoriScrl.suAccento,
+        Paint()..color = acceso ? ColoriScrl.accento : ColoriScrl.bianco,
       );
       canvas.drawCircle(c, r * k, bordo);
     }
@@ -1390,7 +1398,7 @@ class _PittoreSagoma extends CustomPainter {
       c,
       r,
       Paint()
-        ..color = ColoriScrl.suAccento
+        ..color = ColoriScrl.bianco
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
     );

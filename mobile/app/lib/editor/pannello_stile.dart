@@ -1,7 +1,7 @@
-/// Pannello «Stile» (piano §4.3) e i suoi strumenti: Sfondo (tinta, sfumatura, foto sfocata), Numeri di pagina e
-/// Indicatore «scorri»; in più gli interruttori Guide e Aggancio. Gli strumenti hanno l'anatomia di tutti gli altri:
-/// ogni cambio si vede subito come **bozza**, `✕` scarta, `✓` la trasforma in un solo passo di cronologia.
-/// Guide e Aggancio sono preferenze di vista: non entrano in Annulla né nel progetto (come sul desktop).
+/// Strumenti della pagina, aperti dal passo Impagina: Sfondo (tinta, sfumatura, foto sfocata), Numeri di pagina e
+/// Indicatore «scorri». Hanno l'anatomia di tutti gli altri: ogni cambio si vede subito come **bozza**, `✕` scarta,
+/// `✓` la trasforma in un solo passo di cronologia. Guide e Aggancio sono tessere del passo Impagina: preferenze di
+/// vista, che non entrano in Annulla né nel progetto (come sul desktop).
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,92 +17,6 @@ import 'selettore_colore.dart';
 import 'sessione.dart';
 import 'stato.dart';
 import 'widget_comuni.dart';
-
-// ---------------------------------------------------------------- Menu Stile
-
-/// «Stile»: Sfondo, Numeri di pagina, Indicatore «scorri», Guide, Aggancio. Le cinque voci stanno tutte nello
-/// schermo; ✕ chiude il menu. Gli strumenti che si aprono da qui (Sfondo, Numeri, «scorri») tornano qui con ✓ e ✕.
-class PannelloStile extends ConsumerWidget {
-  const PannelloStile({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = Testi.of(context);
-    final ctrl = ref.read(editorProvider.notifier);
-    final guide = ref.watch(editorProvider.select((s) => s.mostraGuide));
-    final aggancio = ref.watch(editorProvider.select((s) => s.aggancioAttivo));
-    Widget voce(
-      String chiave,
-      IconData icona,
-      String etichetta,
-      VoidCallback onTap, {
-      bool attiva = false,
-    }) => TesseraVoce(
-      key: ValueKey(chiave),
-      icona: icona,
-      etichetta: etichetta,
-      attiva: attiva,
-      larghezza: null,
-      margine: false,
-      onTap: onTap,
-    );
-    return PannelloBasso(
-      onScarta: ctrl.chiudiStrumento,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: MisureScrl.spazio),
-          RigaTessere(
-            altezza: MisureScrl.barraInferiore + 8,
-            children: [
-              voce(
-                'stile-sfondo',
-                Icons.wallpaper_rounded,
-                t.stileSfondo,
-                () => ctrl.apriStrumento(Strumento.sfondo),
-              ),
-              voce(
-                'stile-numeri',
-                Icons.pin_outlined,
-                t.stileNumeri,
-                () => ctrl.apriStrumento(Strumento.numeriPagina),
-              ),
-              voce(
-                'stile-scorri',
-                Icons.swipe_rounded,
-                t.stileScorri,
-                () => ctrl.apriStrumento(Strumento.scorri),
-              ),
-              voce(
-                'stile-guide',
-                Icons.grid_3x3_rounded,
-                t.stileGuide,
-                ctrl.alternaGuide,
-                attiva: guide,
-              ),
-              voce(
-                'stile-aggancio',
-                Icons.border_style_rounded,
-                t.stileAggancio,
-                ctrl.alternaAggancio,
-                attiva: aggancio,
-              ),
-            ],
-          ),
-          const SizedBox(height: MisureScrl.spazioPiccolo),
-          PiedeStrumento(
-            nome: t.barraStile,
-            etichettaAnnulla: t.chiudi,
-            etichettaConferma: t.conferma,
-            onAnnulla: ctrl.chiudiStrumento,
-            onConferma: null,
-          ),
-          SizedBox(height: MediaQuery.paddingOf(context).bottom),
-        ],
-      ),
-    );
-  }
-}
 
 // ---------------------------------------------------------------- Sfondo
 
@@ -297,9 +211,24 @@ class _PannelloSfondoState extends ConsumerState<PannelloSfondo> {
       ],
     };
     final pagine = tela.numFrames > 1;
+    final tutte = _ctrl.ambitoTutteAttivo(stato.snapshot);
     return Intelaiatura(
-      // Con più pagine si cambia lo sfondo della pagina in vista
-      nome: pagine ? t.sfondoPaginaN(k + 1) : t.stileSfondo,
+      // Con più pagine si cambia lo sfondo della pagina in vista (o di tutte, con l'ambito del passo Impagina)
+      nome: tutte
+          ? t.sfondoTutteLePagine
+          : pagine
+          ? t.sfondoPaginaN(k + 1)
+          : t.stileSfondo,
+      onConferma: tutte
+          ? () {
+              final r = applicaSfondoATutte(
+                ref.read(editorProvider).snapshot,
+                k,
+              );
+              if (r.applied) _ctrl.anteprima(r.snapshot);
+              _ctrl.confermaEChiudi();
+            }
+          : null,
       schede: [tipo, ...proprie],
       azioni: [
         if (pagine)

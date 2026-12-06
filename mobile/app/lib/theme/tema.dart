@@ -45,6 +45,7 @@ ThemeData temaScrl() {
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
+    fontFamily: TestoScrl.famiglia,
     colorScheme: schema,
     scaffoldBackgroundColor: ColoriScrl.fondo,
     canvasColor: ColoriScrl.fondo,

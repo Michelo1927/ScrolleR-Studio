@@ -97,6 +97,27 @@ void main() {
     expect(l.first.pagine, 1);
   });
 
+  test('elenco: il tipo reel arriva alla Home e resta dopo rinomina', () async {
+    final c = await archivio.nuovaCartella();
+    await creaProgetto(
+      archivio: archivio,
+      cartella: c,
+      nome: 'Spiaggia',
+      formato: (indice: 4, larghezza: 1080, altezza: 1920),
+      scelte: [_foto(1)],
+      tipo: 'reel',
+    );
+    await crea('Carosello', foto: 2);
+    final l = await archivio.elenco();
+    expect(
+      {for (final p in l) p.nome: p.reel},
+      {'Spiaggia': true, 'Carosello': false},
+    );
+    await archivio.rinomina(c, 'Mare');
+    final dopo = await archivio.elenco();
+    expect(dopo.firstWhere((p) => p.nome == 'Mare').reel, isTrue);
+  });
+
   test(
     'spazio occupato: tutti i file della cartella, cache e media compresi',
     () async {

@@ -142,7 +142,12 @@ Future<void> _tocca(WidgetTester tester, Finder f) =>
     toccaNelPannello(tester, f);
 
 Finder _chiave(String k) => find.byKey(ValueKey(k));
-Finder _barra(String testo) => find.widgetWithText(VoceBarra, testo);
+
+/// Apre il passo Impagina (Sfondo, Numeri, «scorri», Guide, Aggancio…).
+Future<void> _passoImpagina(WidgetTester tester) async {
+  await vaiAlPasso(tester, 2);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   group('Pagine', () {
@@ -151,7 +156,7 @@ void main() {
     ) async {
       final b = _Banco(tester);
       await b.apri(foto: 6, pagine: 3);
-      await _tocca(tester, _barra('Pagine'));
+      await apriPagine(tester);
       expect(b.stato.strumento, Strumento.pagine);
       final passi = b.passi;
 
@@ -200,7 +205,7 @@ void main() {
     ) async {
       final b = _Banco(tester);
       await b.apri(foto: 4, pagine: 2);
-      await _tocca(tester, _barra('Pagine'));
+      await apriPagine(tester);
       await _tocca(tester, _chiave('azione-prima'));
       expect(b.tela.numFrames, 3);
       expect(b.stato.pagina, 0);
@@ -221,7 +226,7 @@ void main() {
     ) async {
       final b = _Banco(tester);
       await b.apri(foto: 4, pagine: 2);
-      await _tocca(tester, _barra('Pagine'));
+      await apriPagine(tester);
       await _tocca(tester, find.text('Formato'));
       await _tocca(tester, _chiave('formato-1'));
       expect(b.tela.ratioIndex, 1);
@@ -400,7 +405,7 @@ void main() {
     testWidgets('Sfondo: sfumatura è un passo solo, ✕ scarta', (tester) async {
       final b = _Banco(tester);
       await b.apri();
-      await _tocca(tester, _barra('Stile'));
+      await _passoImpagina(tester);
       await _tocca(tester, _chiave('stile-sfondo'));
       expect(b.stato.strumento, Strumento.sfondo);
       final passi = b.passi;
@@ -415,8 +420,8 @@ void main() {
       await _tocca(tester, find.byIcon(Icons.check_rounded));
       expect(b.passi, passi + 1);
       expect(b.stato.cronologia.labels.last.kind, ChangeKind.background);
-      // ✓ torna al menu Stile
-      expect(b.stato.strumento, Strumento.stile);
+      // ✓ torna al pannello del passo Impagina
+      expect(b.stato.strumento, Strumento.nessuno);
 
       // Un altro giro, scartato con ✕: tutto com'era
       await _tocca(tester, _chiave('stile-sfondo'));
@@ -434,7 +439,7 @@ void main() {
         await b.apri(foto: 6, pagine: 3);
         b.controllo.vaiAPagina(1);
         await tester.pumpAndSettle();
-        await _tocca(tester, _barra('Stile'));
+        await _passoImpagina(tester);
         await _tocca(tester, _chiave('stile-sfondo'));
         expect(
           find.textContaining('Sfondo pagina 2', findRichText: true),
@@ -470,7 +475,7 @@ void main() {
     ) async {
       final b = _Banco(tester);
       await b.apri();
-      await _tocca(tester, _barra('Stile'));
+      await _passoImpagina(tester);
       await _tocca(tester, _chiave('stile-sfondo'));
       await _tocca(tester, _chiave('sfondo-blur'));
       expect(b.tela.bgMode, 'blur');
@@ -487,7 +492,7 @@ void main() {
     testWidgets('Numeri di pagina e indicatore «scorri»', (tester) async {
       final b = _Banco(tester);
       await b.apri(foto: 4, pagine: 3);
-      await _tocca(tester, _barra('Stile'));
+      await _passoImpagina(tester);
       await _tocca(tester, _chiave('stile-numeri'));
       await _tocca(tester, _chiave('numeri-acceso'));
       expect(b.tela.pageNumbers, isTrue);
@@ -498,7 +503,7 @@ void main() {
       expect(b.tela.pageNumberPos, 'tr');
       await _tocca(tester, find.byIcon(Icons.check_rounded));
       expect(b.stato.cronologia.labels.last.kind, ChangeKind.pageNumbers);
-      expect(b.stato.strumento, Strumento.stile);
+      expect(b.stato.strumento, Strumento.nessuno);
 
       await _tocca(tester, _chiave('stile-scorri'));
       await _tocca(tester, _chiave('scorri-acceso'));
@@ -518,7 +523,7 @@ void main() {
       (tester) async {
         final b = _Banco(tester);
         await b.apri();
-        await _tocca(tester, _barra('Stile'));
+        await _passoImpagina(tester);
         expect(b.stato.mostraGuide, isTrue);
         expect(b.stato.aggancioAttivo, isTrue);
         final passi = b.passi;
@@ -529,6 +534,95 @@ void main() {
         expect(b.passi, passi);
       },
     );
+  });
+
+  group('Passo Impagina (R3)', () {
+    /// Posto di ogni foto (uid → x, y), per pagina.
+    Map<int, Map<int, (double, double)>> posti(_Banco b) {
+      final sc = Scene(b.snapshot, b.sessione.ctx);
+      return {
+        for (final e in sc.layoutPageMap().entries)
+          e.key: {for (final p in e.value) p.uid: (p.x, p.y)},
+      };
+    }
+
+    testWidgets('Rimescola: solo la pagina in vista o tutte le pagine', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 8, pagine: 2);
+      await _passoImpagina(tester);
+      var prima = posti(b);
+      final passi = b.passi;
+      await _tocca(tester, _chiave('passo-rimescola'));
+      var dopo = posti(b);
+      expect(b.passi, passi + 1);
+      expect(dopo[0], isNot(prima[0]));
+      expect(dopo[1], prima[1]);
+      // «Tutte le pagine»: cambiano tutte e due, in un solo passo
+      await _tocca(tester, _chiave('ambito-tutte'));
+      expect(b.stato.ambitoTutte, isTrue);
+      prima = dopo;
+      await _tocca(tester, _chiave('passo-rimescola'));
+      dopo = posti(b);
+      expect(b.passi, passi + 2);
+      expect(dopo[0], isNot(prima[0]));
+      expect(dopo[1], isNot(prima[1]));
+    });
+
+    testWidgets('Disposizione con «Tutte le pagine»: ✓ la copia sulle altre', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 8, pagine: 2);
+      await _passoImpagina(tester);
+      await _tocca(tester, _chiave('ambito-tutte'));
+      await _tocca(tester, _chiave('passo-disposizione'));
+      await _tocca(tester, _chiave('disp-scheda-disposizione'));
+      await _tocca(tester, _chiave('disp-modo-${LayoutModes.mosaic}'));
+      expect(find.textContaining('vale per tutte le pagine'), findsOneWidget);
+      await _tocca(tester, find.byIcon(Icons.check_rounded));
+      final sc = Scene(b.snapshot, b.sessione.ctx);
+      expect(pageSettings(sc, 0).mode, LayoutModes.mosaic);
+      expect(pageSettings(sc, 1).mode, LayoutModes.mosaic);
+      // Lo Sfondo lo dice nel nome
+      await _tocca(tester, _chiave('stile-sfondo'));
+      expect(find.text('Sfondo di tutte le pagine'), findsOneWidget);
+    });
+
+    testWidgets('Spazi e Formato aprono lo strumento sulla scheda giusta', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 4);
+      // Una pagina sola: niente scelta dell'ambito
+      await _passoImpagina(tester);
+      expect(_chiave('ambito-tutte'), findsNothing);
+      await _tocca(tester, _chiave('passo-spazi'));
+      expect(b.stato.strumento, Strumento.disposizione);
+      expect(
+        tester.widget<CursoreGrande>(find.byType(CursoreGrande)).etichetta,
+        'Spaziatura',
+      );
+      await _tocca(tester, find.byIcon(Icons.close_rounded));
+      await _tocca(tester, _chiave('passo-formato'));
+      expect(b.stato.strumento, Strumento.pagine);
+      expect(_chiave('formato-0'), findsOneWidget);
+    });
+
+    testWidgets('A cavallo: la tessera accende e spegne', (tester) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 6, pagine: 2);
+      await _passoImpagina(tester);
+      final passi = b.passi;
+      await _tocca(tester, _chiave('passo-a-cavallo'));
+      expect(Scene(b.snapshot, b.sessione.ctx).canvasMode, LayoutModes.seam);
+      expect(b.passi, passi + 1);
+      // Con una disposizione su tutto il progetto l'ambito non si sceglie
+      expect(_chiave('ambito-tutte'), findsNothing);
+      await _tocca(tester, _chiave('passo-a-cavallo'));
+      expect(Scene(b.snapshot, b.sessione.ctx).canvasMode, isNull);
+    });
   });
 
   group('Selezione multipla', () {
@@ -845,9 +939,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(b.stato.strumento, Strumento.nessuno);
         expect(b.stato.selezione, {(tipo: ElementKind.photo, uid: 2)});
-        // Pannello della pagina (Stile): stesso comportamento
+        // Strumento della pagina (Sfondo): stesso comportamento
         b.controllo.deseleziona();
-        b.controllo.apriStrumento(Strumento.stile);
+        b.controllo.apriStrumento(Strumento.sfondo);
         await tester.pumpAndSettle();
         await tester.tapAt(b.centroFoto(3));
         await tester.pumpAndSettle();

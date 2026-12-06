@@ -125,9 +125,11 @@ class _Banco {
 
   /// «＋ → Testo»: il testo nasce in bozza con la tastiera pronta.
   Future<void> aggiungiTesto() async {
-    controllo.apriStrumento(Strumento.aggiungi);
+    controllo
+      ..deseleziona()
+      ..vaiAlPasso(PassoEditor.modifica);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Testo'));
+    await tester.tap(find.byKey(const ValueKey('aggiungi-testo')));
     await tester.pumpAndSettle();
   }
 
@@ -141,9 +143,11 @@ class _Banco {
 
   /// «＋ → Forma → [nome]».
   Future<void> aggiungiForma(String nome) async {
-    controllo.apriStrumento(Strumento.aggiungi);
+    controllo
+      ..deseleziona()
+      ..vaiAlPasso(PassoEditor.modifica);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Forma'));
+    await tester.tap(find.byKey(const ValueKey('aggiungi-forma')));
     await tester.pumpAndSettle();
     await faiVedere(nome);
     await tester.tap(find.text(nome));
@@ -274,7 +278,12 @@ void main() {
           r'^\s*- family: (.+)$',
           multiLine: true,
         ).allMatches(pubspec).map((m) => m.group(1)!.trim()).toSet();
-        expect(dichiarate, {for (final c in Caratteri.tutti) c.famiglia});
+        // In più c'è solo il carattere dell'interfaccia, che non si propone per i testi
+        expect(dichiarate, {
+          for (final c in Caratteri.tutti) c.famiglia,
+          TestoScrl.famiglia,
+        });
+        expect(Caratteri.incluso(TestoScrl.famiglia), isFalse);
         final file = RegExp(r'asset: (assets/fonts/\S+\.ttf)')
             .allMatches(pubspec)
             .map((m) => m.group(1)!)
@@ -379,7 +388,7 @@ void main() {
         expect(b.stato.selezione, hasLength(1));
         final voci = await vociBarra(tester);
         for (final voce in [
-          'Modifica',
+          'Scrivi',
           'Carattere',
           'Dimensione',
           'Formato',
@@ -415,8 +424,8 @@ void main() {
         expect(b.snapshot.texts, isEmpty);
         expect(b.stato.selezione, isEmpty);
         expect(b.passi, 1);
-        // La barra torna quella con niente selezionato
-        expect(find.text('Impagina'), findsOneWidget);
+        // Torna il pannello del passo Modifica con niente selezionato
+        expect(find.byKey(const ValueKey('aggiungi-testo')), findsOneWidget);
       },
     );
 
@@ -905,9 +914,11 @@ void main() {
       (tester) async {
         final b = _Banco(tester);
         await b.apri();
-        b.controllo.apriStrumento(Strumento.aggiungi);
+        b.controllo
+          ..deseleziona()
+          ..vaiAlPasso(PassoEditor.modifica);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Forma'));
+        await tester.tap(find.byKey(const ValueKey('aggiungi-forma')));
         await tester.pumpAndSettle();
         expect(b.stato.strumento, Strumento.formaNuova);
         for (final nome in [

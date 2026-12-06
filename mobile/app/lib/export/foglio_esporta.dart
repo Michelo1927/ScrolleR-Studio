@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,7 @@ import '../editor/vista_pagina.dart';
 import '../editor/widget_comuni.dart';
 import '../l10n/app_localizations.dart';
 import '../media/cache_media.dart';
+import '../render/disegno.dart' show TestiDisegno;
 import '../render/risorse_pagina.dart';
 import '../theme/tokens.dart';
 import 'codifica.dart';
@@ -32,8 +34,12 @@ enum ModoEsportazione { pagine, questa, collage }
 enum _SceltaOriginali { annulla, ricollega, comunque }
 
 /// Apre il foglio. Con [pagina] si parte da «Questa pagina» su quella pagina (azione «Esporta questa»); senza, dalle
-/// pagine separate, tutte scelte. Sta fuori dal `ProviderScope` dell'editor: gli si passa lo stesso contenitore.
-Future<void> apriEsportazione(BuildContext context, {int? pagina}) {
+/// pagine separate, tutte scelte ([modo] sceglie il modo di partenza). Sta fuori dal `ProviderScope` dell'editor: gli si passa lo stesso contenitore.
+Future<void> apriEsportazione(
+  BuildContext context, {
+  int? pagina,
+  ModoEsportazione? modo,
+}) {
   final contenitore = ProviderScope.containerOf(context);
   return showModalBottomSheet<void>(
     context: context,
@@ -48,7 +54,7 @@ Future<void> apriEsportazione(BuildContext context, {int? pagina}) {
     ),
     builder: (_) => UncontrolledProviderScope(
       container: contenitore,
-      child: FoglioEsporta(pagina: pagina),
+      child: FoglioEsporta(pagina: pagina, modo: modo),
     ),
   );
 }
@@ -75,10 +81,212 @@ Future<int> contaFotoMancanti(
   return n;
 }
 
+/// Domanda con «Annulla» e [azione]: vero se si sceglie [azione].
+Future<bool> _chiediConferma(
+  BuildContext context,
+  String titolo,
+  String testo,
+  String azione,
+) async {
+  final t = Testi.of(context);
+  final r = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(titolo),
+      content: Text(testo),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(c).pop(false),
+          child: Text(t.annulla),
+        ),
+        FilledButton(
+          key: const ValueKey('esporta-conferma'),
+          onPressed: () => Navigator.of(c).pop(true),
+          child: Text(azione),
+        ),
+      ],
+    ),
+  );
+  return r ?? false;
+}
+
+/// Cosa fare quando il collage intero non entra nella memoria del telefono.
+enum RimedioCollage { prosegui, unoPerUno, pagine, annulla }
+
+/// Il collage intero alla scala [scala] non entra nella memoria del telefono: si propone 1× o le pagine separate.
+/// [RimedioCollage.prosegui] se entra.
+Future<RimedioCollage> chiediRimedioCollage(
+  BuildContext context,
+  CanvasState c,
+  int scala,
+) async {
+  final t = Testi.of(context);
+  final m2 = MisureUscita(c, scala);
+  if (m2.collageEntra) return RimedioCollage.prosegui;
+  final m1 = MisureUscita(c, 1);
+  final puoUsare1x = scala > 1 && m1.collageEntra;
+  final scelta = await showDialog<RimedioCollage>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(t.espCollageGrandeTitolo),
+      content: Text(
+        puoUsare1x
+            ? t.espCollageGrande(m2.collageW, m2.collageH)
+            : t.espCollageGrande1x(m1.collageW, m1.collageH),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(d).pop(),
+          child: Text(t.annulla),
+        ),
+        TextButton(
+          key: const ValueKey('esporta-usa-pagine'),
+          onPressed: () => Navigator.of(d).pop(RimedioCollage.pagine),
+          child: Text(t.espUsaPagine),
+        ),
+        if (puoUsare1x)
+          FilledButton(
+            key: const ValueKey('esporta-usa-1x'),
+            onPressed: () => Navigator.of(d).pop(RimedioCollage.unoPerUno),
+            child: Text(t.espUsa1x),
+          ),
+      ],
+    ),
+  );
+  return scelta ?? RimedioCollage.annulla;
+}
+
+/// Prima di esportare le pagine [pagine] (vuoto = il collage, tutta la tela) di [documento]: foto mancanti, originali
+/// mancanti (si propone il ricollegamento) e tela vuota (`_warn_if_empty`). Vero se si può proseguire.
+Future<bool> avvisiPrimaDiEsportare(
+  BuildContext context,
+  WidgetRef ref,
+  Snapshot documento,
+  List<int> pagine,
+) async {
+  final t = Testi.of(context);
+  final mancanti = await contaFotoMancanti(
+    ref.read(sessioneProvider),
+    documento,
+    pagine,
+  );
+  if (!context.mounted) return false;
+  if (mancanti > 0 &&
+      !await _chiediConferma(
+        context,
+        t.espMancantiTitolo,
+        t.espMancanti(mancanti),
+        t.espEsportaComunque,
+      )) {
+    return false;
+  }
+  if (!context.mounted) return false;
+  if (!await _avvisoOriginali(context, ref, documento, pagine, mancanti)) {
+    return false;
+  }
+  if (!context.mounted) return false;
+  if (documento.items.isEmpty) {
+    return _chiediConferma(
+      context,
+      t.espTelaVuotaTitolo,
+      t.espTelaVuota,
+      t.espEsportaComunque,
+    );
+  }
+  return true;
+}
+
+/// Foto con l'originale mancante ma l'anteprima salvata: escono alla qualità dell'anteprima (piano §9). Si avvisa e
+/// si propone il ricollegamento. [senzaAnteprima] sono quelle già segnalate (nemmeno l'anteprima).
+Future<bool> _avvisoOriginali(
+  BuildContext context,
+  WidgetRef ref,
+  Snapshot documento,
+  List<int> pagine,
+  int senzaAnteprima,
+) async {
+  final t = Testi.of(context);
+  final elenco = await ref.read(mancantiProvider.future);
+  if (!context.mounted) return false;
+  final foto = pagine.isEmpty
+      ? documento.items
+      : {for (final k in pagine) ...RisorsePagina.fotoDellaPagina(documento, k)}
+            .toList();
+  final chiavi = {for (final m in elenco) m.chiave};
+  final conAnteprima =
+      foto.where((p) => chiavi.contains(chiaveMedia(p))).length -
+      senzaAnteprima;
+  if (conAnteprima <= 0) return true;
+  final scelta = await showDialog<_SceltaOriginali>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(t.espMancantiTitolo),
+      content: Text(t.espOriginaliMancanti(conAnteprima)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(d).pop(_SceltaOriginali.annulla),
+          child: Text(t.annulla),
+        ),
+        TextButton(
+          key: const ValueKey('esporta-ricollega'),
+          onPressed: () => Navigator.of(d).pop(_SceltaOriginali.ricollega),
+          child: Text(t.espRicollega),
+        ),
+        FilledButton(
+          key: const ValueKey('esporta-conferma'),
+          onPressed: () => Navigator.of(d).pop(_SceltaOriginali.comunque),
+          child: Text(t.espEsportaComunque),
+        ),
+      ],
+    ),
+  );
+  if (!context.mounted) return false;
+  if (scelta == _SceltaOriginali.ricollega) {
+    await apriMancanti(context);
+    return false; // Si riesporta dopo il ricollegamento
+  }
+  return scelta == _SceltaOriginali.comunque;
+}
+
+/// Il lavoro di esportazione con tutto quello che serve preso da [ref] (va chiamata prima di chiudere il foglio).
+LavoroEsportazione creaLavoro(
+  WidgetRef ref, {
+  required Snapshot documento,
+  required List<int> pagine,
+  required bool collage,
+  required OpzioniEsportazione opzioni,
+  required String nome,
+  required Destinazione destinazione,
+  required TestiDisegno testi,
+  required Directory cartellaTemporanea,
+}) {
+  final sessione = ref.read(sessioneProvider);
+  return LavoroEsportazione(
+    richiesta: RichiestaEsportazione(
+      snapshot: documento,
+      pagine: pagine,
+      collage: collage,
+      opzioni: opzioni,
+      nome: nome,
+      destinazione: destinazione,
+    ),
+    cache: sessione.cache,
+    cartellaProgetto: sessione.cartella.path,
+    testi: testi,
+    cartellaTemporanea: cartellaTemporanea,
+    consegna: ref.read(consegnaProvider),
+    esportaVideo: ref.read(esportaPaginaVideoProvider),
+    videoDisponibile: ref.read(videoDisponibileProvider),
+  );
+}
+
 class FoglioEsporta extends ConsumerStatefulWidget {
-  const FoglioEsporta({super.key, this.pagina});
+  const FoglioEsporta({super.key, this.pagina, this.modo});
 
   final int? pagina;
+
+  /// Il modo di partenza (dal passo Esporta); senza, «Questa pagina» con [pagina] e le pagine separate senza.
+  final ModoEsportazione? modo;
 
   @override
   ConsumerState<FoglioEsporta> createState() => _FoglioEsportaState();
@@ -105,9 +313,11 @@ class _FoglioEsportaState extends ConsumerState<FoglioEsporta> {
     _documento = stato.cronologia.current;
     final n = _documento.canvas.numFrames;
     _pagina = (widget.pagina ?? stato.pagina).clamp(0, n - 1);
-    _modo = widget.pagina != null
-        ? ModoEsportazione.questa
-        : ModoEsportazione.pagine;
+    _modo =
+        widget.modo ??
+        (widget.pagina != null
+            ? ModoEsportazione.questa
+            : ModoEsportazione.pagine);
     _scelte = {for (var i = 0; i < n; i++) i};
     _nome = TextEditingController(text: _documento.canvas.exportName);
     unawaited(_leggiPreferenze());
@@ -150,156 +360,27 @@ class _FoglioEsportaState extends ConsumerState<FoglioEsporta> {
     unawaited(ref.read(preferenzeProvider).salvaEsportazione(o));
   }
 
-  Future<bool> _conferma(String titolo, String testo, String azione) async {
-    final t = Testi.of(context);
-    final r = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(titolo),
-        content: Text(testo),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(c).pop(false),
-            child: Text(t.annulla),
-          ),
-          FilledButton(
-            key: const ValueKey('esporta-conferma'),
-            onPressed: () => Navigator.of(c).pop(true),
-            child: Text(azione),
-          ),
-        ],
-      ),
-    );
-    return r ?? false;
-  }
-
-  /// Il collage intero non entra nella memoria del telefono: si propone 1× o le pagine separate.
-  /// Vero se si può proseguire (eventualmente con la scala cambiata).
+  /// Il collage troppo grande: vero se si può proseguire (eventualmente con la scala cambiata).
   Future<bool> _collageGrande() async {
-    final t = Testi.of(context);
     final c = _documento.canvas;
-    final m2 = MisureUscita(c, _opz.scala);
-    if (m2.collageEntra) return true;
-    final m1 = MisureUscita(c, 1);
-    final puoUsare1x = _opz.scala > 1 && m1.collageEntra;
-    final scelta = await showDialog<_RimedioCollage>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(t.espCollageGrandeTitolo),
-        content: Text(
-          puoUsare1x
-              ? t.espCollageGrande(m2.collageW, m2.collageH)
-              : t.espCollageGrande1x(m1.collageW, m1.collageH),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(d).pop(),
-            child: Text(t.annulla),
-          ),
-          TextButton(
-            key: const ValueKey('esporta-usa-pagine'),
-            onPressed: () => Navigator.of(d).pop(_RimedioCollage.pagine),
-            child: Text(t.espUsaPagine),
-          ),
-          if (puoUsare1x)
-            FilledButton(
-              key: const ValueKey('esporta-usa-1x'),
-              onPressed: () => Navigator.of(d).pop(_RimedioCollage.unoPerUno),
-              child: Text(t.espUsa1x),
-            ),
-        ],
-      ),
-    );
+    final r = await chiediRimedioCollage(context, c, _opz.scala);
     if (!mounted) return false;
-    switch (scelta) {
-      case _RimedioCollage.unoPerUno:
+    switch (r) {
+      case RimedioCollage.prosegui:
+        return true;
+      case RimedioCollage.unoPerUno:
         _imposta(_opz.copia(scala: 1));
         return true;
-      case _RimedioCollage.pagine:
+      case RimedioCollage.pagine:
         // Passa alle pagine separate, tutte scelte: l'utente conferma con la destinazione
         setState(() {
           _modo = ModoEsportazione.pagine;
           _scelte = {for (var i = 0; i < c.numFrames; i++) i};
         });
         return false;
-      case null:
+      case RimedioCollage.annulla:
         return false;
     }
-  }
-
-  /// Foto mancanti e tela vuota (`_warn_if_empty`). Vero se si può proseguire.
-  Future<bool> _avvisi() async {
-    final t = Testi.of(context);
-    final pagine = _pagineDaEsportare;
-    final mancanti = await contaFotoMancanti(_s, _documento, pagine);
-    if (!mounted) return false;
-    if (mancanti > 0 &&
-        !await _conferma(
-          t.espMancantiTitolo,
-          t.espMancanti(mancanti),
-          t.espEsportaComunque,
-        )) {
-      return false;
-    }
-    if (!mounted) return false;
-    if (!await _avvisoOriginali(pagine, mancanti)) return false;
-    if (!mounted) return false;
-    if (_documento.items.isEmpty) {
-      return _conferma(
-        t.espTelaVuotaTitolo,
-        t.espTelaVuota,
-        t.espEsportaComunque,
-      );
-    }
-    return true;
-  }
-
-  /// Foto con l'originale mancante ma l'anteprima salvata: escono alla qualità dell'anteprima (piano §9). Si avvisa e
-  /// si propone il ricollegamento. [senzaAnteprima] sono quelle già segnalate (nemmeno l'anteprima).
-  Future<bool> _avvisoOriginali(List<int> pagine, int senzaAnteprima) async {
-    final t = Testi.of(context);
-    final elenco = await ref.read(mancantiProvider.future);
-    if (!mounted) return false;
-    final foto = pagine.isEmpty
-        ? _documento.items
-        : {
-            for (final k in pagine)
-              ...RisorsePagina.fotoDellaPagina(_documento, k),
-          }.toList();
-    final chiavi = {for (final m in elenco) m.chiave};
-    final conAnteprima =
-        foto.where((p) => chiavi.contains(chiaveMedia(p))).length -
-        senzaAnteprima;
-    if (conAnteprima <= 0) return true;
-    final scelta = await showDialog<_SceltaOriginali>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(t.espMancantiTitolo),
-        content: Text(t.espOriginaliMancanti(conAnteprima)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(d).pop(_SceltaOriginali.annulla),
-            child: Text(t.annulla),
-          ),
-          TextButton(
-            key: const ValueKey('esporta-ricollega'),
-            onPressed: () => Navigator.of(d).pop(_SceltaOriginali.ricollega),
-            child: Text(t.espRicollega),
-          ),
-          FilledButton(
-            key: const ValueKey('esporta-conferma'),
-            onPressed: () => Navigator.of(d).pop(_SceltaOriginali.comunque),
-            child: Text(t.espEsportaComunque),
-          ),
-        ],
-      ),
-    );
-    if (!mounted) return false;
-    if (scelta == _SceltaOriginali.ricollega) {
-      await apriMancanti(context);
-      return false; // Si riesporta dopo il ricollegamento
-    }
-    return scelta == _SceltaOriginali.comunque;
   }
 
   Future<void> _esporta(Destinazione destinazione) async {
@@ -308,36 +389,37 @@ class _FoglioEsportaState extends ConsumerState<FoglioEsporta> {
     setState(() => _occupato = true);
     try {
       if (_modo == ModoEsportazione.collage && !await _collageGrande()) return;
-      if (!mounted || !await _avvisi() || !mounted) return;
+      if (!mounted) return;
+      if (!await avvisiPrimaDiEsportare(
+            context,
+            ref,
+            _documento,
+            _pagineDaEsportare,
+          ) ||
+          !mounted) {
+        return;
+      }
       // Dal punto in cui si parte non si usa più `ref` dopo l'`await` del foglio: tutto si prende qui
       final ctrl = ref.read(editorProvider.notifier);
-      final sessione = _s;
       final testi = testiDisegno(context);
       final navigator = Navigator.of(context);
       final foglio = ModalRoute.of(context);
-      final consegna = ref.read(consegnaProvider);
       final cartellaTemp = await ref.read(cartellaTemporaneaProvider)();
       // Il foglio può essere già stato chiuso (gesto «indietro» durante l'attesa): il `pop` chiuderebbe l'editor
       if (!mounted || !(foglio?.isCurrent ?? false)) return;
       // Il nome dei file vale per il progetto: si salva con lui, come `_set_export_name`
       ctrl.impostaNomeEsportazione(_nome.text);
       unawaited(ref.read(preferenzeProvider).salvaEsportazione(_opz));
-      final lavoro = LavoroEsportazione(
-        richiesta: RichiestaEsportazione(
-          snapshot: _documento,
-          pagine: _pagineDaEsportare,
-          collage: _modo == ModoEsportazione.collage,
-          opzioni: _opz,
-          nome: _nome.text,
-          destinazione: destinazione,
-        ),
-        cache: sessione.cache,
-        cartellaProgetto: sessione.cartella.path,
+      final lavoro = creaLavoro(
+        ref,
+        documento: _documento,
+        pagine: _pagineDaEsportare,
+        collage: _modo == ModoEsportazione.collage,
+        opzioni: _opz,
+        nome: _nome.text,
+        destinazione: destinazione,
         testi: testi,
         cartellaTemporanea: cartellaTemp,
-        consegna: consegna,
-        esportaVideo: ref.read(esportaPaginaVideoProvider),
-        videoDisponibile: ref.read(videoDisponibileProvider),
       );
       navigator.pop();
       await apriAvanzamento(navigator, lavoro);
@@ -738,8 +820,6 @@ class _FoglioEsportaState extends ConsumerState<FoglioEsporta> {
     );
   }
 }
-
-enum _RimedioCollage { unoPerUno, pagine }
 
 /// Una pagina in miniatura con il suo numero e il segno di scelta.
 class _Miniatura extends StatelessWidget {

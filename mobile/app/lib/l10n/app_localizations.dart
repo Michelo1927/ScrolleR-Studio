@@ -112,13 +112,13 @@ abstract class Testi {
   /// Riga di aiuto sotto la Home vuota
   ///
   /// In it, this message translates to:
-  /// **'Crea il tuo primo carosello'**
+  /// **'Crea il tuo primo carosello o reel'**
   String get homeVuotaAiuto;
 
   /// Pulsante principale della Home
   ///
   /// In it, this message translates to:
-  /// **'Nuovo'**
+  /// **'Crea nuovo'**
   String get nuovoProgetto;
 
   /// Messaggio breve per le funzioni non ancora pronte
@@ -508,7 +508,7 @@ abstract class Testi {
   /// Invito sulla pagina vuota
   ///
   /// In it, this message translates to:
-  /// **'Tocca ＋ per aggiungere le foto'**
+  /// **'Aggiungi le foto dal passo 01 Foto'**
   String get paginaVuota;
 
   /// Torna alla Home
@@ -4812,6 +4812,126 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Lingua della traduzione'**
   String get sotLinguaTraduzione;
+
+  /// Home: titolo dell'elenco sotto la scheda Continua
+  ///
+  /// In it, this message translates to:
+  /// **'Altri progetti'**
+  String get homeAltriProgetti;
+
+  /// Home: tipo di progetto nella riga dei dettagli
+  ///
+  /// In it, this message translates to:
+  /// **'Carosello'**
+  String get homeTipoCarosello;
+
+  /// Home: etichetta per i lettori di schermo del pulsante ⋯ di un progetto
+  ///
+  /// In it, this message translates to:
+  /// **'Azioni del progetto {nome}'**
+  String homeAzioniProgetto(String nome);
+
+  /// Editor: nome del passo 01
+  ///
+  /// In it, this message translates to:
+  /// **'Foto'**
+  String get passoNomeFoto;
+
+  /// Editor: nome del passo 02
+  ///
+  /// In it, this message translates to:
+  /// **'Impagina'**
+  String get passoNomeImpagina;
+
+  /// Editor: nome del passo 03
+  ///
+  /// In it, this message translates to:
+  /// **'Modifica'**
+  String get passoNomeModifica;
+
+  /// Editor: nome del passo 04
+  ///
+  /// In it, this message translates to:
+  /// **'Esporta'**
+  String get passoNomeEsporta;
+
+  /// Editor: riga d'aiuto del passo Modifica senza selezione
+  ///
+  /// In it, this message translates to:
+  /// **'Tocca un elemento sulla pagina per vederne gli strumenti, oppure aggiungine uno.'**
+  String get passoAiutoModifica;
+
+  /// Editor: etichetta per i lettori di schermo di una scheda dei passi
+  ///
+  /// In it, this message translates to:
+  /// **'Passo {n} di 4: {nome}'**
+  String passoSemantica(int n, String nome);
+
+  /// Editor, passo Foto: ordine di una foto scelta, per i lettori di schermo
+  ///
+  /// In it, this message translates to:
+  /// **'scelta numero {n}'**
+  String ordineScelta(int n);
+
+  /// Editor, passo Impagina: ambito della pagina in vista
+  ///
+  /// In it, this message translates to:
+  /// **'Solo pagina {n}'**
+  String ambitoPagina(int n);
+
+  /// Editor, passo Impagina: ambito di tutte le pagine
+  ///
+  /// In it, this message translates to:
+  /// **'Tutte le pagine'**
+  String get ambitoTutte;
+
+  /// Disposizione: nota con l'ambito Tutte le pagine
+  ///
+  /// In it, this message translates to:
+  /// **'Con ✓ vale per tutte le pagine (le bloccate restano come sono).'**
+  String get notaAmbitoTutte;
+
+  /// Sfondo: nome dello strumento con l'ambito Tutte le pagine
+  ///
+  /// In it, this message translates to:
+  /// **'Sfondo di tutte le pagine'**
+  String get sfondoTutteLePagine;
+
+  /// Passo Modifica: nome in cima con più elementi selezionati
+  ///
+  /// In it, this message translates to:
+  /// **'{n, plural, =1{1 elemento} other{{n} elementi}}'**
+  String selElementi(int n);
+
+  /// Passo Modifica: tessera che apre la scrittura del testo selezionato
+  ///
+  /// In it, this message translates to:
+  /// **'Scrivi'**
+  String get strScrivi;
+
+  /// Passo Modifica senza selezione: un filtro per tutte le foto del progetto
+  ///
+  /// In it, this message translates to:
+  /// **'Filtro a tutte'**
+  String get filtroATutte;
+
+  /// Passo Esporta: apre il foglio con tutte le opzioni di esportazione
+  ///
+  /// In it, this message translates to:
+  /// **'Opzioni'**
+  String get espOpzioni;
+
+  /// Passo Esporta: pulsante grande
+  ///
+  /// In it, this message translates to:
+  /// **'{n, plural, =1{Salva 1 immagine in Galleria} other{Salva {n} immagini in Galleria}}'**
+  String espSalvaImmagini(int n);
+
+  /// Passo Esporta: pulsante grande quando tra le pagine ci sono video (escono come MP4)
+  ///
+  /// In it, this message translates to:
+  /// **'{n, plural, =1{Salva 1 pagina in Galleria} other{Salva {n} pagine in Galleria}}'**
+  String espSalvaPagine(int n);
 }
 
 class _TestiDelegate extends LocalizationsDelegate<Testi> {

@@ -126,6 +126,7 @@ class _ImpostazioniPageState extends ConsumerState<ImpostazioniPage> {
                     child: FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: ColoriScrl.pericoloPieno,
+                        foregroundColor: ColoriScrl.suPericolo,
                       ),
                       onPressed: () => Navigator.of(context).pop(true),
                       child: Text(t.regCancella),

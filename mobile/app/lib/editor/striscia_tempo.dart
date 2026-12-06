@@ -390,7 +390,7 @@ class _PitturaStriscia extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2
-            ..color = ColoriScrl.suAccento,
+            ..color = ColoriScrl.bianco,
         );
       }
     }

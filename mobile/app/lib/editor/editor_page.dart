@@ -1,5 +1,6 @@
-/// Schermata dell'editor (piano §4.1): barra superiore, tela a pagina singola, striscia pagine e barra inferiore.
-/// Gli strumenti salgono dal basso e la pagina si rimpicciolisce per restare sempre visibile (§3.4).
+/// Schermata dell'editor (ridisegno «Camera oscura guidata»): barra superiore con le schede dei quattro passi, tela a
+/// pagina singola, striscia delle pagine e pannello del passo. Gli strumenti si aprono al posto del pannello del
+/// passo e la pagina si rimpicciolisce per restare sempre visibile (§3.4).
 library;
 
 import 'dart:async';
@@ -8,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../export/foglio_esporta.dart';
+import '../export/passo_esporta.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/tokens.dart';
 import 'barra_selezione.dart';
@@ -20,15 +22,15 @@ import 'pannelli_foto.dart';
 import 'pannelli_sottotitoli.dart';
 import 'pannelli_testo.dart';
 import 'pannelli_video.dart';
-import 'pannello_aggiungi.dart';
 import 'pannello_cronologia.dart';
 import 'pannello_disponi.dart';
 import 'pannello_disposizione.dart';
-import 'pannello_libreria.dart';
 import 'pannello_pagine.dart';
 import 'pannello_stile.dart';
+import 'passi.dart';
 import 'sessione.dart';
 import 'stato.dart';
+import 'striscia_pagine.dart';
 import 'suggerimenti.dart';
 import 'tela.dart';
 import 'testi_avvisi.dart';
@@ -175,10 +177,17 @@ class _EditorState extends ConsumerState<_Editor> with WidgetsBindingObserver {
         // si ridimensiona, come per ogni altro pannello
         resizeToAvoidBottomInset: false,
         appBar: PreferredSize(
-          preferredSize: const Size.fromHeight(MisureScrl.barraSuperiore),
+          preferredSize: const Size.fromHeight(
+            MisureScrl.barraSuperiore + 4 + MisureScrl.schedePassi,
+          ),
           child: SafeArea(
             bottom: false,
-            child: _BarraSuperiore(onIndietro: _esci),
+            child: Column(
+              children: [
+                _BarraSuperiore(onIndietro: _esci),
+                const SchedePassi(),
+              ],
+            ),
           ),
         ),
         body: const Stack(
@@ -207,6 +216,8 @@ class _EditorState extends ConsumerState<_Editor> with WidgetsBindingObserver {
   }
 }
 
+/// ‹ Progetti · nome del progetto e «Pagina N di M» · Annulla (pressione lunga: Cronologia) · Ripeti · Anteprima.
+/// Esporta è il passo 04.
 class _BarraSuperiore extends ConsumerWidget {
   const _BarraSuperiore({required this.onIndietro});
 
@@ -217,8 +228,10 @@ class _BarraSuperiore extends ConsumerWidget {
     final t = Testi.of(context);
     final stato = ref.watch(editorProvider);
     final ctrl = ref.read(editorProvider.notifier);
+    final nome = ref.watch(sessioneProvider).nome;
+    final c = stato.snapshot.canvas;
     return Container(
-      height: MisureScrl.barraSuperiore,
+      height: MisureScrl.barraSuperiore + 4,
       color: ColoriScrl.barra,
       child: Row(
         children: [
@@ -227,106 +240,60 @@ class _BarraSuperiore extends ConsumerWidget {
             etichetta: t.indietro,
             onTap: onIndietro,
           ),
-          // Annulla e Ripeti al centro, vicini: sono i comandi che si usano di continuo
           Expanded(
-            child: Row(
+            child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                PulsanteIcona(
-                  icona: Icons.undo_rounded,
-                  etichetta: t.annulla,
-                  onTap: stato.puoAnnullare ? ctrl.annulla : null,
-                  // Pressione lunga su Annulla = Cronologia
-                  onLongPress: () => unawaited(mostraCronologia(context)),
+                Text(
+                  nome,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: TestoScrl.normale + 1,
+                    fontWeight: TestoScrl.marcato,
+                    color: ColoriScrl.testo,
+                  ),
                 ),
-                PulsanteIcona(
-                  icona: Icons.redo_rounded,
-                  etichetta: t.ripeti,
-                  onTap: stato.puoRipetere ? ctrl.ripeti : null,
+                Text(
+                  t.paginaDiTotale(stato.pagina + 1, c.numFrames).toUpperCase(),
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: TestoScrl.etichetta - 1,
+                    fontWeight: TestoScrl.marcato,
+                    letterSpacing: TestoScrl.spaziaturaEtichetta,
+                    color: ColoriScrl.testoSecondario,
+                  ),
                 ),
               ],
             ),
+          ),
+          PulsanteIcona(
+            icona: Icons.undo_rounded,
+            etichetta: t.annulla,
+            onTap: stato.puoAnnullare ? ctrl.annulla : null,
+            // Pressione lunga su Annulla = Cronologia
+            onLongPress: () => unawaited(mostraCronologia(context)),
+          ),
+          PulsanteIcona(
+            icona: Icons.redo_rounded,
+            etichetta: t.ripeti,
+            onTap: stato.puoRipetere ? ctrl.ripeti : null,
           ),
           PulsanteIcona(
             icona: Icons.play_arrow_rounded,
             etichetta: t.anteprima,
             onTap: () => unawaited(apriAnteprima(context)),
           ),
-          // Esporta è l'azione che chiude il lavoro: una pillola piena, l'unico elemento colorato della barra
-          _PillolaEsporta(
-            etichetta: t.esporta,
-            // Schermo stretto o testo molto grande: solo l'icona, il nome resta per i lettori di schermo
-            compatta:
-                MediaQuery.sizeOf(context).width <
-                340 +
-                    160 * (MediaQuery.textScalerOf(context).scale(14) / 14 - 1),
-            onTap: () => unawaited(apriEsportazione(context)),
-          ),
-          const SizedBox(width: MisureScrl.spazioPiccolo),
+          const SizedBox(width: 4),
         ],
       ),
     );
   }
 }
 
-class _PillolaEsporta extends StatelessWidget {
-  const _PillolaEsporta({
-    required this.etichetta,
-    required this.onTap,
-    this.compatta = false,
-  });
-
-  final String etichetta;
-  final VoidCallback onTap;
-  final bool compatta;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: etichetta,
-    excludeSemantics: true,
-    child: Material(
-      color: ColoriScrl.accentoPieno,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: const ValueKey('barra-esporta'),
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 36),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: compatta ? 9 : 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.ios_share_rounded,
-                  size: 18,
-                  color: ColoriScrl.suAccento,
-                ),
-                if (!compatta) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    etichetta,
-                    maxLines: 1,
-                    style: const TextStyle(
-                      fontSize: TestoScrl.normale,
-                      fontWeight: TestoScrl.marcato,
-                      color: ColoriScrl.suAccento,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-/// Striscia pagine e, sotto, la barra inferiore o il pannello dello strumento aperto. Il passaggio si anima
-/// e la pagina nella tela si ridimensiona insieme.
+/// Striscia pagine e, sotto, il pannello del passo o quello dello strumento aperto. Il passaggio si anima e la
+/// pagina nella tela si ridimensiona insieme.
 class _ZonaInferiore extends ConsumerStatefulWidget {
   const _ZonaInferiore();
 
@@ -345,17 +312,16 @@ class _ZonaInferioreState extends ConsumerState<_ZonaInferiore> {
       if (prima != dopo && _categoria != null) {
         setState(() => _categoria = null);
       }
+      // Toccato un elemento sulla pagina: i suoi strumenti stanno nel passo Modifica (non mentre si esporta)
+      if (dopo.isNotEmpty && !ref.read(esportazionePassoProvider).inCorso) {
+        ref.read(editorProvider.notifier).vaiAlPasso(PassoEditor.modifica);
+      }
     });
     final strumento = ref.watch(editorProvider.select((s) => s.strumento));
-    final haSelezione = ref.watch(
-      editorProvider.select((s) => s.selezione.isNotEmpty || s.selezionePiu),
-    );
     final Widget sotto = switch (strumento) {
-      Strumento.libreria => const PannelloLibreria(key: ValueKey('libreria')),
       Strumento.disposizione => const PannelloDisposizione(
         key: ValueKey('disposizione'),
       ),
-      Strumento.aggiungi => const PannelloAggiungi(key: ValueKey('aggiungi')),
       Strumento.inquadra => const PannelloInquadra(key: ValueKey('inquadra')),
       Strumento.filtri => const PannelloFiltri(key: ValueKey('filtri')),
       Strumento.regola => const PannelloRegola(key: ValueKey('regola')),
@@ -419,7 +385,6 @@ class _ZonaInferioreState extends ConsumerState<_ZonaInferiore> {
           apriEsportazione(context, pagina: ref.read(editorProvider).pagina),
         ),
       ),
-      Strumento.stile => const PannelloStile(key: ValueKey('stile')),
       Strumento.sfondo => const PannelloSfondo(key: ValueKey('sfondo')),
       Strumento.numeriPagina => const PannelloNumeriPagina(
         key: ValueKey('numeriPagina'),
@@ -446,14 +411,11 @@ class _ZonaInferioreState extends ConsumerState<_ZonaInferiore> {
         const PannelloDimensioneTraduzione(
           key: ValueKey('sottotitoliDimensioneTraduzione'),
         ),
-      Strumento.nessuno =>
-        haSelezione
-            ? BarraSelezione(
-                key: const ValueKey('selezione'),
-                categoria: _categoria,
-                onCategoria: (c) => setState(() => _categoria = c),
-              )
-            : const _BarraInferiore(key: ValueKey('barra')),
+      Strumento.nessuno => PannelloPasso(
+        key: const ValueKey('passo'),
+        categoria: _categoria,
+        onCategoria: (c) => setState(() => _categoria = c),
+      ),
     };
     final senzaMovimento = MediaQuery.disableAnimationsOf(context);
     return ColoredBox(
@@ -465,7 +427,7 @@ class _ZonaInferioreState extends ConsumerState<_ZonaInferiore> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const _StrisciaPagine(),
+            const StrisciaPagine(),
             // Con «riduci animazioni» niente AnimatedSize: a durata zero in debug solleva un'asserzione di layout
             senzaMovimento
                 ? sotto
@@ -477,203 +439,6 @@ class _ZonaInferioreState extends ConsumerState<_ZonaInferiore> {
                   ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Puntini delle pagine: tocco = vai alla pagina; lucchetto sulle bloccate, trattino tra le pagine unite.
-class _StrisciaPagine extends ConsumerWidget {
-  const _StrisciaPagine();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = Testi.of(context);
-    final stato = ref.watch(editorProvider);
-    final c = stato.snapshot.canvas;
-    final ctrl = ref.read(editorProvider.notifier);
-    final k = stato.pagina;
-    return SizedBox(
-      height: MisureScrl.strisciaPagine,
-      child: Row(
-        children: [
-          _Freccia(
-            Icons.chevron_left_rounded,
-            t.paginaPrecedente,
-            k > 0 ? () => ctrl.vaiAPagina(k - 1) : null,
-          ),
-          Expanded(
-            child: Center(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < c.numFrames; i++) ...[
-                      _Puntino(
-                        attivo: i == k,
-                        bloccata: c.pageLocked(i),
-                        etichetta: t.vaiAllaPagina(i + 1),
-                        onTap: () => ctrl.vaiAPagina(i),
-                      ),
-                      if (i < c.numFrames - 1 && c.joined(i))
-                        Container(
-                          width: 6,
-                          height: 2,
-                          color: ColoriScrl.testoSecondario,
-                        ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Text(
-            '${k + 1}/${c.numFrames}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          _Freccia(
-            Icons.chevron_right_rounded,
-            t.paginaSuccessiva,
-            k < c.numFrames - 1 ? () => ctrl.vaiAPagina(k + 1) : null,
-          ),
-          _Freccia(
-            Icons.grid_view_rounded,
-            t.panoramica,
-            () => unawaited(apriPanoramica(context)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Freccia extends StatelessWidget {
-  const _Freccia(this.icona, this.etichetta, this.onTap);
-
-  final IconData icona;
-  final String etichetta;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    enabled: onTap != null,
-    label: etichetta,
-    excludeSemantics: true,
-    child: InkResponse(
-      onTap: onTap,
-      child: SizedBox(
-        width: MisureScrl.tocco,
-        height: MisureScrl.strisciaPagine,
-        child: Icon(
-          icona,
-          size: 22,
-          color: onTap == null ? ColoriScrl.testoSpento : ColoriScrl.testo,
-        ),
-      ),
-    ),
-  );
-}
-
-class _Puntino extends StatelessWidget {
-  const _Puntino({
-    required this.attivo,
-    required this.bloccata,
-    required this.etichetta,
-    required this.onTap,
-  });
-
-  final bool attivo;
-  final bool bloccata;
-  final String etichetta;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: attivo,
-    label: etichetta,
-    excludeSemantics: true,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox(
-        width: 28,
-        height: MisureScrl.strisciaPagine,
-        child: Center(
-          child: bloccata
-              ? Icon(
-                  Icons.lock_rounded,
-                  size: 12,
-                  color: attivo
-                      ? ColoriScrl.accento
-                      : ColoriScrl.testoSecondario,
-                )
-              : AnimatedContainer(
-                  duration: MotoScrl.durata(context, MotoScrl.breve),
-                  width: attivo ? 10 : 7,
-                  height: attivo ? 10 : 7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: attivo
-                        ? ColoriScrl.accento
-                        : ColoriScrl.testoSecondario,
-                  ),
-                ),
-        ),
-      ),
-    ),
-  );
-}
-
-/// Barra inferiore con niente selezionato: le 5 voci del piano (§4.3).
-class _BarraInferiore extends ConsumerWidget {
-  const _BarraInferiore({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = Testi.of(context);
-    final ctrl = ref.read(editorProvider.notifier);
-    return SizedBox(
-      height: MisureScrl.barraInferiore,
-      child: Row(
-        children: [
-          Expanded(
-            child: VoceBarra(
-              icona: Icons.photo_library_outlined,
-              etichetta: t.barraFoto,
-              onTap: () => ctrl.apriStrumento(Strumento.libreria),
-            ),
-          ),
-          Expanded(
-            child: VoceBarra(
-              icona: Icons.dashboard_outlined,
-              etichetta: t.barraDisposizione,
-              onTap: () => ctrl.apriStrumento(Strumento.disposizione),
-            ),
-          ),
-          Expanded(
-            child: VoceBarra(
-              icona: Icons.add_circle_outline_rounded,
-              etichetta: t.barraAggiungi,
-              onTap: () => ctrl.apriStrumento(Strumento.aggiungi),
-            ),
-          ),
-          Expanded(
-            child: VoceBarra(
-              icona: Icons.view_carousel_outlined,
-              etichetta: t.barraPagine,
-              onTap: () => ctrl.apriStrumento(Strumento.pagine),
-            ),
-          ),
-          Expanded(
-            child: VoceBarra(
-              icona: Icons.palette_outlined,
-              etichetta: t.barraStile,
-              onTap: () => ctrl.apriStrumento(Strumento.stile),
-            ),
-          ),
-        ],
       ),
     );
   }

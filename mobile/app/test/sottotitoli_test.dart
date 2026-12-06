@@ -15,6 +15,7 @@ import 'package:scrollr_studio/editor/sessione.dart';
 import 'package:scrollr_studio/editor/stato.dart';
 import 'package:scrollr_studio/editor/striscia_tempo.dart';
 import 'package:scrollr_studio/editor/tela.dart';
+import 'package:scrollr_studio/editor/widget_comuni.dart';
 import 'package:scrollr_studio/l10n/app_localizations.dart';
 import 'package:scrollr_studio/media/cache_media.dart';
 import 'package:scrollr_studio/media/galleria.dart';
@@ -22,6 +23,8 @@ import 'package:scrollr_studio/media/riproduzione_video.dart';
 import 'package:scrollr_studio/project/archivio.dart';
 import 'package:scrollr_studio/render/sottotitoli.dart';
 import 'package:scrollr_studio/theme/tema.dart';
+
+import 'aiuto_barra.dart';
 
 const _info = InfoVideo(
   larghezza: 64,
@@ -128,11 +131,6 @@ void main() {
       (tipo: ElementKind.photo, uid: 1),
     ]);
     await tester.pump();
-    // La barra può essere rimasta nella categoria Video
-    if (find.byKey(const ValueKey('voce-sottotitoli')).evaluate().isEmpty) {
-      await tester.tap(find.byKey(const ValueKey('cat-video')));
-      await tester.pump();
-    }
     await tester.tap(find.byKey(const ValueKey('voce-sottotitoli')));
     await tester.pump();
     await attendi(tester);
@@ -290,26 +288,39 @@ void main() {
       final ctrl = c.read(editorProvider.notifier);
       ctrl.seleziona([(tipo: ElementKind.caption, uid: 5)]);
       await tester.pump();
-      for (final k in [
-        'sottotitoli',
-        'traduzione',
-        'carattere',
-        'colore',
-        'disponi',
-        'altro',
-      ]) {
-        expect(find.byKey(ValueKey('cat-$k')), findsOneWidget, reason: k);
-      }
-      await tester.tap(find.byKey(const ValueKey('cat-altro')));
-      await tester.pump();
+      final chiavi = [
+        for (final w
+            in tester.widget<FileTessere>(find.byType(FileTessere)).tessere)
+          (w.key! as ValueKey<String>).value,
+      ];
+      expect(
+        chiavi,
+        containsAll([
+          'voce-sottotitoli',
+          'voce-larghezza',
+          'voce-carattere',
+          'voce-colore',
+          'cat-traduzione',
+          'cat-disponi',
+          'cat-altro',
+        ]),
+      );
+      await toccaNelPannello(
+        tester,
+        find.byKey(const ValueKey('cat-altro')),
+        settle: false,
+      );
       expect(find.byKey(const ValueKey('voce-duplica')), findsNothing);
       expect(find.byKey(const ValueKey('voce-elimina')), findsOneWidget);
       ctrl.seleziona([(tipo: ElementKind.caption, uid: 5)]);
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('barra-indietro')));
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('cat-traduzione')));
-      await tester.pump();
+      await toccaNelPannello(
+        tester,
+        find.byKey(const ValueKey('cat-traduzione')),
+        settle: false,
+      );
       final passi = c.read(editorProvider).cronologia.states.length;
       await tester.tap(find.byKey(const ValueKey('voce-mostra-traduzione')));
       await tester.pump();

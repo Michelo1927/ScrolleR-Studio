@@ -18,12 +18,16 @@ class InfoProgetto {
     required this.nome,
     required this.pagine,
     required this.modificato,
+    this.reel = false,
   });
 
   final Directory cartella;
   final String nome;
   final int pagine;
   final DateTime modificato;
+
+  /// Progetto di tipo reel (una pagina, video lunghi) invece che carosello: lo dice la Home.
+  final bool reel;
 
   String get id => cartella.uri.pathSegments.where((s) => s.isNotEmpty).last;
 }
@@ -34,10 +38,14 @@ class DatiAccessori {
     required this.nome,
     this.pagine = 1,
     this.misure = const {},
+    this.reel = false,
   });
 
   final String nome;
   final int pagine;
+
+  /// Tipo reel (copia di `project_type` del `.scrlproj`, per la Home senza leggere il progetto intero).
+  final bool reel;
 
   /// Misura in pixel delle foto, per chiave di sorgente: serve alle disposizioni (proporzioni) senza
   /// ricaricare ogni foto all'apertura.
@@ -46,6 +54,7 @@ class DatiAccessori {
   Map<String, Object?> toJson() => {
     'nome': nome,
     'pagine': pagine,
+    if (reel) 'reel': true,
     'misure': {
       for (final e in misure.entries) e.key: [e.value.w, e.value.h],
     },
@@ -76,6 +85,7 @@ class DatiAccessori {
       nome: nome is String && nome.isNotEmpty ? nome : nomePredefinito,
       pagine: pagine is int && pagine > 0 ? pagine : 1,
       misure: misure,
+      reel: json['reel'] == true,
     );
   }
 }
@@ -118,6 +128,7 @@ class ArchivioProgetti {
           nome: dati.nome,
           pagine: dati.pagine,
           modificato: f.lastModifiedSync(),
+          reel: dati.reel,
         ),
       );
     }
@@ -173,6 +184,7 @@ class ArchivioProgetti {
           nome: dati.nome,
           pagine: file.snapshot.canvas.numFrames,
           misure: dati.misure,
+          reel: file.snapshot.canvas.projectType == 'reel',
         ).toJson(),
       ),
     );
@@ -194,6 +206,7 @@ class ArchivioProgetti {
           nome: nome,
           pagine: dati.pagine,
           misure: dati.misure,
+          reel: dati.reel,
         ).toJson(),
       ),
     );

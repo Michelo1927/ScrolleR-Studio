@@ -157,70 +157,73 @@ class _PannelloPagineState extends ConsumerState<PannelloPagine> {
         },
       ),
     ];
+    final schede = [
+      SchedaStrumento(
+        etichetta: t.pagAzioni,
+        chiave: const ValueKey('pagine-scheda-azioni'),
+        altezza: 2 * 60 + MisureScrl.spazioPiccolo,
+        contenuto: _GrigliaAzioni(azioni: azioni),
+      ),
+      SchedaStrumento(
+        etichetta: t.pagFormato,
+        chiave: const ValueKey('pagine-scheda-formato'),
+        contenuto: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
+          children: [
+            // Tipo di progetto: si converte da qui (un reel ha una sola pagina)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: TesseraScelta(
+                key: const ValueKey('converti-tipo'),
+                disegno: Icon(
+                  c.projectType == 'reel'
+                      ? Icons.view_carousel_rounded
+                      : Icons.movie_rounded,
+                  color: ColoriScrl.testoSecondario,
+                ),
+                etichetta: c.projectType == 'reel'
+                    ? t.convertiInCarosello
+                    : t.convertiInReel,
+                scelta: false,
+                larghezza: 96,
+                altezza: 84,
+                onTap: _ctrl.convertiTipo,
+              ),
+            ),
+            for (final i in ordineFormati)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TesseraScelta(
+                  key: ValueKey('formato-$i'),
+                  disegno: _Sagoma(
+                    proporzione: _proporzione(c, i),
+                    scelta: c.ratioIndex == i,
+                  ),
+                  etichetta: nomeFormato(t, i),
+                  scelta: c.ratioIndex == i,
+                  larghezza: 96,
+                  altezza: 84,
+                  onTap: () => _ctrl.impostaFormato(i),
+                ),
+              ),
+          ],
+        ),
+      ),
+      if (personalizzato)
+        SchedaStrumento(
+          etichetta: t.pagMisure,
+          chiave: const ValueKey('pagine-scheda-misure'),
+          contenuto: _misure(t, c),
+        ),
+    ];
+    final iniziale = indiceScheda(schede, stato.schedaRichiesta);
     return Intelaiatura(
       nome: t.barraPagine,
       // Le azioni agiscono subito (ognuna è già un passo di cronologia): ✓ e ✕ chiudono soltanto
       onConferma: _ctrl.chiudiStrumento,
-      schede: [
-        SchedaStrumento(
-          etichetta: t.pagAzioni,
-          chiave: const ValueKey('pagine-scheda-azioni'),
-          altezza: 2 * 60 + MisureScrl.spazioPiccolo,
-          contenuto: _GrigliaAzioni(azioni: azioni),
-        ),
-        SchedaStrumento(
-          etichetta: t.pagFormato,
-          chiave: const ValueKey('pagine-scheda-formato'),
-          contenuto: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
-            children: [
-              // Tipo di progetto: si converte da qui (un reel ha una sola pagina)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: TesseraScelta(
-                  key: const ValueKey('converti-tipo'),
-                  disegno: Icon(
-                    c.projectType == 'reel'
-                        ? Icons.view_carousel_rounded
-                        : Icons.movie_rounded,
-                    color: ColoriScrl.testoSecondario,
-                  ),
-                  etichetta: c.projectType == 'reel'
-                      ? t.convertiInCarosello
-                      : t.convertiInReel,
-                  scelta: false,
-                  larghezza: 96,
-                  altezza: 84,
-                  onTap: _ctrl.convertiTipo,
-                ),
-              ),
-              for (final i in ordineFormati)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: TesseraScelta(
-                    key: ValueKey('formato-$i'),
-                    disegno: _Sagoma(
-                      proporzione: _proporzione(c, i),
-                      scelta: c.ratioIndex == i,
-                    ),
-                    etichetta: nomeFormato(t, i),
-                    scelta: c.ratioIndex == i,
-                    larghezza: 96,
-                    altezza: 84,
-                    onTap: () => _ctrl.impostaFormato(i),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (personalizzato)
-          SchedaStrumento(
-            etichetta: t.pagMisure,
-            chiave: const ValueKey('pagine-scheda-misure'),
-            contenuto: _misure(t, c),
-          ),
-      ],
+      schedaIniziale: iniziale ?? 0,
+      schede: schede,
     );
   }
 

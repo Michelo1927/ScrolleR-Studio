@@ -24,6 +24,8 @@ import 'package:scrollr_studio/project/crea_progetto.dart';
 import 'package:scrollr_studio/render/disegno.dart';
 import 'package:scrollr_studio/theme/tema.dart';
 
+import 'aiuto_barra.dart';
+
 /// Consegna finta: ricorda che cosa le arriva, senza toccare galleria, condivisione o File.
 class ConsegnaFinta implements Consegna {
   final galleria = <({String nome, DateTime data, Uint8List dati})>[];
@@ -635,8 +637,11 @@ void main() {
       );
     }
 
+    /// Passo 04 Esporta → «Esporta».
     Future<void> apriFoglio(WidgetTester tester) async {
-      await tester.tap(find.bySemanticsLabel('Esporta'));
+      await vaiAlPasso(tester, 4);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('esporta-opzioni')));
       await tester.pumpAndSettle();
     }
 
@@ -658,12 +663,24 @@ void main() {
         for (var k = 0; k < 3; k++) {
           expect(find.byKey(ValueKey('esporta-pagina-$k')), findsOneWidget);
         }
-        expect(find.text('Pagine separate'), findsOneWidget);
-        expect(find.text('Questa pagina'), findsOneWidget);
-        expect(find.text('Collage intero'), findsOneWidget);
-        expect(find.text('Galleria'), findsOneWidget);
-        expect(find.text('Condividi'), findsOneWidget);
-        expect(find.text('Salva in File'), findsOneWidget);
+        // Nel foglio (il passo Esporta sotto ha gli stessi nomi dei modi)
+        for (final nome in [
+          'Pagine separate',
+          'Questa pagina',
+          'Collage intero',
+          'Galleria',
+          'Condividi',
+          'Salva in File',
+        ]) {
+          expect(
+            find.descendant(
+              of: find.byType(FoglioEsporta),
+              matching: find.text(nome),
+            ),
+            findsOneWidget,
+            reason: nome,
+          );
+        }
         final info = tester.widget<Text>(
           find.byKey(const ValueKey('esporta-info')),
         );
@@ -792,6 +809,106 @@ void main() {
       },
     );
 
+    testWidgets('passo 04: modi, riga del peso, pulsante grande e Opzioni', (
+      tester,
+    ) async {
+      await apri(tester);
+      await vaiAlPasso(tester, 4);
+      await tester.pumpAndSettle();
+      String? peso() => tester
+          .widget<Text>(find.byKey(const ValueKey('passo-esporta-peso')))
+          .data;
+      expect(peso(), 'PNG · 2× · 800×1000 px');
+      expect(find.text('Salva 3 immagini in Galleria'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('passo-esporta-modo-questa')));
+      await tester.pump();
+      expect(find.text('Salva 1 immagine in Galleria'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('passo-esporta-modo-collage')),
+      );
+      await tester.pump();
+      expect(peso(), 'PNG · 2× · 2400×1000 px');
+      // «Opzioni» apre il foglio completo, già sul collage
+      await tester.tap(find.byKey(const ValueKey('esporta-opzioni')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FoglioEsporta), findsOneWidget);
+      expect(find.byKey(const ValueKey('esporta-pagina-0')), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is ControlloSegmentato<ModoEsportazione> &&
+              w.scelto == ModoEsportazione.collage,
+        ),
+        findsNWidgets(2),
+      );
+      // Il JPG scelto nel foglio vale anche nel passo
+      await tester.tap(find.byKey(const ValueKey('esporta-jpg')));
+      await tester.pump();
+      Navigator.of(tester.element(find.byType(FoglioEsporta))).pop();
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      expect(peso(), startsWith('JPG '));
+    });
+
+    testWidgets(
+      'passo 04: Salva in Galleria con avanzamento nel pulsante, poi esito nella riga',
+      (tester) async {
+        final b = await apri(tester);
+        await vaiAlPasso(tester, 4);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('passo-esporta-galleria')));
+        await tester.pumpAndSettle();
+        expect(find.text('Foto mancanti'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('esporta-conferma')));
+        await tester.pump();
+        await tester.pump();
+        // In corso: «Annulla» al posto di Condividi e File, e il passo non cambia
+        expect(
+          find.byKey(const ValueKey('passo-esporta-avanzamento')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('passo-esporta-annulla')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('passo-esporta-condividi')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const ValueKey('passo-1')));
+        await tester.pump();
+        expect(b.contenitore().read(editorProvider).passo, PassoEditor.esporta);
+        await attendi(
+          tester,
+          find.byKey(const ValueKey('passo-esporta-galleria')),
+        );
+        expect(
+          [for (final g in b.consegna.galleria) g.nome],
+          ['frame_01.png', 'frame_02.png', 'frame_03.png'],
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('passo-esporta-peso')))
+              .data,
+          startsWith('Esportazione completata'),
+        );
+        // Cambiando modo l'esito sparisce e torna il peso
+        await tester.tap(
+          find.byKey(const ValueKey('passo-esporta-modo-questa')),
+        );
+        await tester.pump();
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('passo-esporta-peso')))
+              .data,
+          'PNG · 2× · 800×1000 px',
+        );
+      },
+    );
+
     testWidgets(
       'tela senza foto: avviso «Tela vuota»; Annulla non esporta niente',
       (tester) async {
@@ -843,8 +960,7 @@ void main() {
         final b = await apri(tester);
         b.contenitore().read(editorProvider.notifier).vaiAPagina(1);
         await tester.pump();
-        await tester.tap(find.widgetWithText(VoceBarra, 'Pagine'));
-        await tester.pumpAndSettle();
+        await apriPagine(tester);
         final tessera = find.byKey(const ValueKey('azione-esporta'));
         await tester.ensureVisible(tessera);
         await tester.tap(tessera);
