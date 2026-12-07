@@ -380,6 +380,39 @@ void main() {
       },
     );
 
+    testWidgets(
+      'barra: non torna mai indietro, arriva in fondo, conta le pagine scelte',
+      (tester) async {
+        final p = _Progetto();
+        final consegna = ConsegnaFinta();
+        final viste = <Avanzamento>[];
+        late EsitoEsportazione e;
+        await tester.runAsync(() async {
+          await p.crea();
+          final lavoro = _lavoro(p, consegna, pagine: [0, 2]);
+          lavoro.avanzamento.addListener(
+            () => viste.add(lavoro.avanzamento.value),
+          );
+          e = await lavoro.esegui();
+        });
+        expect(e.stato, StatoEsito.fatto);
+        for (var i = 1; i < viste.length; i++) {
+          expect(
+            viste[i].frazione,
+            greaterThanOrEqualTo(viste[i - 1].frazione),
+          );
+        }
+        expect(viste.last.frazione, 1.0);
+        // «pagina 2 di 2», non i passi interni del lavoro
+        final pagine = viste.where((a) => a.fase != FaseEsportazione.consegna);
+        expect({for (final a in pagine) a.totale}, {2});
+        expect({for (final a in pagine) a.indice}, {1, 2});
+        // La seconda pagina comincia dopo che la prima ha fatto la sua parte di barra
+        final inizio2 = pagine.firstWhere((a) => a.indice == 2).frazione;
+        expect(inizio2, greaterThan(0.15));
+      },
+    );
+
     testWidgets('collage PNG = pagine PNG affiancate, pixel per pixel', (
       tester,
     ) async {

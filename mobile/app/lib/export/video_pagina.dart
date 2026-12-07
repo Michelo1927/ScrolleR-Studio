@@ -72,6 +72,28 @@ Future<List<PhotoItem>> videoTrovati(
     if (await cache.sorgenteVideo(sorgenteDi(v, cartellaProgetto)) != null) v,
 ];
 
+/// Fotogrammi che avrà l'MP4 della pagina [k], per dare alla pagina la sua parte della barra di avanzamento:
+/// stessa regola di [esportaPaginaVideo]. Un video di cui non si riesce a leggere la durata conta 10 secondi.
+Future<int> fotogrammiStimati(
+  Snapshot s,
+  int k,
+  CacheMedia cache,
+  String cartellaProgetto,
+) async {
+  final durate = <double>[];
+  for (final p in videoDellaPagina(s, k)) {
+    try {
+      final src = await cache.sorgenteVideo(sorgenteDi(p, cartellaProgetto));
+      if (src == null) continue; // Mancante: non entra nell'MP4
+      durate.add(clipLength(p, (await ScrlVideo.info(src)).durata));
+    } on Object {
+      durate.add(10);
+    }
+  }
+  if (durate.isEmpty) return 1;
+  return fotogrammiPaginaVideo(durate, tipoProgetto: s.canvas.projectType);
+}
+
 class _Video {
   final PhotoItem p;
   final String sorgente;

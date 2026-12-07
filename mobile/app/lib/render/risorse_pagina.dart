@@ -246,12 +246,13 @@ class RisorsePagina extends ChangeNotifier
   /// Prepara la pagina [k] per l'esportazione a [scala] pixel per unità: ogni foto letta dall'originale
   /// grande quanto serve (`export_side`), con le regolazioni calcolate a quella risoluzione. Gli originali si
   /// leggono una foto alla volta; dopo il disegno si liberano con [liberaEsportazione].
-  /// [annullato] si controlla tra una foto e l'altra.
+  /// [annullato] si controlla tra una foto e l'altra; [fotoPronta] si chiama dopo ogni foto (barra di avanzamento).
   Future<void> preparaEsportazione(
     Snapshot s,
     int k,
     double scala, {
     bool Function()? annullato,
+    void Function()? fotoPronta,
   }) async {
     await _preparaComuni(s, k);
     for (final p in fotoDellaPagina(s, k)) {
@@ -260,6 +261,7 @@ class RisorsePagina extends ChangeNotifier
       final ant = await cache.carica(src, Dettaglio.anteprima);
       if (ant == null) {
         _mancanti.add(p.uid);
+        fotoPronta?.call();
         continue;
       }
       final lato = p.exportSide(ant.immagine.width, ant.immagine.height, scala);
@@ -279,6 +281,7 @@ class RisorsePagina extends ChangeNotifier
         _daLiberare.add(colorata);
       }
       _foto[p.uid] = _Pronta('esportazione', FotoPronta(colorata), img);
+      fotoPronta?.call();
     }
   }
 

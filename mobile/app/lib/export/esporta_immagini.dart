@@ -20,6 +20,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../media/cache_media.dart';
 import '../render/disegno.dart';
 import '../render/risorse_pagina.dart';
+import 'avanzamento_pesato.dart';
 import 'codifica.dart';
 import 'consegna.dart';
 import 'preferenze.dart';
@@ -230,26 +231,49 @@ class LavoroEsportazione {
     if (_annullato) throw const _Annullata();
   }
 
+  /// Frazione della barra: segue il lavoro in secondi stimati (vedi [AvanzamentoPesato]).
+  late AvanzamentoPesato _barra = AvanzamentoPesato(0, _pubblica);
+
+  /// Fase in corso e testo che la accompagna (la frazione la dà [_barra]).
+  Avanzamento _fase = const Avanzamento(FaseEsportazione.foto);
+
+  /// Cambia la fase mostrata: [indice] di [totale] sono le pagine (o i file, nella consegna).
   void _segna(
-    FaseEsportazione fase,
-    int fatti,
-    int totale, {
+    FaseEsportazione fase, {
     int indice = 0,
+    int totale = 0,
     int pagina = 0,
-    double parte = 0,
     int fotogramma = 0,
     int fotogrammi = 0,
   }) {
-    avanzamento.value = Avanzamento(
+    _fase = Avanzamento(
       fase,
       indice: indice,
       totale: totale,
       pagina: pagina,
-      frazione: totale == 0 ? 0 : ((fatti + parte) / totale).clamp(0.0, 1.0),
       fotogramma: fotogramma,
       fotogrammi: fotogrammi,
     );
+    _barra.ripeti();
   }
+
+  void _pubblica(double frazione) {
+    final a = _fase;
+    avanzamento.value = Avanzamento(
+      a.fase,
+      indice: a.indice,
+      totale: a.totale,
+      pagina: a.pagina,
+      frazione: frazione,
+      fotogramma: a.fotogramma,
+      fotogrammi: a.fotogrammi,
+    );
+  }
+
+  /// Secondi stimati per leggere gli originali della pagina [k].
+  double _stimaLetture(int k) =>
+      RisorsePagina.fotoDellaPagina(richiesta.snapshot, k).length *
+      StimeEsportazione.foto;
 
   /// Esegue l'esportazione fino in fondo (o fino all'annullamento) e dice com'è andata. Non lancia errori.
   Future<EsitoEsportazione> esegui() async {
@@ -291,10 +315,42 @@ class LavoroEsportazione {
       final pagine = r.collage
           ? List.generate(c.numFrames, (i) => i)
           : r.pagine.where((k) => k >= 0 && k < c.numFrames).toList();
-      // Passi del lavoro: una pagina ciascuna; il collage ha in più la codifica; poi la consegna
+      // Le pagine con un video (trovato) diventano MP4, se il telefono li sa scrivere
+      final conVideo = <int, int>{}; // pagina → fotogrammi stimati
+      if (!r.collage &&
+          pagine.any((k) => videoDellaPagina(r.snapshot, k).isNotEmpty) &&
+          await videoDisponibile()) {
+        for (final k in pagine) {
+          final v = await videoTrovati(r.snapshot, k, cache, cartellaProgetto);
+          if (v.isNotEmpty) {
+            conVideo[k] = await fotogrammiStimati(
+              r.snapshot,
+              k,
+              cache,
+              cartellaProgetto,
+            );
+          }
+        }
+      }
+      // Peso di ogni parte del lavoro, in secondi stimati: letture, disegno, codifica e scrittura, consegna
+      final mpPagina = m.paginaW * m.paginaH / 1e6;
+      final mpFile = larghezza * altezza / 1e6;
+      final disegno = mpPagina * StimeEsportazione.disegnoPerMp;
+      final codifica = mpFile * StimeEsportazione.codificaPerMp(jpg);
+      final scrittura = mpFile * StimeEsportazione.scritturaPerMp;
+      var stima = 0.0;
+      for (final k in pagine) {
+        final f = conVideo[k];
+        stima +=
+            _stimaLetture(k) +
+            (f != null
+                ? f * StimeEsportazione.fotogramma
+                : disegno + (r.collage ? 0 : codifica + scrittura));
+      }
+      if (r.collage) stima += codifica + scrittura;
       final consegne = r.collage ? 1 : pagine.length;
-      final passiProduzione = pagine.length + (r.collage ? 1 : 0);
-      final totale = passiProduzione + consegne;
+      stima += consegne * StimeEsportazione.consegna;
+      _barra = AvanzamentoPesato(stima, _pubblica);
 
       if (r.collage) {
         final nome = nomeFileCollage(r.nome, c, r.opzioni.scala, ext);
@@ -307,42 +363,48 @@ class LavoroEsportazione {
         for (var i = 0; i < pagine.length; i++) {
           _controlla();
           final k = pagine[i];
-          final rgba = await _rendiPagina(k, m, i, pagine.length, totale);
+          final rgba = await _rendiPagina(k, m, i, pagine.length, disegno);
           striscia.aggiungi(k * m.paginaW, m.paginaW, rgba);
         }
         _controlla();
-        _segna(FaseEsportazione.composizione, pagine.length, totale);
-        final dati = await striscia.finisci();
+        _segna(FaseEsportazione.composizione);
+        final dati = await _barra.attendi(
+          striscia.finisci(),
+          codifica,
+          _tipoCodifica(jpg),
+        );
         _striscia = null;
         _controlla();
         final f = File('${cartella.path}/$nome');
-        await f.writeAsBytes(dati, flush: true);
+        await _barra.attendi(
+          f.writeAsBytes(dati, flush: true),
+          scrittura,
+          'scrittura',
+        );
         prodotti.add(_Uscita(nome, f));
       } else {
-        // Le pagine con un video (trovato) diventano MP4, se il telefono li sa scrivere
-        final conVideo = <int>{};
-        if (pagine.any((k) => videoDellaPagina(r.snapshot, k).isNotEmpty) &&
-            await videoDisponibile()) {
-          for (final k in pagine) {
-            final v = await videoTrovati(
-              r.snapshot,
-              k,
-              cache,
-              cartellaProgetto,
-            );
-            if (v.isNotEmpty) conVideo.add(k);
-          }
-        }
         for (var i = 0; i < pagine.length; i++) {
           _controlla();
           final k = pagine[i];
-          if (conVideo.contains(k)) {
-            await _paginaVideo(k, i, totale, cartella, prodotti, falliti);
+          final fotogrammi = conVideo[k];
+          if (fotogrammi != null) {
+            await _paginaVideo(
+              k,
+              i,
+              pagine.length,
+              fotogrammi,
+              cartella,
+              prodotti,
+              falliti,
+            );
             continue;
           }
           final nome = nomeFilePagina(r.nome, k, ext);
+          // Dove deve arrivare la barra a pagina finita, anche se non riesce
+          final fine =
+              _barra.fatto + _stimaLetture(k) + disegno + codifica + scrittura;
           try {
-            final rgba = await _rendiPagina(k, m, i, pagine.length, totale);
+            final rgba = await _rendiPagina(k, m, i, pagine.length, disegno);
             _controlla();
             final striscia = _striscia = await CodificatoreStriscia.avvia(
               larghezza: larghezza,
@@ -351,23 +413,33 @@ class LavoroEsportazione {
               qualita: r.opzioni.qualita,
             );
             striscia.aggiungi(0, larghezza, rgba);
-            final dati = await striscia.finisci();
+            final dati = await _barra.attendi(
+              striscia.finisci(),
+              codifica,
+              _tipoCodifica(jpg),
+            );
             _striscia = null;
             _controlla();
             final f = File('${cartella.path}/$nome');
-            await f.writeAsBytes(dati, flush: true);
+            await _barra.attendi(
+              f.writeAsBytes(dati, flush: true),
+              scrittura,
+              'scrittura',
+            );
             prodotti.add(_Uscita(nome, f));
+            _barra.raggiungi(fine);
           } on _Annullata {
             rethrow;
           } on Object catch (e) {
             if (_annullato) rethrow;
             debugPrint('Esportazione della pagina ${k + 1}: $e');
             falliti.add(nome);
+            _barra.raggiungi(fine);
           }
         }
       }
 
-      await _consegna(prodotti, salvati, totale, passiProduzione, jpg);
+      await _consegna(prodotti, salvati, jpg);
       return esito(larghezza, altezza, annullata: _annullato);
     } on _Annullata {
       return esito(larghezza, altezza, annullata: true);
@@ -427,31 +499,41 @@ class LavoroEsportazione {
     int k,
     int i,
     int totale,
+    int fotogrammiStimati,
     Directory cartella,
     List<_Uscita> prodotti,
     List<String> falliti,
   ) async {
     final nome = nomeFilePagina(richiesta.nome, k, estensioneVideo);
     final f = File('${cartella.path}/$nome');
-    _segna(FaseEsportazione.foto, i, totale, indice: i + 1, pagina: k + 1);
-    final e = await esportaVideo(
-      s: richiesta.snapshot,
-      k: k,
-      percorso: f.path,
-      cache: cache,
-      cartellaProgetto: cartellaProgetto,
-      testi: testi,
-      annullato: () => _annullato,
-      avanzamento: (fatti, n) => _segna(
-        FaseEsportazione.video,
-        i,
-        totale,
-        indice: i + 1,
-        pagina: k + 1,
-        parte: n == 0 ? 0 : fatti / n,
-        fotogramma: fatti,
-        fotogrammi: n,
+    _segna(FaseEsportazione.foto, indice: i + 1, totale: totale, pagina: k + 1);
+    // Prima le foto (senza segnali), poi i fotogrammi uno a uno: la barra scorre sulle prime e segue i secondi
+    final base = _barra.fatto;
+    final letture = _stimaLetture(k);
+    final scrittura = fotogrammiStimati * StimeEsportazione.fotogramma;
+    final e = await _barra.attendi(
+      esportaVideo(
+        s: richiesta.snapshot,
+        k: k,
+        percorso: f.path,
+        cache: cache,
+        cartellaProgetto: cartellaProgetto,
+        testi: testi,
+        annullato: () => _annullato,
+        avanzamento: (fatti, n) {
+          _segna(
+            FaseEsportazione.video,
+            indice: i + 1,
+            totale: totale,
+            pagina: k + 1,
+            fotogramma: fatti,
+            fotogrammi: n,
+          );
+          if (n > 0) _barra.raggiungi(base + letture + scrittura * fatti / n);
+        },
       ),
+      letture + scrittura,
+      'video',
     );
     if (e.fatto == null || _annullato) {
       if (f.existsSync()) f.deleteSync(); // Niente MP4 a metà
@@ -472,102 +554,134 @@ class LavoroEsportazione {
     MisureUscita m,
     int i,
     int n,
-    int totale,
+    double disegno,
   ) async {
     final s = richiesta.snapshot;
     final scala = m.scala.toDouble();
-    _segna(FaseEsportazione.foto, i, totale, indice: i + 1, pagina: k + 1);
+    _segna(FaseEsportazione.foto, indice: i + 1, totale: n, pagina: k + 1);
     final risorse = RisorsePagina(
       cache: cache,
       cartellaProgetto: cartellaProgetto,
     );
     try {
-      await risorse.preparaEsportazione(
-        s,
-        k,
-        scala,
-        annullato: () => _annullato,
+      // Ogni foto letta fa un passo; tra l'una e l'altra la barra scorre per il tempo previsto
+      final base = _barra.fatto;
+      final letture = _stimaLetture(k);
+      var lette = 0;
+      await _barra.attendi(
+        risorse.preparaEsportazione(
+          s,
+          k,
+          scala,
+          annullato: () => _annullato,
+          fotoPronta: () => _barra.raggiungi(
+            base + math.min(++lette * StimeEsportazione.foto, letture),
+          ),
+        ),
+        letture,
+        'foto',
       );
       _controlla();
-      _segna(FaseEsportazione.pagina, i, totale, indice: i + 1, pagina: k + 1);
-      final out = Uint8List(m.paginaW * m.paginaH * 4);
-      final opzioni = OpzioniDisegno(testi: testi, esportazione: true);
-      for (var y0 = 0; y0 < m.paginaH; y0 += latoPezzo) {
-        for (var x0 = 0; x0 < m.paginaW; x0 += latoPezzo) {
-          _controlla();
-          final tw = math.min(latoPezzo, m.paginaW - x0);
-          final th = math.min(latoPezzo, m.paginaH - y0);
-          final rec = ui.PictureRecorder();
-          final canvas = ui.Canvas(rec)
-            ..translate(-x0.toDouble(), -y0.toDouble());
-          disegnaPagina(canvas, s, k, risorse, opzioni, scala: scala);
-          final pic = rec.endRecording();
-          final img = await pic.toImage(tw, th);
-          pic.dispose();
-          final dati = await img.toByteData(
-            format: ui.ImageByteFormat.rawStraightRgba,
-          );
-          img.dispose();
-          final px = dati!.buffer.asUint8List(
-            dati.offsetInBytes,
-            dati.lengthInBytes,
-          );
-          for (var y = 0; y < th; y++) {
-            out.setRange(
-              ((y0 + y) * m.paginaW + x0) * 4,
-              ((y0 + y) * m.paginaW + x0 + tw) * 4,
-              px,
-              y * tw * 4,
-            );
-          }
-        }
-      }
-      return out;
+      _segna(FaseEsportazione.pagina, indice: i + 1, totale: n, pagina: k + 1);
+      return await _barra.attendi(_disegna(k, m, risorse), disegno, 'disegno');
     } finally {
       // Gli originali letti per questa pagina si liberano subito, prima della prossima
       risorse.termina();
     }
   }
 
+  /// Disegna la pagina [k] a pezzi di [latoPezzo] (lato massimo di una texture) e li unisce in un solo RGBA.
+  Future<Uint8List> _disegna(
+    int k,
+    MisureUscita m,
+    RisorsePagina risorse,
+  ) async {
+    final s = richiesta.snapshot;
+    final scala = m.scala.toDouble();
+    final out = Uint8List(m.paginaW * m.paginaH * 4);
+    final opzioni = OpzioniDisegno(testi: testi, esportazione: true);
+    for (var y0 = 0; y0 < m.paginaH; y0 += latoPezzo) {
+      for (var x0 = 0; x0 < m.paginaW; x0 += latoPezzo) {
+        _controlla();
+        final tw = math.min(latoPezzo, m.paginaW - x0);
+        final th = math.min(latoPezzo, m.paginaH - y0);
+        final rec = ui.PictureRecorder();
+        final canvas = ui.Canvas(rec)
+          ..translate(-x0.toDouble(), -y0.toDouble());
+        disegnaPagina(canvas, s, k, risorse, opzioni, scala: scala);
+        final pic = rec.endRecording();
+        final img = await pic.toImage(tw, th);
+        pic.dispose();
+        final dati = await img.toByteData(
+          format: ui.ImageByteFormat.rawStraightRgba,
+        );
+        img.dispose();
+        final px = dati!.buffer.asUint8List(
+          dati.offsetInBytes,
+          dati.lengthInBytes,
+        );
+        for (var y = 0; y < th; y++) {
+          out.setRange(
+            ((y0 + y) * m.paginaW + x0) * 4,
+            ((y0 + y) * m.paginaW + x0 + tw) * 4,
+            px,
+            y * tw * 4,
+          );
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Tipo di lavoro per la taratura della barra: PNG e JPG si codificano a velocità diverse.
+  static String _tipoCodifica(bool jpg) => jpg ? 'jpg' : 'png';
+
   /// Consegna i file alla destinazione, nell'ordine delle pagine.
   Future<void> _consegna(
     List<_Uscita> prodotti,
     List<String> salvati,
-    int totale,
-    int fatti,
     bool jpg,
   ) async {
     if (prodotti.isEmpty) return;
     final n = prodotti.length;
+    // La consegna occupa la coda della barra, divisa tra i file pronti (quelli non riusciti non arrivano qui)
+    final base = _barra.fatto;
+    final quota = (_barra.totale - base) / n;
     switch (richiesta.destinazione) {
       case Destinazione.galleria:
         // Date crescenti, l'ultima è adesso: nella galleria le pagine restano in sequenza per il carosello
         final fine = _adesso();
         for (var i = 0; i < n; i++) {
           _controlla();
-          _segna(FaseEsportazione.consegna, fatti + i, totale, indice: i + 1);
+          _segna(FaseEsportazione.consegna, indice: i + 1, totale: n);
           final u = prodotti[i];
           final data = fine.subtract(Duration(seconds: n - 1 - i));
-          if (u.video) {
-            await consegna.salvaVideoInGalleria(u.file, u.nome, data);
-          } else {
-            await consegna.salvaInGalleria(
-              await u.file.readAsBytes(),
-              u.nome,
-              data,
-            );
+          Future<void> salva() async {
+            if (u.video) {
+              await consegna.salvaVideoInGalleria(u.file, u.nome, data);
+            } else {
+              await consegna.salvaInGalleria(
+                await u.file.readAsBytes(),
+                u.nome,
+                data,
+              );
+            }
           }
+
+          await _barra.attendi(salva(), quota, 'consegna');
           salvati.add(u.nome);
         }
       case Destinazione.condividi:
         _controlla();
-        _segna(FaseEsportazione.consegna, fatti, totale, indice: 1);
+        _segna(FaseEsportazione.consegna, indice: 1, totale: n);
+        // Il foglio Condividi resta aperto finché l'utente sceglie: la barra non scorre mentre aspetta lui
+        _barra.raggiungi(_barra.totale);
         await consegna.condividi([for (final u in prodotti) u.file], jpg);
         salvati.addAll([for (final u in prodotti) u.nome]);
       case Destinazione.file:
         for (var i = 0; i < n; i++) {
           _controlla();
-          _segna(FaseEsportazione.consegna, fatti + i, totale, indice: i + 1);
+          _segna(FaseEsportazione.consegna, indice: i + 1, totale: n);
           final u = prodotti[i];
           final fatto = await consegna.salvaInFile(
             u.nome,
@@ -577,8 +691,11 @@ class LavoroEsportazione {
           // Il selettore di sistema è stato chiuso senza scegliere: si smette qui
           if (!fatto) throw const _Annullata();
           salvati.add(u.nome);
+          // Il selettore aspetta l'utente: il file conta per intero quando è salvato, senza scorrere prima
+          _barra.raggiungi(base + quota * (i + 1));
         }
     }
-    _segna(FaseEsportazione.consegna, totale, totale, indice: n);
+    _segna(FaseEsportazione.consegna, indice: n, totale: n);
+    _barra.raggiungi(_barra.totale);
   }
 }
