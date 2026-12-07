@@ -141,6 +141,9 @@ class VideoItem(PhotoItem):
             self._poster_cache = (self.poster, pm)
         return self._poster_cache[1]
 
+    def needs_adjusted(self) -> bool:
+        return False  # Un video mostra il fotogramma o la riproduzione, non l'anteprima regolata
+
     def _needs_sharp(self, painter: QPainter) -> bool:
         return False  # Niente versione nitida: per lo zoom basta l'anteprima del fotogramma
 

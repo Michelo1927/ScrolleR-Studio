@@ -162,6 +162,9 @@ class _GridContainer(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.fillRect(event.rect(), QColor(THEME["backdrop"]))
+        if CanvasView.hold_paint:  # Pagine non ancora disegnate (apertura di un progetto): niente pulsanti sospesi nel vuoto
+            p.end()
+            return
         sc = self.grid._scene
         for kind, k, r, enabled in self.controls():
             if r.intersects(QRectF(event.rect())):

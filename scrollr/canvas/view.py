@@ -153,6 +153,9 @@ class CanvasView(QGraphicsView):
     MAX_SCALE = 16.0
     FREE_PAN = True  # Area scorribile attorno alla tela adattata allo zoom (le viste a scacchiera hanno la loro)
     DRAG_THRESHOLD = 4  # Pixel oltre i quali un clic sul vuoto diventa uno spostamento della vista
+    # Vero mentre si prepara un progetto aperto: nessuna vista della tela si disegna (vedi hold_painting).
+    # Sulla classe: vale per tutte le viste, e viewportEvent arriva già durante la costruzione di una vista
+    hold_paint = False
 
     def __init__(self, scene: CollageScene, parent=None):
         super().__init__(scene, parent)
@@ -290,7 +293,24 @@ class CanvasView(QGraphicsView):
             return
         event.accept()
 
+    @staticmethod
+    def hold_painting(hold: bool, scene: Optional[CollageScene] = None):
+        """
+        Sospende il disegno di tutte le viste della tela: la principale e le pagine della scacchiera,
+        anche quelle create intanto (anche il disegno chiesto dal sistema, che setUpdatesEnabled non
+        ferma sempre). Alla ripresa ridisegna tutte le viste di `scene`.
+        """
+        CanvasView.hold_paint = hold
+        if not hold and scene is not None:
+            for view in scene.views():
+                view.viewport().update()
+                grid = getattr(view, "grid", None)  # Pagina della scacchiera: anche i pulsanti tra le pagine
+                if grid is not None and grid.widget() is not None:
+                    grid.widget().update()
+
     def viewportEvent(self, event):
+        if self.hold_paint and event.type() == QEvent.Type.Paint:
+            return True
         if event.type() == QEvent.Type.ToolTip:
             hit = self._control_at(QPointF(event.pos()))
             if hit:  # Spiegazione dei pulsanti delle pagine

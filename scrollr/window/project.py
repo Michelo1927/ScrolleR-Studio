@@ -2,16 +2,19 @@
 import json
 import os
 import tempfile
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from PyQt6.QtCore import QRectF, QSettings, QStandardPaths, Qt
 from PyQt6.QtGui import QImage, QPainter
-from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QProgressDialog
 
+from scrollr.canvas.view import CanvasView
 from scrollr.config import PROJECT_EXT, PROJECT_VERSION
 from scrollr.dialogs import NewProjectDialog
-from scrollr.imaging import IMAGE_CACHE, normalize_path
+from scrollr.imaging import IMAGE_CACHE, adjustments_active, normalize_path
 from scrollr.start_dialog import THUMB_SIDE, StartDialog, prune_thumbnails, thumbnail_dir, thumbnail_path
 
 
@@ -241,10 +244,28 @@ class ProjectMixin:
             if p not in found:
                 IMAGE_CACHE.forget(p)
         self._missing_library = [p for p in dict.fromkeys(lib_paths) if not os.path.isfile(p)]
-        _, errors = self._load_into_library(found, "Apertura progetto…")
-
-        self._restore_snapshot({"canvas": canvas, "items": items, "texts": texts, "shapes": shapes,
-                                **({"captions": captions} if captions else {})})
+        # Una sola barra per tutta l'apertura: lettura delle foto, poi le loro regolazioni colore
+        adjusted = sum(1 for s in items if s.get("kind") != "video" and isinstance(s.get("adjust"), dict)
+                       and adjustments_active(s["adjust"]) and s["path"] in found)
+        steps = len(found) + adjusted
+        progress = None
+        if steps > 2:
+            progress = QProgressDialog("Apertura progetto…", "Annulla", 0, steps, self)
+            progress.setWindowTitle("ScrolleR Studio")
+            progress.setWindowModality(Qt.WindowModality.WindowModal)
+            progress.setMinimumDuration(300)
+        try:
+            _, errors = self._load_into_library(found, "Apertura progetto…", progress)
+            if progress is not None and progress.wasCanceled():
+                progress = None  # Annullata: la barra è già chiusa, le regolazioni le calcolerà il disegno
+            if progress is not None:
+                progress.setCancelButton(None)  # Annullare serve solo durante la lettura delle foto
+            self._restore_snapshot({"canvas": canvas, "items": items, "texts": texts, "shapes": shapes,
+                                    **({"captions": captions} if captions else {})})
+            self._prepare_adjusted_photos(progress, len(found))
+        finally:
+            if progress is not None:
+                progress.setValue(steps)
         # Cartella collegata: si rilegge (le foto arrivate nel frattempo entrano in libreria) e si torna a seguirla
         self._unwatch_library_folder()
         self.library_folder = ""
@@ -293,6 +314,64 @@ class ProjectMixin:
         if missing:
             self._offer_relink(missing)
         return True
+
+    def _prepare_adjusted_photos(self, progress: Optional[QProgressDialog] = None, start: int = 0):
+        """
+        Regolazioni colore di tutte le foto calcolate subito, su più core, mentre si vede la barra
+        dell'apertura (passi da `start` in poi): altrimenti le calcola il primo disegno della tela,
+        una dopo l'altra, e dopo la barra la pagina resta vuota e ferma per qualche secondo.
+        """
+        photos = [p for p in self.get_canvas_photos() if p.needs_adjusted()]
+        if not photos:
+            return
+        done = 0
+        pending = deque()
+
+        def show():
+            # Conta anche quelle finite dai thread e non ancora raccolte: la barra non si ferma sulla più lenta
+            finished = done + sum(1 for _photo, _key, f in pending if f.done())
+            value = max(progress.value(), min(progress.maximum() - 1, start + finished))  # Il massimo la chiude
+            progress.setValue(value)
+            progress.setLabelText(f"Preparazione delle foto…\n({min(finished + 1, len(photos))} di {len(photos)})")
+            QApplication.processEvents()
+
+        workers = max(1, min(4, (os.cpu_count() or 2) - 1))  # Oltre 4 non si guadagna: parte del lavoro tiene il GIL
+        pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="regolazioni")
+        # Poche alla volta (`pending`): ogni copia da regolare occupa qualche MB
+        todo = iter(photos)
+        # Intanto la tela non si ridisegna, già prima del primo aggiornamento della barra: un disegno a metà
+        # (la barra lascia passare gli eventi) calcolerebbe nel thread principale, una dopo l'altra, proprio
+        # le foto che i thread stanno preparando
+        CanvasView.hold_painting(True)
+        try:
+            if progress is not None:
+                show()
+            while True:
+                while len(pending) < workers * 2:
+                    photo = next(todo, None)
+                    if photo is None:
+                        break
+                    job = photo.adjusted_job()  # Nel thread principale: legge la QPixmap
+                    if job is not None:
+                        pending.append((photo, job[0], pool.submit(photo.compute_adjusted, job)))
+                    else:
+                        done += 1  # Già pronta
+                if not pending:
+                    break
+                photo, key, future = pending[0]
+                if progress is not None:
+                    self._wait_moving(future, progress, show)
+                pending.popleft()
+                try:
+                    photo.store_adjusted(key, future.result())
+                except Exception:
+                    pass  # La calcolerà il disegno, come prima
+                done += 1
+                if progress is not None:
+                    show()
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+            CanvasView.hold_painting(False, self.scene)
 
     # ---------- Progetti recenti ----------
     @staticmethod

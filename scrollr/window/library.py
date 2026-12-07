@@ -1,7 +1,7 @@
 """Caricamento foto, libreria ed elementi sulla tela."""
 import os
-from concurrent.futures import ThreadPoolExecutor
-from typing import List, Optional, Tuple
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from typing import Callable, List, Optional, Tuple
 
 from PyQt6.QtCore import Qt, QFileSystemWatcher, QRectF, QPointF, QSize, QTimer
 from PyQt6.QtGui import QIcon
@@ -51,15 +51,17 @@ class LibraryMixin:
         if paths:
             self.load_images_from_paths(paths)
 
-    def _load_into_library(self, paths: List[str], title: str) -> Tuple[List[str], List[str]]:
+    def _load_into_library(self, paths: List[str], title: str,
+                           progress: Optional[QProgressDialog] = None) -> Tuple[List[str], List[str]]:
         """
         Carica i file nella cache/libreria con barra di avanzamento. Ritorna (caricati, errori).
         Le anteprime si leggono in parallelo su più core; l'ordine della libreria resta quello dei file.
+        Con `progress` usa la barra di chi chiama (passi da 0 a len(paths)) e la lascia aperta.
         """
         loaded, errors = [], []
         paths = [normalize_path(p) for p in paths]
-        progress = None
-        if len(paths) > 2:
+        own_progress = progress is None
+        if own_progress and len(paths) > 2:
             progress = QProgressDialog(title, "Annulla", 0, len(paths), self)
             progress.setWindowTitle("ScrolleR Studio")
             progress.setWindowModality(Qt.WindowModality.WindowModal)
@@ -69,16 +71,28 @@ class LibraryMixin:
         pool = ThreadPoolExecutor(max_workers=max(1, min(8, (os.cpu_count() or 2) - 1)),
                                   thread_name_prefix="anteprime")
         futures = {p: pool.submit(ImageCache.decode_preview, p) for p in todo}
+        jobs = list(futures.values())
+        total = len(paths)
+        # Già in memoria: contano subito come fatte. La barra segue le letture finite da tutti i thread,
+        # non solo quella che si sta aspettando, e non arriva mai al massimo (lo mette chi la chiude)
+        ready = total - len(jobs)
+
+        def show(name: str):
+            value = max(progress.value(), min(total - 1, ready + sum(f.done() for f in jobs)))
+            progress.setValue(value)
+            progress.setLabelText(f"{title}\n{name}  ({value + 1} di {total})")
+            QApplication.processEvents()
+
         try:
-            for i, p in enumerate(paths):
+            for p in paths:
+                future = futures.pop(p, None)
                 if progress is not None:
+                    name = os.path.basename(p)
+                    show(name)
+                    self._wait_moving(future, progress, lambda: show(name))
                     if progress.wasCanceled():
                         break
-                    progress.setValue(i)
-                    progress.setLabelText(f"{title}\n{os.path.basename(p)}  ({i + 1} di {len(paths)})")
-                    QApplication.processEvents()
                 try:
-                    future = futures.pop(p, None)
                     pixmap = IMAGE_CACHE.store_preview(p, future.result()) if future else IMAGE_CACHE.load(p)
                 except Exception as e:
                     errors.append(f"{os.path.basename(p)}: {e}")
@@ -96,10 +110,21 @@ class LibraryMixin:
             # Annullato: le letture non ancora partite si scartano senza aspettarle
             pool.shutdown(wait=False, cancel_futures=True)
 
-        if progress is not None:
+        if progress is not None and own_progress:
             progress.setValue(len(paths))
         self._update_library_ui()
         return loaded, errors
+
+    @staticmethod
+    def _wait_moving(future: Optional[Future], progress: QProgressDialog, refresh: Callable[[], None]):
+        """
+        Aspetta un risultato dei thread senza fermare la finestra: ogni pochi centesimi di secondo
+        `refresh` aggiorna la barra, che così continua ad avanzare anche su una foto lenta.
+        Torna subito se la barra è stata annullata.
+        """
+        while future is not None and not future.done() and not progress.wasCanceled():
+            wait([future], timeout=0.03)
+            refresh()
 
     def _report_load_errors(self, errors: List[str]):
         if errors:

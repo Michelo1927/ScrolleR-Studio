@@ -203,13 +203,46 @@ class PhotoItem(QGraphicsObject):
         pm = hires if sharp else self.pixmap
         if pm.isNull() or not adjustments_active(self.adjust) or self._showing_original():
             return pm
-        key = (pm.cacheKey(), tuple((k, self.adjust.get(k)) for k in PIXEL_ADJUST))
+        key = self._adjust_key(pm)
         cached = self._adjusted_cache.get(sharp)
         if cached is None or cached[0] != key:
             out = apply_adjustments(qimage_to_pil(pm.toImage()), self.adjust,
                                     detail_scale=pm.width() / 1000.0, auto_lut=self.auto_lut())
             cached = self._adjusted_cache[sharp] = (key, QPixmap.fromImage(pil_to_qimage(out)))
         return cached[1]
+
+    def _adjust_key(self, pm: QPixmap) -> tuple:
+        return pm.cacheKey(), tuple((k, self.adjust.get(k)) for k in PIXEL_ADJUST)
+
+    # ---------- Regolazioni preparate in anticipo (apertura di un progetto) ----------
+    def adjusted_job(self) -> Optional[tuple]:
+        """
+        Ciò che serve per calcolare in un altro thread l'anteprima con le regolazioni colore, o None se
+        non servono o sono già pronte. Senza, il primo disegno della tela le calcola tutte una dopo l'altra
+        e la finestra resta ferma qualche secondo. Solo nel thread principale (legge la QPixmap).
+        """
+        if not self.needs_adjusted():
+            return None
+        pm = self.pixmap
+        return self._adjust_key(pm), qimage_to_pil(pm.toImage()), dict(self.adjust), pm.width() / 1000.0, self.auto_lut()
+
+    def needs_adjusted(self) -> bool:
+        """Ha regolazioni colore e l'anteprima regolata non è ancora pronta (controllo veloce)."""
+        pm = self.pixmap
+        if pm.isNull() or not adjustments_active(self.adjust):
+            return False
+        cached = self._adjusted_cache.get(False)
+        return cached is None or cached[0] != self._adjust_key(pm)
+
+    @staticmethod
+    def compute_adjusted(job: tuple) -> QImage:
+        """Calcolo di adjusted_job(): utilizzabile da più thread insieme (QImage sì, QPixmap no)."""
+        _key, img, adj, detail_scale, auto_lut = job
+        return pil_to_qimage(apply_adjustments(img, adj, detail_scale=detail_scale, auto_lut=auto_lut))
+
+    def store_adjusted(self, key: tuple, image: QImage):
+        """Solo nel thread principale: conserva l'anteprima regolata, pronta per il primo disegno."""
+        self._adjusted_cache[False] = (key, QPixmap.fromImage(image))
 
     def _draft_pixmap(self) -> QPixmap:
         """Regolazioni su una copia piccola, riportata alla misura dell'anteprima (slider trascinato)."""
@@ -917,6 +950,8 @@ class PhotoItem(QGraphicsObject):
         if depth > 0:
             self._paint_depth_window(painter, image_rect, depth)
         painter.restore()
+        if is_exporting and getattr(scene, "paint_tick", None) is not None:
+            scene.paint_tick()  # Esportazione: una foto disegnata, la barra avanza
         if self.frame:
             self._paint_frame(painter, path)
         if depth > 0:

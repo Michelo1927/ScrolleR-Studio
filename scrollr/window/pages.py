@@ -13,11 +13,12 @@ from scrollr.canvas.caption_item import CaptionItem
 from scrollr.canvas.photo_item import PhotoItem
 from scrollr.canvas.shape_item import ShapeItem
 from scrollr.canvas.text_item import TextItem
-from scrollr.canvas.video_item import VideoItem
+from scrollr.canvas.view import CanvasView
 from scrollr.dialogs import CarouselPreview, PageOrderDialog
 from scrollr.icons import make_icon
 from scrollr.imaging import IMAGE_CACHE
 from scrollr.keys import kb
+from scrollr.progress import SmoothProgress
 from scrollr.theme import THEME
 from scrollr.window.video_page import VideoPageRenderer
 
@@ -623,24 +624,33 @@ class PagesMixin:
         ready = True
         if todo:
             # Solo le foto delle pagine da ridisegnare, lette in parallelo e grandi quanto serve
-            photos = list({id(it): it for k in todo for it in self._preview_page_elements(k)
-                           if isinstance(it, PhotoItem) and not isinstance(it, VideoItem)}.values())
-            n_photos = len({p.image_path for p in photos if not p.is_missing})
-            progress = self._export_progress(n_photos + len(todo))
-            progress.setWindowTitle("Anteprima carosello")
+            photos = list({id(it): it for k in todo
+                           for it in self._painted_photos(QRectF(k * fw, 0, fw, fh))}.values())
+            sides = self._export_sides(scale, photos)
+            page_units = {k: self._page_paint_units(k) for k in todo}
+            progress = self._export_progress("Anteprima carosello",
+                                             SmoothProgress.READ * len(sides) + sum(page_units.values()))
+            # La barra lascia passare gli eventi anche a metà di una pagina, disegnata dagli originali:
+            # intanto la tela non si ridisegna
+            CanvasView.hold_painting(True)
             try:
-                ready = self._prefetch_originals(scale, progress, photos)
+                ready = self._prefetch_originals(sides, progress)
+                step = progress.done
                 for i, k in enumerate(todo if ready else []):
-                    progress.setValue(n_photos + i)
-                    progress.setLabelText(f"Preparazione delle pagine…  ({i + 1} di {len(todo)})")
-                    QApplication.processEvents()
-                    if progress.wasCanceled():
+                    progress.reach(step)
+                    progress.label(f"Preparazione delle pagine…  ({i + 1} di {len(todo)})")
+                    progress.show(force=True)
+                    if progress.canceled():
                         ready = False
                         break
-                    pages[keys[k]] = self._render_preview_region(k, QRectF(0, 0, 1, 1), out_w, out_h)
+                    pages[keys[k]] = self._render_moving(
+                        lambda: self._render_preview_region(k, QRectF(0, 0, 1, 1), out_w, out_h), progress,
+                        page_units[k])
+                    step += page_units[k]
             finally:
-                progress.setValue(progress.maximum())
-                progress.close()
+                CanvasView.hold_painting(False, self.scene)
+                self._finish_progress(progress)
+                progress.dialog.close()
         # Si tengono solo le pagine com'erano ora (anche se annullato: quelle pronte servono la prossima volta)
         self._preview_pages = pages
         try:

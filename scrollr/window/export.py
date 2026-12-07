@@ -1,8 +1,8 @@
 """Esportazione del collage ad alta risoluzione."""
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Callable, List, Optional
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from typing import Callable, Dict, List, Optional
 
 from PyQt6.QtCore import QRectF, QStandardPaths, Qt, QUrl
 from PyQt6.QtGui import QDesktopServices, QImage, QPainter
@@ -10,9 +10,11 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QProgressDia
 
 from scrollr.canvas.photo_item import PhotoItem
 from scrollr.canvas.video_item import VideoItem
+from scrollr.canvas.view import CanvasView
 from scrollr.crashlog import log_handled
 from scrollr.dialogs import ExportDialog
 from scrollr.imaging import IMAGE_CACHE, ImageCache
+from scrollr.progress import SmoothProgress
 from scrollr.video import VIDEO_FPS, Mp4Writer, max_video_seconds, output_size
 from scrollr.window.video_page import VideoPageRenderer, page_audio
 
@@ -31,11 +33,64 @@ class ExportMixin:
     def _jpg_quality(self) -> int:
         return max(1, min(100, self._settings().value("jpg_quality", 92, type=int)))
 
-    def _save_image(self, img: QImage, path: str) -> bool:
+    @staticmethod
+    def _write_image(img: QImage, path: str, jpg_quality: int) -> bool:
+        """Scrive l'immagine nel file: utilizzabile da un altro thread (QImage sì, le impostazioni no)."""
         if path.lower().endswith((".jpg", ".jpeg")):
-            return img.convertToFormat(QImage.Format.Format_RGB32).save(path, "JPG", self._jpg_quality())
+            return img.convertToFormat(QImage.Format.Format_RGB32).save(path, "JPG", jpg_quality)
         # PNG resta senza perdite; con una compressione un po' più bassa si salva in circa metà tempo
         return img.save(path, "PNG", 80)
+
+    def _save_image_moving(self, img: QImage, path: str, progress: SmoothProgress) -> bool:
+        """
+        Salva in un altro thread: il PNG di un collage grande chiede decine di secondi, e intanto la
+        finestra resta viva e la barra continua a scorrere.
+        """
+        ext = os.path.splitext(path)[1]
+        pixels = img.width() * img.height()
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="salvataggio")
+        try:
+            future = pool.submit(self._write_image, img, path, self._jpg_quality())
+            return bool(progress.wait(future, SmoothProgress.save_units(pixels, ext),
+                                      SmoothProgress.save_seconds(pixels, ext)))
+        except Exception:
+            log_handled(f"Salvataggio di {os.path.basename(path)}")
+            return False  # Come un file non scritto: lo dice il messaggio finale
+        finally:
+            pool.shutdown(wait=False)
+
+    def _render_moving(self, render: Callable[[], Optional[QImage]], progress: SmoothProgress, units: float):
+        """
+        Disegna con render(): la barra avanza a ogni foto disegnata (vedi PhotoItem.paint), senza
+        superare i `units` previsti per questo disegno.
+        """
+        cap = progress.done + units * 0.98
+
+        def tick():
+            progress.done = min(cap, progress.done + SmoothProgress.PAINT)
+            progress.show()
+
+        self.scene.paint_tick = tick
+        try:
+            return render()
+        finally:
+            self.scene.paint_tick = None
+
+    def _painted_photos(self, source: QRectF) -> List[PhotoItem]:
+        """
+        Foto (non video) che Qt disegnerà rendendo `source`: quelle il cui riquadro (maniglie comprese) lo
+        tocca, anche se poi si vedono solo nella pagina accanto. Ognuna legge il suo originale.
+        """
+        items = self.scene.items(source, Qt.ItemSelectionMode.IntersectsItemBoundingRect)
+        return [it for it in items if isinstance(it, PhotoItem) and not isinstance(it, VideoItem) and it.isVisible()]
+
+    def _paint_units(self, source: QRectF) -> float:
+        """Peso del disegno di `source` in uscita: un'unità di disegno per foto disegnata."""
+        return SmoothProgress.PAINT * max(1, len(self._painted_photos(source)))
+
+    def _page_paint_units(self, k: int) -> float:
+        fw, fh = self.scene.frame_w, self.scene.frame_h
+        return self._paint_units(QRectF(k * fw, 0, fw, fh))
 
     def _render_region(self, source: QRectF, out_w: int, out_h: int) -> Optional[QImage]:
         img = QImage(out_w, out_h, QImage.Format.Format_ARGB32_Premultiplied)
@@ -89,7 +144,9 @@ class ExportMixin:
         longest = max((v.clip_length() for v in self._page_videos(k)), default=0.0)
         return max(1, round(min(longest, max_video_seconds(self.project_type)) * VIDEO_FPS))
 
-    def _export_video_page(self, k: int, path: str, progress: QProgressDialog, step: int) -> Optional[bool]:
+    VIDEO_FRAME_UNITS = 0.8  # Peso di un fotogramma di una pagina video, ~0,04 s (vedi SmoothProgress)
+
+    def _export_video_page(self, k: int, path: str, progress: SmoothProgress, step: float) -> Optional[bool]:
         """
         Pagina k come MP4 (vedi VideoPageRenderer): i video più corti ripartono da capo, con i loro
         sottotitoli; l'audio dei video non muti si sovrappone. None = annullata dall'utente.
@@ -98,9 +155,11 @@ class ExportMixin:
         page = VideoPageRenderer(self, k, out_w, out_h)
         writer = None
         ok = False
+        prep = self._page_paint_units(k)  # Strati fissi della pagina, disegnati dagli originali
         try:
-            if not page.prepare():
+            if not self._render_moving(page.prepare, progress, prep):
                 return False
+            progress.reach(step + prep)
             audio = page_audio(page.audio_jobs(), page.seconds)
             writer = Mp4Writer(path, out_w, out_h, VIDEO_FPS, audio)
             for i in range(page.frames):
@@ -111,11 +170,10 @@ class ExportMixin:
                 ptr = rgba.constBits()
                 ptr.setsize(rgba.sizeInBytes())
                 writer.add_frame(bytes(ptr))
-                progress.setValue(step + i)
-                if i % 3 == 0:
-                    QApplication.processEvents()
-                    if progress.wasCanceled():
-                        return None
+                progress.done = max(progress.done, step + prep + (i + 1) * self.VIDEO_FRAME_UNITS)
+                progress.show()
+                if progress.canceled():
+                    return None
             writer.close()
             writer = None
             ok = True
@@ -138,10 +196,14 @@ class ExportMixin:
         self._stop_all_videos()
         self.scene.is_exporting = True
         self._freeze_views(True)
+        # La barra lascia passare gli eventi anche a metà di una pagina: la tela non deve ridisegnarsi
+        # intanto (lo farebbe dagli originali, come un'esportazione)
+        CanvasView.hold_painting(True)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
 
     def _end_export(self):
         self.scene.is_exporting = False
+        CanvasView.hold_painting(False, self.scene)
         self._freeze_views(False)
         IMAGE_CACHE.release_full()
         QApplication.restoreOverrideCursor()
@@ -276,44 +338,58 @@ class ExportMixin:
             QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
     # ---------- Lettura degli originali ----------
-    def _export_progress(self, steps: int) -> QProgressDialog:
-        progress = QProgressDialog("Preparazione delle foto…", "Annulla", 0, steps, self)
-        progress.setWindowTitle("Esportazione")
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-        progress.setMinimumDuration(0)
-        progress.setValue(0)
+    def _export_progress(self, title: str, units: float) -> SmoothProgress:
+        """Barra dell'esportazione (e dell'anteprima): `units` è il peso di tutto il lavoro (vedi SmoothProgress)."""
+        dialog = QProgressDialog("Preparazione delle foto…", "Annulla", 0, 1, self)
+        dialog.setWindowTitle(title)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(0)
+        progress = SmoothProgress(dialog, units)
+        dialog.setValue(0)
         QApplication.processEvents()
         return progress
 
-    def _export_photo_count(self) -> int:
-        return len({p.image_path for p in self.get_canvas_photos() if not p.is_missing and not isinstance(p, VideoItem)})
+    @staticmethod
+    def _finish_progress(progress: SmoothProgress):
+        progress.dialog.setValue(progress.dialog.maximum())  # Il massimo la chiude
 
-    def _prefetch_originals(self, scale: float, progress: QProgressDialog, photos: Optional[list] = None) -> bool:
+    def _export_sides(self, scale: float, photos: Optional[list] = None) -> Dict[str, int]:
         """
-        Legge in parallelo gli originali delle foto sulla tela (o solo di `photos`), ognuno solo grande
-        quanto serve all'uscita (un passo della barra per foto). False se l'utente annulla.
+        Originali da leggere per le foto sulla tela (o solo per `photos`): {percorso: lato lungo},
+        ognuno solo grande quanto serve all'uscita.
         """
-        sides = {}
+        sides: Dict[str, int] = {}
         for p in (self.get_canvas_photos() if photos is None else photos):
             if isinstance(p, VideoItem):
                 continue  # Il fotogramma si legge al momento del disegno
             side = p.export_side(scale * 1.001)  # Un filo più grande: il disegno lo trova già pronto
             if side is not None:
                 sides[p.image_path] = max(side, sides.get(p.image_path, 0))
+        return sides
+
+    def _prefetch_originals(self, sides: Dict[str, int], progress: SmoothProgress) -> bool:
+        """
+        Legge in parallelo gli originali (vedi _export_sides). La barra avanza a ogni lettura finita e la
+        finestra resta viva anche mentre si aspetta la prossima. False se l'utente annulla.
+        """
         pool = ThreadPoolExecutor(max_workers=max(1, min(8, (os.cpu_count() or 2) - 1)),
                                   thread_name_prefix="esportazione")
-        futures = {pool.submit(ImageCache.decode_full, path, side): (path, side) for path, side in sides.items()}
+        pending = {pool.submit(ImageCache.decode_full, path, side): (path, side) for path, side in sides.items()}
+        total, done = len(pending), 0
         try:
-            for done, future in enumerate(as_completed(futures), 1):
-                path, side = futures[future]
-                try:
-                    IMAGE_CACHE.store_full(path, side, future.result())
-                except Exception:
-                    pass  # Il disegno riproverà da solo (o userà l'anteprima)
-                progress.setValue(done)
-                progress.setLabelText(f"Preparazione delle foto…  ({done} di {len(futures)})")
-                QApplication.processEvents()
-                if progress.wasCanceled():
+            while pending:
+                finished, _ = wait(list(pending), timeout=0.03, return_when=FIRST_COMPLETED)
+                for future in finished:
+                    path, side = pending.pop(future)
+                    try:
+                        IMAGE_CACHE.store_full(path, side, future.result())
+                    except Exception:
+                        pass  # Il disegno riproverà da solo (o userà l'anteprima)
+                    done += 1
+                    progress.done += SmoothProgress.READ
+                progress.label(f"Preparazione delle foto…  ({done} di {total})")
+                progress.show(force=True)
+                if progress.canceled():
                     return False
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
@@ -372,25 +448,26 @@ class ExportMixin:
         if not self._confirm_replace([path]):
             return
 
-        n_photos = self._export_photo_count()
-        progress = self._export_progress(n_photos + 2)
+        sides = self._export_sides(scale)
+        read_units = SmoothProgress.READ * len(sides)
+        paint_units = self._paint_units(canvas)
+        progress = self._export_progress("Esportazione", read_units + paint_units
+                                         + SmoothProgress.save_units(out_w * out_h, ext))
         img, ok, canceled = None, False, False
         self._begin_export()
         try:
-            if not self._prefetch_originals(scale, progress):
+            if not self._prefetch_originals(sides, progress):
                 canceled = True
             else:
-                progress.setLabelText(f"Composizione del collage ({out_w}×{out_h} px)…")
-                progress.setValue(n_photos)
-                QApplication.processEvents()
-                img = self._render_region(canvas, out_w, out_h)
+                progress.label(f"Composizione del collage ({out_w}×{out_h} px)…")
+                progress.show(force=True)
+                img = self._render_moving(lambda: self._render_region(canvas, out_w, out_h), progress, paint_units)
+                progress.reach(read_units + paint_units)
                 if img is not None:
-                    progress.setLabelText("Salvataggio del file…")
-                    progress.setValue(n_photos + 1)
-                    QApplication.processEvents()
-                    ok = self._save_image(img, path)
+                    progress.label("Salvataggio del file…")
+                    ok = self._save_image_moving(img, path, progress)
         finally:
-            progress.setValue(n_photos + 2)
+            self._finish_progress(progress)
             self._end_export()
 
         if canceled:
@@ -427,29 +504,35 @@ class ExportMixin:
         out_w = int(fw * scale)
         out_h = int(fh * scale)
 
-        n_photos = self._export_photo_count()
-        total = n_photos + sum(video_frames.get(k, 1) for k in pages)
-        progress = self._export_progress(total)
+        # Solo gli originali che il disegno delle pagine scelte userà: esportandone una non si leggono tutte
+        # le foto del progetto, ma nemmeno ne manca una (si leggerebbe durante il disegno, una alla volta)
+        photos = list({id(it): it for k in pages for it in self._painted_photos(QRectF(k * fw, 0, fw, fh))}.values())
+        sides = self._export_sides(scale, photos)
+        # Peso di ogni pagina: le foto da disegnare e il file da salvare, o i fotogrammi del video
+        save_units = SmoothProgress.save_units(out_w * out_h, ext)
+        page_units = {k: self._page_paint_units(k) + (video_frames[k] * self.VIDEO_FRAME_UNITS if k in video_frames
+                                                      else save_units) for k in pages}
+        progress = self._export_progress("Esportazione", SmoothProgress.READ * len(sides) + sum(page_units.values()))
         saved_files: List[str] = []
         failed: List[str] = []
         canceled = False
         self._begin_export()
         try:
-            if not self._prefetch_originals(scale, progress):
+            if not self._prefetch_originals(sides, progress):
                 canceled = True
             else:
-                step = n_photos
+                step = progress.done
                 for i, (k, file_path) in enumerate(zip(pages, file_paths)):
-                    progress.setValue(step)
-                    progress.setLabelText(f"Pagina {k + 1} ({i + 1} di {num_frames})"
-                                          + ("  ·  video MP4…" if k in video_frames else "…"))
-                    QApplication.processEvents()
-                    if progress.wasCanceled():
+                    progress.reach(step)
+                    progress.label(f"Pagina {k + 1} ({i + 1} di {num_frames})"
+                                   + ("  ·  video MP4…" if k in video_frames else "…"))
+                    progress.show(force=True)
+                    if progress.canceled():
                         canceled = True
                         break
                     if k in video_frames:
                         result = self._export_video_page(k, file_path, progress, step)
-                        step += video_frames[k]
+                        step += page_units[k]
                         if result is None:
                             canceled = True
                             break
@@ -458,14 +541,16 @@ class ExportMixin:
                         else:
                             failed.append(os.path.basename(file_path))
                         continue
-                    step += 1
-                    img = self._render_region(QRectF(k * fw, 0, fw, fh), out_w, out_h)
-                    if img is not None and self._save_image(img, file_path):
+                    img = self._render_moving(lambda: self._render_region(QRectF(k * fw, 0, fw, fh), out_w, out_h),
+                                              progress, page_units[k] - save_units)
+                    progress.reach(step + page_units[k] - save_units)
+                    step += page_units[k]
+                    if img is not None and self._save_image_moving(img, file_path, progress):
                         saved_files.append(file_path)
                     else:
                         failed.append(os.path.basename(file_path))
         finally:
-            progress.setValue(total)
+            self._finish_progress(progress)
             self._end_export()
 
         if canceled and not saved_files:

@@ -103,6 +103,7 @@ class CollageScene(QGraphicsScene):
         self.show_guides = True
         self.is_reel = False             # Progetto reel: sulle pagine 9:16 la guida mostra la zona sicura
         self.is_exporting = False
+        self.paint_tick = None           # Esportazione: chiamata dopo ogni foto disegnata (barra di avanzamento)
         # Pagine video disegnate a strati (MP4 e anteprima): sfondo e numeri di pagina solo dove servono.
         # Valgono solo per un attimo, dentro _render_layer
         self.skip_background = False

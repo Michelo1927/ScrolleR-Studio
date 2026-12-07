@@ -74,7 +74,13 @@ def load_pil_srgb(path: str, max_side: Optional[int] = None, exact: bool = True)
     Per un video è il primo fotogramma (anteprima, miniatura, proporzioni).
     """
     if is_video(path):
-        from scrollr.video import grab_frame
+        from scrollr.video import grab_frame, video_info
+        try:
+            # Già che il file è aperto in questo thread: durata e dimensioni restano in cache, e la tela
+            # non le legge poi nel thread principale (apertura di un progetto)
+            video_info(path)
+        except Exception:
+            pass
         return grab_frame(path, 0.0, max_side)
     with Image.open(path) as src:
         w, h = src.size
