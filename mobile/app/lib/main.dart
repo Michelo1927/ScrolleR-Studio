@@ -11,6 +11,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'export/preferenze.dart';
+import 'home/avvio_animato.dart';
 import 'home/home.dart';
 import 'home/scambio_ui.dart';
 import 'l10n/app_localizations.dart';
@@ -80,17 +81,24 @@ Future<void> main() async {
           (indirizzo) => scaricaTestoDaRete(indirizzo, versione: versione),
         ),
       ],
-      child: const ScrollerStudioApp(),
+      child: const ScrollerStudioApp(animazioneAvvio: true),
     ),
   );
 }
 
 /// Radice dell'app: tema scuro unico, testi in italiano (principale) e inglese.
 class ScrollerStudioApp extends StatelessWidget {
-  const ScrollerStudioApp({super.key, this.lingua});
+  const ScrollerStudioApp({
+    super.key,
+    this.lingua,
+    this.animazioneAvvio = false,
+  });
 
   /// Lingua forzata (per le prove); `null` segue quella del telefono.
   final Locale? lingua;
+
+  /// Mostra l'animazione d'avvio sopra la Home (solo nell'app vera: le prove partono già dalla Home).
+  final bool animazioneAvvio;
 
   @override
   Widget build(BuildContext context) {
@@ -112,9 +120,11 @@ class ScrollerStudioApp extends StatelessWidget {
           child: child!,
         );
         // «Riduci animazioni» del sistema: anche i cambi di schermata diventano istantanei (piano §4.7)
-        return MediaQuery.disableAnimationsOf(context)
+        final app = MediaQuery.disableAnimationsOf(context)
             ? Theme(data: temaSenzaMovimento(Theme.of(context)), child: testo)
             : testo;
+        // L'animazione d'avvio sta sopra tutte le schermate (anche un progetto aperto con «Apri con»)
+        return animazioneAvvio ? AvvioAnimato(child: app) : app;
       },
       home: const AscoltaFileRicevuti(child: HomePage()),
     );

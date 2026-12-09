@@ -70,6 +70,10 @@ abstract final class ColoriScrl {
   /// dall'accento.
   static const Color bianco = Color(0xFFFFFFFF);
 
+  /// Blu del logo, lo stesso dell'icona dell'app (`THEME["accent"]` del desktop). Solo per l'inizio dell'animazione
+  /// d'avvio, che poi passa ad [accento]: non è un accento dell'interfaccia.
+  static const Color logo = Color(0xFF2680EB);
+
   /// Guide di centro.
   static const Color guida = Color(0xFF29D5F5);
 
