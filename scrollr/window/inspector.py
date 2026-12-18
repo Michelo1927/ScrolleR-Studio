@@ -331,11 +331,11 @@ class InspectorMixin:
         current = dict(NEUTRAL_ADJUST, **item.adjust)
         for key, button in self.preset_buttons.items():
             button.setChecked(preset_adjust(key) == current)
-        source = (item.image_path, item.pixmap.cacheKey())
+        pm = item.color_source_pixmap()  # Per un video: la copertina
+        source = (item.image_path, pm.cacheKey())
         if getattr(self, "_preset_thumbs_for", None) == source:
             return
         self._preset_thumbs_for = source
-        pm = item.pixmap
         if pm.isNull():
             for button in self.preset_buttons.values():
                 button.setIcon(QIcon())

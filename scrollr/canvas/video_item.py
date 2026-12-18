@@ -1,6 +1,7 @@
 """
 Video sulla tela: si comporta come una foto (riquadro, ritaglio, bordi, ombra, aggancio), mostra la
-copertina e si può riprodurre (senza audio) per vedere il taglio. Le regolazioni colore non valgono.
+copertina e si può riprodurre (senza audio) per vedere il taglio. Le regolazioni colore valgono per
+ogni fotogramma (tela, riproduzione ed esportazione), calcolate sulla copertina.
 """
 from typing import Optional, Tuple
 
@@ -10,7 +11,9 @@ from PyQt6.QtWidgets import QGraphicsItem
 from PIL import Image
 
 from scrollr.canvas.photo_item import PhotoItem
-from scrollr.imaging import IMAGE_CACHE, NEUTRAL_ADJUST, pil_to_qimage
+from scrollr.imaging import (
+    IMAGE_CACHE, PIXEL_ADJUST, adjustments_active, apply_adjustments, contrast_mean_of, pil_to_qimage, qimage_to_pil,
+)
 from scrollr.theme import ui_font
 from scrollr.video import FrameReader, grab_frame, video_info
 
@@ -27,6 +30,7 @@ def format_time(seconds: float) -> str:
 class VideoItem(PhotoItem):
     playing_changed = pyqtSignal(object)  # Riproduzione sulla tela avviata o fermata
     PLAY_SIDE = 960                       # Fotogrammi della riproduzione: leggeri, bastano per guardare
+    PLAY_COLOR_SIDE = 600                 # ... e più piccoli ancora se vanno regolati i colori (fluidità)
     EXPORT_RESAMPLE = Image.Resampling.BILINEAR  # Un fotogramma alla volta: conta la velocità
     MISSING_LABEL = "Video mancante"
     SUPPORTS_CUTOUT = False  # La sagoma vale solo per le foto
@@ -38,6 +42,8 @@ class VideoItem(PhotoItem):
         self.muted = False                     # Audio tolto dall'MP4 esportato
         self.poster = 0.0                      # Copertina: secondo mostrato sulla tela e nel collage intero
         self._poster_cache: Optional[Tuple[float, QPixmap]] = None
+        self._color_cache: Optional[Tuple[tuple, QPixmap]] = None   # Copertina con i colori regolati
+        self._mean_cache: Optional[Tuple[tuple, int]] = None        # Grigio medio della copertina (contrasto)
         self._export_poster: Optional[Tuple[tuple, Image.Image]] = None
         self._export_frame: Optional[Image.Image] = None
         self._reader: Optional[FrameReader] = None
@@ -63,15 +69,6 @@ class VideoItem(PhotoItem):
     def has_audio(self) -> bool:
         return bool(self._info()["audio"])
 
-    # Le regolazioni colore non valgono per i video: restano sempre neutre
-    @property
-    def adjust(self) -> dict:
-        return dict(NEUTRAL_ADJUST)
-
-    @adjust.setter
-    def adjust(self, value):
-        pass
-
     # ---------- Taglio ----------
     def clip_end(self) -> float:
         end = self.trim_end if self.trim_end is not None else self.duration
@@ -91,10 +88,17 @@ class VideoItem(PhotoItem):
             end = max(start + 0.1, float(end))
             if dur is not None and end >= dur - 0.05:
                 end = None  # Fino alla fine
+        # La copertina che stava sull'inizio lo segue; in ogni caso resta dentro la parte usata
+        follows = abs(self.poster - self.trim_start) < 0.05
         self.trim_start, self.trim_end = start, end
+        self.poster = self.clamp_poster(start if follows else self.poster)
         if self.is_playing:
             self._clock.restart()
         self.update()
+
+    def clamp_poster(self, seconds: float) -> float:
+        """Secondo della copertina riportato dentro la parte usata (tra Inizio e l'ultimo decimo prima della Fine)."""
+        return max(self.trim_start, min(float(seconds), self.clip_end() - 0.1))
 
     def limit_clip(self, max_len: float, keep_end: bool = False) -> bool:
         """
@@ -123,13 +127,12 @@ class VideoItem(PhotoItem):
         end = s.get("trim_end")
         self.set_trim(s.get("trim_start", 0.0), None if end is None else end)
         self.muted = bool(s.get("muted", False))
-        self.poster = max(0.0, float(s.get("poster", 0.0)))
+        self.poster = self.clamp_poster(s.get("poster", 0.0))
         self.update()
 
     # ---------- Disegno ----------
-    def display_pixmap(self, sharp: bool = False) -> QPixmap:
-        if self._live is not None:
-            return self._live
+    def _poster_pixmap(self) -> QPixmap:
+        """Fotogramma della copertina, senza regolazioni."""
         if self.poster <= 0.01 or self.is_missing:
             return self.pixmap
         if self._poster_cache is None or self._poster_cache[0] != self.poster:
@@ -141,8 +144,65 @@ class VideoItem(PhotoItem):
             self._poster_cache = (self.poster, pm)
         return self._poster_cache[1]
 
+    def display_pixmap(self, sharp: bool = False) -> QPixmap:
+        return self._adjusted_pixmap(sharp)
+
+    def _adjusted_pixmap(self, sharp: bool = False) -> QPixmap:
+        """
+        In riproduzione il fotogramma del momento (già regolato in _tick), altrimenti la copertina con
+        le regolazioni colore. Mentre si trascina uno slider dei colori si calcolano su una copia piccola.
+        """
+        if self._live is not None:
+            return self._live
+        base = self._poster_pixmap()
+        if base.isNull() or not adjustments_active(self.adjust) or self._showing_original():
+            return base
+        draft = PhotoItem.draft_adjust
+        key = (base.cacheKey(), draft, tuple((k, self.adjust.get(k)) for k in PIXEL_ADJUST))
+        if self._color_cache is None or self._color_cache[0] != key:
+            small = base
+            if draft and max(base.width(), base.height()) > self.DRAFT_SIDE:
+                small = base.scaled(self.DRAFT_SIDE, self.DRAFT_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
+                                    Qt.TransformationMode.FastTransformation)
+            out = QPixmap.fromImage(pil_to_qimage(self._apply_colors(qimage_to_pil(small.toImage()))))
+            if out.size() != base.size():
+                out = out.scaled(base.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+            self._color_cache = (key, out)
+        return self._color_cache[1]
+
+    def _apply_colors(self, img: Image.Image, playback: bool = False) -> Image.Image:
+        """
+        Regolazioni colore su un fotogramma intero (copertina o riproduzione). In riproduzione sulla tela
+        niente nitidezza: da sola costa più di tutto il resto e il video scatterebbe (nell'MP4 c'è).
+        """
+        adj = self.adjust
+        if playback:
+            adj = dict(adj, sharpness=0)
+        return apply_adjustments(img, adj, detail_scale=img.width / 1000.0, auto_lut=self.auto_lut(),
+                                 contrast_mean=self.contrast_mean())
+
+    # ---------- Colori: calcolati sulla copertina e uguali per tutti i fotogrammi ----------
+    def color_source_pixmap(self) -> QPixmap:
+        return self._poster_pixmap()
+
+    def contrast_mean(self) -> Optional[int]:
+        """
+        Il contrasto si allarga attorno al grigio medio della copertina, lo stesso per ogni fotogramma:
+        con la media di ciascuno la luminosità «pulserebbe» quando la scena cambia.
+        """
+        if not self.adjust.get("contrast"):
+            return None
+        pm = self.color_source_pixmap()
+        if pm.isNull():
+            return None
+        key = (pm.cacheKey(), bool(self.adjust.get("auto")), self.adjust.get("brightness", 0))
+        if self._mean_cache is None or self._mean_cache[0] != key:
+            self._mean_cache = (key, contrast_mean_of(qimage_to_pil(pm.toImage()), self.adjust, self.auto_lut()))
+        return self._mean_cache[1]
+
     def needs_adjusted(self) -> bool:
-        return False  # Un video mostra il fotogramma o la riproduzione, non l'anteprima regolata
+        return False  # La copertina regolata si calcola al primo disegno (non è l'anteprima del file)
 
     def _needs_sharp(self, painter: QPainter) -> bool:
         return False  # Niente versione nitida: per lo zoom basta l'anteprima del fotogramma
@@ -240,7 +300,9 @@ class VideoItem(PhotoItem):
         if self.is_playing or self.is_missing:
             return
         try:
-            self._reader = FrameReader(self.image_path, self.PLAY_SIDE)
+            # Con i colori da regolare i fotogrammi si leggono più piccoli (li riduce il decoder, veloce)
+            side = self.PLAY_COLOR_SIDE if adjustments_active(self.adjust) else self.PLAY_SIDE
+            self._reader = FrameReader(self.image_path, side)
         except Exception:
             self._reader = None
             return
@@ -277,6 +339,8 @@ class VideoItem(PhotoItem):
             return
         if img is not None and img is not self._live_src:
             self._live_src = img
+            if adjustments_active(self.adjust) and not self._showing_original():
+                img = self._apply_colors(img, playback=True)
             self._live = QPixmap.fromImage(pil_to_qimage(img))
             self.update()
         self.notify_captions()

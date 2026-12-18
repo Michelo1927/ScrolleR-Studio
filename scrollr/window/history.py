@@ -365,7 +365,7 @@ class HistoryMixin:
         if diff & {"text"}:
             return "Testo modificato"
         if diff & {"adjust"}:
-            return "Colori della foto"
+            return "Colori del video" if changed[0][2].get("kind") == "video" else "Colori della foto"
         if diff & {"trim_start", "trim_end"}:
             return "Taglio del video"
         if diff & {"poster"}:

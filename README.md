@@ -80,7 +80,10 @@ show it. The panel is as tall as the open tab, so it scrolls only when that tab 
 also be typed: click the number, type, press Enter. Colour sliders stay smooth while dragged (the preview is worked out
 on a small copy of the photo and redone at full quality on release). In the Colour and Style tabs, **Apply to…**
 copies the settings to the photos of the same page or to every photo in the project, colour and style separately.
-A selected video gets a **Video** tab (start, end, cover frame, audio, subtitles) in place of Colour.
+A selected video gets an extra **Video** tab: a strip of its frames where you drag the edges to trim it and click
+a frame to make it the cover (the still shown before the video plays), plus audio and subtitles. The Colour tab
+works on videos too: the adjustments apply to every frame on the canvas, in playback and in the exported MP4
+(auto levels and contrast are worked out once on the cover frame, so they do not flicker from frame to frame).
 
 The library can follow a **folder**: *Folder…* next to *Add photos* links one, the library shows all its photos and
 videos (not those in subfolders) in the order they arrived, and files added to the folder later appear by themselves,
@@ -189,6 +192,7 @@ scrollr/
   shapes.py             graphic shapes: list and geometry (used by the canvas and the icons)
   imaging.py            photo loading (EXIF, ICC → sRGB), color adjustments, cache
   video.py              videos with PyAV: info, frames, audio, MP4 writing
+  video_timeline.py     strip of a video's frames in the Video tab: trim handles and cover frame
   widgets.py            ToggleSwitch, DropZone, library delegate, the bar that follows the selection
   dialogs.py            new project formats, carousel preview, page order, Export window, background dialog
   start_dialog.py       start window at launch: recent projects with thumbnails, new project, open project
@@ -198,7 +202,7 @@ scrollr/
   cutout.py             cut-out shapes: masks with a soft edge, tight crop, point simplification
   canvas/
     photo_item.py       photos on the canvas (crop, cut-out, inner zoom, borders, sticker outline, snapping)
-    video_item.py       videos on the canvas: a photo item with trim, cover frame, mute and playback
+    video_item.py       videos on the canvas: a photo item with trim, cover frame, colours, mute and playback
     text_item.py        text boxes
     caption_item.py     subtitles of a video: a text item whose phrase changes with the video's time
     shape_item.py       shapes, lines and arrows (resize handles, rotate handle, endpoints)

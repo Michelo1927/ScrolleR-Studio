@@ -9,7 +9,7 @@ from typing import Dict, List, Optional
 
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage
-from PIL import Image, ImageOps, ImageCms, ImageEnhance, ImageFilter
+from PIL import Image, ImageOps, ImageCms, ImageEnhance, ImageFilter, ImageStat
 
 from scrollr.config import MEDIA_EXTS, is_video
 
@@ -193,6 +193,17 @@ def auto_levels_lut(img: Image.Image) -> List[int]:
     return lut
 
 
+def contrast_mean_of(img: Image.Image, adj: dict, auto_lut: Optional[List[int]] = None) -> int:
+    """Grigio medio che ImageEnhance.Contrast userebbe su `img` (dopo automatico e luminosità, come in apply_adjustments)."""
+    rgb = img.convert("RGB")
+    rgb.thumbnail((400, 400))
+    if adj.get("auto"):
+        rgb = rgb.point(auto_lut if auto_lut else auto_levels_lut(rgb))
+    if adj.get("brightness"):
+        rgb = ImageEnhance.Brightness(rgb).enhance(1.0 + adj["brightness"] / 100.0)
+    return int(ImageStat.Stat(rgb.convert("L")).mean[0] + 0.5)
+
+
 def _tone_lut(adj: dict) -> Optional[List[int]]:
     """Ombre, luci, sbiadito, calore e tinta in un'unica tabella per canale (un solo passaggio sui pixel)."""
     shadows = adj.get("shadows", 0) / 100.0
@@ -215,11 +226,13 @@ def _tone_lut(adj: dict) -> Optional[List[int]]:
 
 
 def apply_adjustments(img: Image.Image, adj: dict, detail_scale: Optional[float] = None,
-                      auto_lut: Optional[List[int]] = None) -> Image.Image:
+                      auto_lut: Optional[List[int]] = None, contrast_mean: Optional[int] = None) -> Image.Image:
     """
     Applica le regolazioni che cambiano i pixel. `detail_scale` = larghezza della foto intera in pixel / 1000
     in questa immagine (serve alla nitidezza, che deve risultare uguale in anteprima e in esportazione);
-    `auto_lut` = livelli automatici calcolati sulla foto intera.
+    `auto_lut` = livelli automatici calcolati sulla foto intera; `contrast_mean` = grigio medio attorno a cui
+    si allarga il contrasto (None: quello di questa immagine). Un video lo fissa sulla copertina, così
+    il contrasto non cambia da un fotogramma all'altro.
     """
     if not adjustments_active(adj):
         return img
@@ -230,7 +243,12 @@ def apply_adjustments(img: Image.Image, adj: dict, detail_scale: Optional[float]
     if adj.get("brightness"):
         rgb = ImageEnhance.Brightness(rgb).enhance(1.0 + adj["brightness"] / 100.0)
     if adj.get("contrast"):
-        rgb = ImageEnhance.Contrast(rgb).enhance(1.0 + adj["contrast"] / 100.0)
+        factor = 1.0 + adj["contrast"] / 100.0
+        if contrast_mean is None:
+            rgb = ImageEnhance.Contrast(rgb).enhance(factor)
+        else:
+            # Come ImageEnhance.Contrast, ma attorno a un grigio dato
+            rgb = Image.blend(Image.new("RGB", rgb.size, (contrast_mean,) * 3), rgb, factor)
     if adj.get("bw"):
         rgb = ImageOps.grayscale(rgb).convert("RGB")
     elif adj.get("saturation"):

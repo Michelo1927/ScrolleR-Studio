@@ -8,6 +8,7 @@ from scrollr.canvas.video_item import VideoItem, format_time
 from scrollr.icons import make_icon
 from scrollr.theme import THEME
 from scrollr.video import CAROUSEL_SLIDE_SECONDS, VIDEO_MAX_SECONDS, max_video_seconds
+from scrollr.video_timeline import VideoTimeline
 from scrollr.widgets import ToggleSwitch
 
 
@@ -25,20 +26,16 @@ class VideoMixin:
                                                 self._toggle_video_play, "Riproduci", "SoftButton")
         lay.addWidget(self.btn_video_play)
 
-        def tenths(v: int) -> str:
-            return format_time(v / 10.0)
-
-        self.slider_video_start = self._make_slider(lay, "Inizio", 0, 10, 0, fmt=tenths)
-        self.slider_video_start.setToolTip("Da che punto parte il video nella pagina esportata")
-        self.slider_video_start.valueChanged.connect(lambda v: self._on_video_slider("start", v))
-        self.slider_video_end = self._make_slider(lay, "Fine", 0, 10, 10, fmt=tenths)
-        self.slider_video_end.setToolTip("Dove finisce il video: poi ricomincia da capo se un altro video\n"
-                                         "della stessa pagina dura di più")
-        self.slider_video_end.valueChanged.connect(lambda v: self._on_video_slider("end", v))
-        self.slider_video_poster = self._make_slider(lay, "Copertina", 0, 10, 0, fmt=tenths)
-        self.slider_video_poster.setToolTip("Fotogramma mostrato sulla tela, nelle anteprime\n"
-                                            "e nell'esportazione del collage intero")
-        self.slider_video_poster.valueChanged.connect(lambda v: self._on_video_slider("poster", v))
+        # Taglio e copertina sulla striscia dei fotogrammi
+        lay.addWidget(self._label("Parte usata e copertina"))
+        self.video_timeline = VideoTimeline()
+        self.video_timeline.start_changed.connect(lambda t: self._on_video_slider("start", t))
+        self.video_timeline.end_changed.connect(lambda t: self._on_video_slider("end", t))
+        self.video_timeline.poster_changed.connect(lambda t: self._on_video_slider("poster", t))
+        lay.addWidget(self.video_timeline)
+        hint = self._label("Trascina i bordi per tagliare, clicca su un fotogramma per la copertina", "Hint")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
         self.chk_video_audio = ToggleSwitch("Audio nel video esportato")
         self.chk_video_audio.setToolTip("Con più video sulla stessa pagina, l'audio di quelli accesi si sovrappone")
         self.chk_video_audio.toggled.connect(self._set_video_audio)
@@ -59,29 +56,22 @@ class VideoMixin:
 
     def _sync_video_inspector(self, item):
         """
-        Con un video la scheda Video prende il posto della scheda Colore (che per i video non vale)
-        e si apre appena si passa da una foto a un video; con una foto torna la scheda Colore.
+        Con un video compare la scheda Video, che si apre appena si passa da una foto a un video;
+        con una foto la scheda Video sparisce (e se era aperta si torna alla scheda Foto).
         """
         is_video = isinstance(item, VideoItem)
         tabs = self.photo_tab_bar._group.buttons()
-        tabs[1].setVisible(not is_video)
         tabs[4].setVisible(is_video)
         current = self.photo_tabs.currentIndex()
-        if is_video and (not getattr(self, "_insp_was_video", False) or current == 1):
+        if is_video and not getattr(self, "_insp_was_video", False):
             self.photo_tabs.setCurrentIndex(4)
         elif not is_video and current == 4:
             self.photo_tabs.setCurrentIndex(0)
         self._insp_was_video = is_video
         if not is_video:
             return
-        top = max(1, round(item.duration * 10))
-        for slider, value in ((self.slider_video_start, item.trim_start), (self.slider_video_end, item.clip_end()),
-                              (self.slider_video_poster, item.poster)):
-            slider.blockSignals(True)
-            slider.setRange(0, top)
-            slider.setValue(round(value * 10))
-            slider.blockSignals(False)
-            slider.valueChanged.emit(slider.value())  # Aggiorna il valore mostrato (_updating_inspector è attivo)
+        self.video_timeline.set_video("" if item.is_missing else item.image_path, item.duration,
+                                      item.trim_start, item.clip_end(), item.poster)
         self.chk_video_audio.setEnabled(item.has_audio)
         self.chk_video_audio.setChecked(item.has_audio and not item.muted)
         self._update_video_play_button()
@@ -117,10 +107,10 @@ class VideoMixin:
                     self._updating_inspector = False
         return bool(fixed)
 
-    def _on_video_slider(self, which: str, value: int):
+    def _on_video_slider(self, which: str, seconds: float):
+        """Inizio, Fine o Copertina (in secondi) scelti sulla striscia del video."""
         if self._updating_inspector:
             return
-        seconds = value / 10.0
         videos = self._selected_videos()
         limit = self._video_max_seconds()
         for v in videos:
@@ -132,21 +122,16 @@ class VideoMixin:
                 v.set_trim(v.trim_start, seconds)
                 v.limit_clip(limit, keep_end=True)
             else:
-                v.poster = max(0.0, min(seconds, v.duration))
+                v.poster = v.clamp_poster(seconds)
                 v.update()
-                v.notify_captions()  # Sulla tela i sottotitoli mostrano la frase della copertina
+            v.notify_captions()  # Sulla tela i sottotitoli mostrano la frase della copertina (che segue l'Inizio)
         primary = self._get_primary_selected()
         if isinstance(primary, VideoItem):
-            # Inizio e fine non si incrociano: l'altro cursore segue
-            self._updating_inspector = True
-            try:
-                self.slider_video_start.setValue(round(primary.trim_start * 10))
-                self.slider_video_end.setValue(round(primary.clip_end() * 10))
-            finally:
-                self._updating_inspector = False
+            # Inizio e fine non si incrociano e la copertina resta dentro: la striscia mostra dove sono finiti
+            self.video_timeline.set_values(primary.trim_start, primary.clip_end(), primary.poster)
             self._update_video_info(primary)
-            if which == "poster":
-                self._refresh_selection_thumb()
+            self._refresh_selection_thumb()
+            self._sync_presets(primary)  # Le miniature dei filtri usano la copertina
         self._schedule_commit()
 
     def _set_video_audio(self, on: bool):

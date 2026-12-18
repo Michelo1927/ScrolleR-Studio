@@ -552,7 +552,7 @@ class PanelsMixin:
         lay.addLayout(head)
 
         self.photo_tabs = QStackedWidget()
-        # Con un video la scheda Colore (che non vale per i video) lascia il posto alla scheda Video
+        # La scheda Video c'è solo con un video selezionato
         self.photo_tab_bar = self._seg_tabs([
             ("Foto", "Riempimento, inquadratura, rotazione e specchio"),
             ("Colore", "Luminosità, contrasto, saturazione, calore, bianco e nero"),

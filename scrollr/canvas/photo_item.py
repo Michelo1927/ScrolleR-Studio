@@ -263,11 +263,19 @@ class PhotoItem(QGraphicsObject):
             cached = self._adjusted_cache["draft"] = (key, draft)
         return cached[1]
 
+    def color_source_pixmap(self) -> QPixmap:
+        """Immagine su cui si calcolano livelli automatici e miniature dei filtri (un video usa la copertina)."""
+        return self.pixmap
+
+    def contrast_mean(self) -> Optional[int]:
+        """Grigio fisso attorno a cui allargare il contrasto (None: quello di ogni immagine; vedi VideoItem)."""
+        return None
+
     def auto_lut(self) -> Optional[List[int]]:
         """Livelli automatici calcolati una volta sull'anteprima della foto intera (None se non servono)."""
         if not self.adjust.get("auto"):
             return None
-        pm = self.pixmap
+        pm = self.color_source_pixmap()
         if pm.isNull():
             return None
         if self._auto_lut is None or self._auto_lut[0] != pm.cacheKey():
@@ -1286,7 +1294,8 @@ class PhotoItem(QGraphicsObject):
         resized = self._resample(full, (out_w, out_h), box)
         # Larghezza che avrebbe la foto intera a questa risoluzione: la nitidezza resta come in anteprima
         whole_w = out_h * full.height / max(1e-6, box[3] - box[1]) * full.width / full.height
-        resized = apply_adjustments(resized, self.adjust, detail_scale=whole_w / 1000.0, auto_lut=self.auto_lut())
+        resized = apply_adjustments(resized, self.adjust, detail_scale=whole_w / 1000.0, auto_lut=self.auto_lut(),
+                                    contrast_mean=self.contrast_mean())
         if not self.has_cutout:
             painter.drawImage(visible, pil_to_qimage(resized))
             return None
