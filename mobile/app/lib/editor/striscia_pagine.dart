@@ -40,15 +40,23 @@ class _StrisciaPagineState extends ConsumerState<StrisciaPagine> {
     super.dispose();
   }
 
-  /// Prepara le foto delle pagine non in vista, a bassa risoluzione (quella in vista la prepara la tela, nitida).
+  /// Prepara le foto di tutte le pagine, in piccolo. Quelle grandi della pagina in vista le tiene la tela, che può
+  /// mostrare una modifica non ancora confermata: da qui non si toccano.
   void _prepara() {
     if (!mounted) return;
     final stato = ref.read(editorProvider);
     final s = stato.cronologia.current;
     final risorse = ref.read(sessioneProvider).risorse;
     for (var i = 0; i < s.canvas.numFrames; i++) {
-      if (i == stato.pagina) continue;
-      unawaited(risorse.prepara(s, i, pixelPerUnita: 0.2));
+      unawaited(
+        risorse.prepara(
+          s,
+          i,
+          pixelPerUnita: 0.2,
+          miniatura: true,
+          aggiornaGrandi: i != stato.pagina,
+        ),
+      );
     }
   }
 

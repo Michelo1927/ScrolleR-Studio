@@ -59,12 +59,22 @@ class _PaginaPanoramicaState extends ConsumerState<PaginaPanoramica> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _prepara());
   }
 
-  /// Prepara le foto di tutte le pagine (a bassa risoluzione: sono miniature).
+  /// Lato di una tessera. Un filo in meno, così quelle di una riga ci stanno sempre (errori di arrotondamento).
+  double get _latoTessera {
+    final larghezza = MediaQuery.sizeOf(context).width - 2 * MisureScrl.spazio;
+    return (larghezza - (_colonne - 1) * _spazio) / _colonne - 0.5;
+  }
+
+  /// Prepara le foto di tutte le pagine, in piccolo quanto le tessere.
   void _prepara() {
     if (!mounted) return;
     final s = ref.read(editorProvider).snapshot;
+    final scala =
+        _latoTessera * MediaQuery.devicePixelRatioOf(context) / s.canvas.frameW;
     for (var i = 0; i < s.canvas.numFrames; i++) {
-      unawaited(_s.risorse.prepara(s, i, pixelPerUnita: 0.2));
+      unawaited(
+        _s.risorse.prepara(s, i, pixelPerUnita: scala, miniatura: true),
+      );
     }
   }
 
@@ -159,9 +169,7 @@ class _PaginaPanoramicaState extends ConsumerState<PaginaPanoramica> {
     ref.listen(editorProvider.select((x) => x.cronologia.current), (_, _) {
       _prepara();
     });
-    final larghezza = MediaQuery.sizeOf(context).width - 2 * MisureScrl.spazio;
-    // Un filo in meno, così le tessere di una riga ci stanno sempre (errori di arrotondamento)
-    final lato = (larghezza - (_colonne - 1) * _spazio) / _colonne - 0.5;
+    final lato = _latoTessera;
     final gruppi = c.seamGroups();
     return Scaffold(
       backgroundColor: ColoriScrl.fondo,

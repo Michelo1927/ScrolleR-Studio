@@ -22,7 +22,26 @@ class _Pronta {
 
   /// La foto com'era prima delle regolazioni (per il confronto prima/dopo).
   final ui.Image originale;
-  const _Pronta(this.chiave, this.foto, this.originale);
+
+  /// Regolazioni e copertina con cui è fatta (vedi [RisorsePagina._aspetto]).
+  final String aspetto;
+
+  /// Lato lungo per cui è stata fatta (solo le versioni piccole).
+  final int lato;
+  const _Pronta(
+    this.chiave,
+    this.foto,
+    this.originale, {
+    this.aspetto = '',
+    this.lato = 0,
+  });
+
+  /// Memoria occupata, in byte (l'originale spesso è condiviso con la cache: qui conta comunque).
+  int get byte {
+    final f = foto.immagine, o = originale;
+    final n = f.width * f.height * 4;
+    return identical(f, o) ? n : n + o.width * o.height * 4;
+  }
 }
 
 /// Legge durata e audio di un video (sostituibile nelle prove).
@@ -43,7 +62,25 @@ class RisorsePagina extends ChangeNotifier
   /// Cartella del progetto (per `rel` e `media/`).
   final String cartellaProgetto;
 
-  final Map<int, _Pronta> _foto = {};
+  /// Foto pronte per la pagina in vista e le vicine, dalla meno alla più recente (vedi [_potaFoto]).
+  final LinkedHashMap<int, _Pronta> _foto = LinkedHashMap();
+
+  /// Foto pronte in piccolo, per le miniature di tutte le pagine (striscia, Panoramica, foglio Esporta) e per una
+  /// pagina appena raggiunta finché non è pronta quella nitida.
+  final Map<int, _Pronta> _piccole = {};
+  final Set<int> _piccoleInCorso = {};
+  final Map<int, (PhotoItem, double)> _piccoleInAttesa = {};
+
+  /// Memoria delle foto pronte oltre a quelle delle ultime pagine preparate.
+  static const int limiteFotoByte = 96 * 1024 * 1024;
+
+  /// Foto delle ultime pagine preparate per la tela (pagina → foto, e la scala chiesta): non si liberano.
+  /// Quattro: la pagina in vista, le due vicine e la prima, che serve alla miniatura del progetto.
+  final LinkedHashMap<int, (Set<int>, double)> _ultime = LinkedHashMap();
+  static const int _pagineTenute = 4;
+
+  /// Misure delle versioni piccole (lato lungo, px): si usa la più piccola che basta.
+  static const List<int> latiPiccoli = [320, 480, 720];
   final Set<int> _mancanti = {};
   final Map<String, List<int>> _livelli = {};
   final Map<int, String> _inCorso = {};
@@ -89,7 +126,10 @@ class RisorsePagina extends ChangeNotifier
   set qualitaRidotta(bool v) {
     if (v == _qualitaRidotta) return;
     _qualitaRidotta = v;
-    if (!v) ripristinaQualita?.call();
+    if (!v) {
+      _ridotte.clear(); // Le copie tengono viva anche la foto intera: servono solo mentre il dito si muove
+      ripristinaQualita?.call();
+    }
   }
 
   /// Prima/dopo (`scene.show_original`): finché è acceso tutte le foto si vedono senza filtri e regolazioni.
@@ -105,7 +145,7 @@ class RisorsePagina extends ChangeNotifier
   FotoPronta? foto(PhotoItem p) {
     final f = fotogrammi[p.uid];
     if (f != null) return FotoPronta(f);
-    final pronta = _foto[p.uid];
+    final pronta = _foto[p.uid] ?? _piccole[p.uid];
     if (pronta != null && _mostraOriginale) {
       return FotoPronta(
         pronta.originale,
@@ -231,12 +271,184 @@ class RisorsePagina extends ChangeNotifier
   }
 
   /// Prepara la pagina [k] per lo schermo. [pixelPerUnita] = pixel dello schermo per unità della tela
-  /// (zoom × densità): oltre il 115% dei pixel dell'anteprima si chiede l'alta risoluzione.
-  Future<void> prepara(Snapshot s, int k, {double pixelPerUnita = 1.0}) async {
+  /// (zoom × densità): oltre il 115% dei pixel dell'anteprima si chiede l'alta risoluzione. Con [miniatura] le
+  /// foto restano piccole (vedi [latiPiccoli]): chi mostra tutte le pagine insieme non riempie la memoria. Con
+  /// [aggiornaGrandi] si rifanno anche quelle già pronte in grande che hanno ancora i colori di prima.
+  Future<void> prepara(
+    Snapshot s,
+    int k, {
+    double pixelPerUnita = 1.0,
+    bool miniatura = false,
+    bool aggiornaGrandi = true,
+  }) async {
+    final foto = fotoDellaPagina(s, k);
+    if (miniatura) {
+      await _preparaComuni(s, k);
+      await Future.wait([
+        for (final p in foto) _preparaPiccola(p, pixelPerUnita),
+      ]);
+      if (aggiornaGrandi) {
+        await Future.wait([for (final p in foto) _aggiornaGrande(p)]);
+      }
+      return;
+    }
+    // Segnata subito, prima di aspettare: intanto un'altra pagina non deve liberare queste foto
+    _ultime
+      ..remove(k)
+      ..[k] = ({for (final p in foto) p.uid}, pixelPerUnita);
+    while (_ultime.length > _pagineTenute) {
+      _ultime.remove(_ultime.keys.first);
+    }
     await _preparaComuni(s, k);
-    await Future.wait([
-      for (final p in fotoDellaPagina(s, k)) _preparaFoto(p, pixelPerUnita),
-    ]);
+    await Future.wait([for (final p in foto) _preparaFoto(p, pixelPerUnita)]);
+    _potaFoto(limiteFotoByte);
+  }
+
+  bool _daTenere(int uid) => _ultime.values.any((u) => u.$1.contains(uid));
+
+  /// Una foto pronta in grande con altri colori coprirebbe la miniatura appena fatta: se è di una delle ultime
+  /// pagine si rifà, altrimenti si libera.
+  Future<void> _aggiornaGrande(PhotoItem p) async {
+    final grande = _foto[p.uid];
+    if (_chiuso || grande == null || grande.aspetto == _aspetto(p)) return;
+    for (final (uid, scala) in _ultime.values.toList().reversed) {
+      if (uid.contains(p.uid)) return _preparaFoto(p, scala);
+    }
+    if (!_piccole.containsKey(p.uid)) return;
+    _foto.remove(p.uid);
+    _liberaPronta(grande);
+    _avvisa();
+  }
+
+  /// Libera le foto pronte meno recenti finché non stanno in [limite] byte, mai quelle delle ultime pagine né
+  /// quelle senza una versione piccola da mostrare al loro posto.
+  void _potaFoto(int limite) {
+    var tot = 0;
+    for (final e in _foto.entries) {
+      if (!_daTenere(e.key)) tot += e.value.byte;
+    }
+    for (final uid in _foto.keys.toList()) {
+      if (tot <= limite) break;
+      if (_daTenere(uid) || !_piccole.containsKey(uid)) continue;
+      final p = _foto.remove(uid)!;
+      tot -= p.byte;
+      _liberaPronta(p);
+    }
+  }
+
+  /// Il sistema segnala poca memoria: restano solo le foto delle ultime pagine e le versioni piccole.
+  void alleggerisci() {
+    _ridotte.clear();
+    _potaFoto(0);
+  }
+
+  /// Libera l'immagine colorata di [p], creata qui (quelle della cache non si toccano), con un po' di ritardo:
+  /// la miniatura o un'esportazione in corso potrebbero ancora disegnarla.
+  void _liberaPronta(_Pronta p, [ui.Image? nuova]) {
+    final im = p.foto.immagine;
+    if (identical(im, p.originale) || identical(im, nuova)) return;
+    Timer(const Duration(seconds: 5), im.dispose);
+  }
+
+  /// Ciò che cambia l'aspetto dei pixel di [p]: regolazioni e copertina.
+  static String _aspetto(PhotoItem p) =>
+      '${jsonEncodeStable(p.adjust)}|${p.isVideo ? p.poster : ''}';
+
+  /// Versioni piccole preparate insieme: ognuna passa per l'anteprima intera, tutte insieme riempirebbero la memoria.
+  static const int _piccoleInsieme = 4;
+  int _piccoleAttive = 0;
+  final Queue<Completer<void>> _codaPiccole = Queue();
+
+  Future<void> _preparaPiccola(PhotoItem p, double pixelPerUnita) async {
+    if (!_piccoleInCorso.add(p.uid)) {
+      _piccoleInAttesa[p.uid] = (p, pixelPerUnita); // Conta solo l'ultima
+      return;
+    }
+    if (_piccoleAttive >= _piccoleInsieme) {
+      final turno = Completer<void>();
+      _codaPiccole.add(turno);
+      await turno
+          .future; // Chi finisce passa il posto: _piccoleAttive non cambia
+    } else {
+      _piccoleAttive++;
+    }
+    try {
+      if (!_chiuso) await _faiPiccola(p, pixelPerUnita);
+    } finally {
+      if (_codaPiccole.isEmpty) {
+        _piccoleAttive--;
+      } else {
+        _codaPiccole.removeFirst().complete();
+      }
+      _piccoleInCorso.remove(p.uid);
+      final a = _piccoleInAttesa.remove(p.uid);
+      if (a != null && !_chiuso) await _preparaPiccola(a.$1, a.$2);
+    }
+  }
+
+  Future<void> _faiPiccola(PhotoItem p, double pixelPerUnita) async {
+    final src = sorgenteDi(p, cartellaProgetto);
+    if (p.isVideo && !_infoVideo.containsKey(chiaveMedia(p))) {
+      unawaited(caricaInfoVideo(p));
+    }
+    // Originale sparito e miniatura mai fatta: resta l'anteprima salvata su disco
+    final mini =
+        await cache.carica(src, Dettaglio.miniatura) ??
+        await cache.carica(src, Dettaglio.anteprima);
+    if (mini == null) {
+      if (_mancanti.add(p.uid)) _avvisa();
+      final v = _piccole.remove(p.uid);
+      if (v != null) _liberaPronta(v);
+      return;
+    }
+    _mancanti.remove(p.uid);
+    final aspetto = _aspetto(p);
+    final serve =
+        p.exportSide(
+          mini.immagine.width,
+          mini.immagine.height,
+          pixelPerUnita,
+        ) ??
+        latiPiccoli.first;
+    final lato = latiPiccoli.firstWhere(
+      (l) => l >= serve,
+      orElse: () => latiPiccoli.last,
+    );
+    final chiave = '${src.chiave}|$aspetto|${mini.originaleMancante}';
+    final gia = _piccole[p.uid];
+    if (gia == null || gia.chiave != chiave || gia.lato < lato) {
+      var base = await ridimensiona(mini.immagine, lato);
+      final conCopertina = p.isVideo && p.poster > 0.01;
+      if (conCopertina) {
+        final cop = await _copertina(src, p.poster);
+        if (cop != null) base = await ridimensiona(cop, lato);
+      } else if (lato > latiPiccoli.first) {
+        final ant = await cache.carica(src, Dettaglio.anteprima);
+        if (ant != null) base = await ridimensiona(ant.immagine, lato);
+      }
+      // I livelli automatici si calcolano come per la tela, sull'anteprima della foto intera
+      final ant = adjOn(p.adjust, 'auto') && !_livelli.containsKey(src.chiave)
+          ? await cache.carica(src, Dettaglio.anteprima)
+          : null;
+      final colorata = await _colora(
+        p,
+        src,
+        base,
+        ant?.immagine ?? mini.immagine,
+      );
+      if (_chiuso) {
+        if (!identical(colorata, base)) colorata.dispose();
+        return;
+      }
+      _piccole[p.uid] = _Pronta(
+        chiave,
+        FotoPronta(colorata, originaleMancante: mini.originaleMancante),
+        base,
+        lato: lato,
+      );
+      if (gia != null) _liberaPronta(gia, colorata);
+      _avvisa();
+    }
   }
 
   /// Immagini create per l'esportazione (originali letti grandi e foto colorate): non sono della cache, quindi si
@@ -343,6 +555,7 @@ class RisorsePagina extends ChangeNotifier
     if (ant == null) {
       if (_mancanti.add(p.uid)) _avvisa();
       _foto.remove(p.uid);
+      _piccole.remove(p.uid);
       return;
     }
     _mancanti.remove(p.uid);
@@ -372,7 +585,9 @@ class RisorsePagina extends ChangeNotifier
     }
     final chiave =
         '${identityHashCode(base)}|${jsonEncodeStable(p.adjust)}|${ant.originaleMancante}';
-    if (_foto[p.uid]?.chiave == chiave || _inCorso[p.uid] == chiave) return;
+    final uguale = _foto.remove(p.uid);
+    if (uguale != null) _foto[p.uid] = uguale; // Torna la più recente
+    if (uguale?.chiave == chiave || _inCorso[p.uid] == chiave) return;
     if (_inCorso.containsKey(p.uid)) {
       _inAttesa[p.uid] = (p, pixelPerUnita);
       return;
@@ -384,21 +599,15 @@ class RisorsePagina extends ChangeNotifier
         if (!identical(colorata, base)) colorata.dispose();
         return;
       }
-      final vecchia = _foto[p.uid];
+      final vecchia = _foto.remove(p.uid);
       _foto[p.uid] = _Pronta(
         chiave,
         FotoPronta(colorata, originaleMancante: ant.originaleMancante),
         base,
+        aspetto: _aspetto(p),
       );
       _avvisa();
-      // L'immagine colorata di prima non serve più (quelle della cache non si toccano)
-      // (con un po' di ritardo: la miniatura o un'esportazione in corso potrebbero ancora disegnarla)
-      if (vecchia != null &&
-          !identical(vecchia.foto.immagine, vecchia.originale) &&
-          !identical(vecchia.foto.immagine, colorata)) {
-        final daLiberare = vecchia.foto.immagine;
-        Timer(const Duration(seconds: 5), daLiberare.dispose);
-      }
+      if (vecchia != null) _liberaPronta(vecchia, colorata);
     } finally {
       _inCorso.remove(p.uid);
       final a = _inAttesa.remove(p.uid);
@@ -433,7 +642,10 @@ class RisorsePagina extends ChangeNotifier
   void _potaCopertine() {
     if (_copertine.length <= copertineMassime) return;
     final inUso = <ui.Image>{
-      for (final p in _foto.values) ...[p.foto.immagine, p.originale],
+      for (final p in [..._foto.values, ..._piccole.values]) ...[
+        p.foto.immagine,
+        p.originale,
+      ],
     };
     for (final k in _copertine.keys.toList()) {
       if (_copertine.length <= copertineMassime) break;

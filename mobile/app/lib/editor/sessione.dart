@@ -150,13 +150,16 @@ class SessioneEditor {
     return voci.values.toList();
   }
 
-  /// Scrive il progetto su disco (atomico). Le richieste si mettono in coda una dopo l'altra.
+  /// Scrive il progetto su disco (atomico). Le richieste si mettono in coda una dopo l'altra. Se una fallisce
+  /// (disco pieno…) l'errore arriva a chi l'ha chiesta, ma la coda va avanti: la prossima riprova.
   Future<void> salva(Snapshot s, List<LibraryEntry> libreria) {
     final file = ProjectFile(snapshot: s, library: libreria, extra: extraFile);
     final dati = DatiAccessori(nome: nome, misure: {...misure});
-    return _codaSalvataggio = _codaSalvataggio.then(
+    final scritto = _codaSalvataggio.then(
       (_) => archivio.salva(cartella, file, dati),
     );
+    _codaSalvataggio = scritto.then((_) {}, onError: (_) {});
+    return scritto;
   }
 
   /// Rigenera la miniatura della Home (prima pagina), a bassa priorità e al massimo ogni 10 secondi.
@@ -202,7 +205,10 @@ class SessioneEditor {
   }
 
   /// Il sistema segnala poca memoria: restano solo le immagini che si possono ricaricare dal disco.
-  void memoriaScarsa() => cache.svuota();
+  void memoriaScarsa() {
+    cache.svuota();
+    risorse.alleggerisci();
+  }
 
   Future<void> chiudi() async {
     _chiusa = true;

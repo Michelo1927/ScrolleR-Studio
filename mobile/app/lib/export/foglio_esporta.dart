@@ -328,7 +328,18 @@ class _FoglioEsportaState extends ConsumerState<FoglioEsporta> {
       ref.read(editorProvider.notifier).fermaTuttiVideo();
       // Le miniature: foto a bassa risoluzione, come nella Panoramica
       for (var i = 0; i < n; i++) {
-        unawaited(_s.risorse.prepara(_documento, i, pixelPerUnita: 0.2));
+        unawaited(
+          _s.risorse.prepara(
+            _documento,
+            i,
+            // Miniature larghe al massimo 140 (vedi _pagine)
+            pixelPerUnita:
+                140 *
+                MediaQuery.devicePixelRatioOf(context) /
+                _documento.canvas.frameW,
+            miniatura: true,
+          ),
+        );
       }
     });
   }

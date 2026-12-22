@@ -89,7 +89,8 @@ class ScrittoreMp4(
         }
         val img = video.getInputImage(i) ?: throw IllegalStateException("Il codificatore non accetta immagini YUV")
         try {
-            scriviYuv(rgba, img)
+            val (y, u, v) = img.planes.map { Piano(it.buffer, it.rowStride, it.pixelStride) }
+            Conversione.yuvDaRgba(rgba, larghezza, altezza, y, u, v)
         } finally {
             img.close()
         }
@@ -98,65 +99,6 @@ class ScrittoreMp4(
         fotogrammi++
         scriviAudioFinoA(fotogrammi.toDouble() / fps, false)
         svuota(false)
-    }
-
-    /** RGBA → YUV 4:2:0 BT.709 a gamma limitata, sui piani dell'immagine del codificatore (I420 o NV12). */
-    private fun scriviYuv(rgba: ByteArray, img: android.media.Image) {
-        val w = larghezza
-        val h = altezza
-        val pY = img.planes[0]
-        val pU = img.planes[1]
-        val pV = img.planes[2]
-        val bY = pY.buffer
-        val riga = ByteArray(w)
-        for (y in 0 until h) {
-            var s = y * w * 4
-            for (x in 0 until w) {
-                val r = rgba[s].toInt() and 0xFF
-                val g = rgba[s + 1].toInt() and 0xFF
-                val b = rgba[s + 2].toInt() and 0xFF
-                riga[x] = (((47 * r + 157 * g + 16 * b + 128) shr 8) + 16).toByte()
-                s += 4
-            }
-            bY.position(y * pY.rowStride)
-            bY.put(riga, 0, w)
-        }
-        val cw = w / 2
-        val ch = h / 2
-        val rigaU = ByteArray(cw)
-        val rigaV = ByteArray(cw)
-        val bU = pU.buffer
-        val bV = pV.buffer
-        for (cy in 0 until ch) {
-            for (cx in 0 until cw) {
-                // Media del blocco 2×2
-                var r = 0
-                var g = 0
-                var b = 0
-                for (dy in 0..1) for (dx in 0..1) {
-                    val s = ((cy * 2 + dy) * w + cx * 2 + dx) * 4
-                    r += rgba[s].toInt() and 0xFF
-                    g += rgba[s + 1].toInt() and 0xFF
-                    b += rgba[s + 2].toInt() and 0xFF
-                }
-                r = (r + 2) shr 2
-                g = (g + 2) shr 2
-                b = (b + 2) shr 2
-                rigaU[cx] = (((-26 * r - 87 * g + 112 * b + 128) shr 8) + 128).toByte()
-                rigaV[cx] = (((112 * r - 102 * g - 10 * b + 128) shr 8) + 128).toByte()
-            }
-            scriviRigaCroma(bU, cy * pU.rowStride, pU.pixelStride, rigaU)
-            scriviRigaCroma(bV, cy * pV.rowStride, pV.pixelStride, rigaV)
-        }
-    }
-
-    private fun scriviRigaCroma(buf: ByteBuffer, inizio: Int, passo: Int, riga: ByteArray) {
-        if (passo == 1) {
-            buf.position(inizio)
-            buf.put(riga)
-        } else {
-            for (x in riga.indices) buf.put(inizio + x * passo, riga[x])
-        }
     }
 
     /** Passa al codificatore l'audio fino a [secondi]; con [finale] anche la fine del flusso. */
