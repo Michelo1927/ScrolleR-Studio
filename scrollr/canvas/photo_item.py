@@ -4,7 +4,7 @@ import os
 import random
 from typing import Callable, Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import Qt, QLineF, QRectF, QPointF, pyqtSignal
+from PyQt6.QtCore import Qt, QLineF, QPoint, QRectF, QPointF, pyqtSignal
 from PyQt6.QtGui import (
     QPixmap, QPainter, QPen, QColor, QBrush, QPainterPath, QCursor, QTransform, QImage, QRadialGradient,
     QLinearGradient, QFont, QFontMetricsF, QPainterPathStroker, QPolygonF
@@ -12,7 +12,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QGraphicsObject, QGraphicsItem
 from PIL import Image, ImageFilter
 
-from scrollr.canvas.snap import snap_selection
+from scrollr.canvas.snap import is_drag, snap_selection
 from scrollr.cutout import (
     DEFAULT_SOFT, Points, apply_mask, bounding_crop, clean_cutout, clean_soft, cut_image, gray_qimage_to_pil,
     mask_image
@@ -160,6 +160,8 @@ class PhotoItem(QGraphicsObject):
         self._resize_start = (1.0, 1.0, 1.0)  # Larghezza, altezza e stiramento all'inizio del trascinamento
         self._panning_inner = False
         self._dragging = False
+        self._press_screen = QPoint()  # Dove è stato premuto il mouse, sullo schermo
+        self._drag_moved = False  # Trascinamento vero, non un semplice clic (vedi is_drag)
         self._hovered = False
         self._last_mouse_scene_pos = QPointF()
         self.snap_enabled = True
@@ -1491,6 +1493,8 @@ class PhotoItem(QGraphicsObject):
                 event.accept()
                 return
             self._dragging = True
+            self._drag_moved = False
+            self._press_screen = event.screenPos()
             self.setCursor(QCursor(Qt.CursorShape.ClosedHandCursor))
         super().mousePressEvent(event)
 
@@ -1518,6 +1522,11 @@ class PhotoItem(QGraphicsObject):
             event.accept()
             return
 
+        if self._dragging and not self._drag_moved:
+            if not is_drag(event, self._press_screen):
+                event.accept()
+                return
+            self._drag_moved = True
         super().mouseMoveEvent(event)
         if self._dragging:
             self._apply_snap()

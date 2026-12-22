@@ -68,6 +68,8 @@ class HistoryMixin:
             "texts": [t.get_state() for t in self.get_canvas_texts()],
             "shapes": [sh.get_state() for sh in self.get_canvas_shapes()],
         }
+        if any(self.scene.page_notes):  # Come i sottotitoli: senza note il file resta uguale a prima
+            snap["canvas"]["page_notes"] = list(self.scene.page_notes)
         captions = self.get_canvas_captions()
         if captions:  # Solo se ci sono: i progetti senza sottotitoli restano identici a prima
             snap["captions"] = [c.get_state() for c in captions]
@@ -100,6 +102,9 @@ class HistoryMixin:
             self.scene.page_layouts = [dict(x) if x else None for x in c.get("page_layouts", [])]
             self.scene.page_seams = list(c.get("page_seams", []))
             self.scene.page_locks = list(c.get("page_locks", []))
+            notes = c.get("page_notes")
+            self.scene.page_notes = [x if isinstance(x, str) and x.strip() else None
+                                     for x in (notes if isinstance(notes, list) else [])]
             self.scene.bg_color = QColor(c["bg_color"])
             self.scene.bg_mode = c.get("bg_mode", "solid")
             self.scene.bg_color2 = QColor(c.get("bg_color2", "#FF2680EB"))
@@ -323,6 +328,7 @@ class HistoryMixin:
             ({"layout_seed"}, "Foto rimescolate"),
             ({"page_locks"}, "Lucchetto delle pagine"),
             ({"page_seams"}, "Pagine a cavallo"),
+            ({"page_notes"}, "Nota della pagina"),
             ({"page_layouts"}, self._describe_page_settings(ca.get("page_layouts") or [], cb.get("page_layouts") or [])),
             ({"page_mode"}, "Disposizione comune"),
             ({"gap"}, "Spaziatura"),

@@ -382,8 +382,8 @@ class ProjectMixin:
     _WINDOW_STATE = ("current_layout_mode", "page_default_mode", "mosaic_style", "film_style", "tree_style",
                      "layout_gap", "layout_margin", "_layout_seed", "export_name", "project_type")
     _SCENE_STATE = ("frame_w", "frame_h", "num_frames", "active_page", "page_counts", "page_layouts", "page_seams",
-                    "page_locks", "page_bgs", "bg_mode", "bg_direction", "bg_blur_path", "bg_blur_amount", "bg_dim",
-                    "page_numbers", "page_number_format", "page_number_pos", "overlay_style", "swipe_hint",
+                    "page_locks", "page_bgs", "page_notes", "bg_mode", "bg_direction", "bg_blur_path", "bg_blur_amount",
+                    "bg_dim", "page_numbers", "page_number_format", "page_number_pos", "overlay_style", "swipe_hint",
                     "swipe_text", "swipe_pos", "polaroid_shadow", "polaroid_depth")
 
     def _clear_canvas_and_library(self):

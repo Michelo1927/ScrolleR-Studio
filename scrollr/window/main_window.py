@@ -375,6 +375,7 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
 
     def _toggle_guides(self, checked: bool):
         self.scene.show_guides = checked
+        self._settings().setValue("show_guides", checked)  # Resta così anche al prossimo avvio
         self.scene.update()
 
     def _toggle_snap(self, checked: bool):

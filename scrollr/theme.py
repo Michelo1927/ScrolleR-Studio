@@ -343,6 +343,17 @@ def build_stylesheet() -> str:
             border: 1px solid @edge;
             border-radius: 6px;
         }
+        #NotePopup {
+            background-color: @panel;
+            border: 1px solid @edge;
+        }
+        #NoteTitle {
+            color: @text;
+            font-weight: 600;
+        }
+        #NoteHint {
+            color: @muted;
+        }
         #SelBarSep {
             background-color: @edge;
         }

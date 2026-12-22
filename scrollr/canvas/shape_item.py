@@ -2,13 +2,13 @@
 import math
 from typing import Dict, Optional
 
-from PyQt6.QtCore import Qt, QRectF, QPointF, pyqtSignal
+from PyQt6.QtCore import Qt, QPoint, QRectF, QPointF, pyqtSignal
 from PyQt6.QtGui import (
     QPainter, QPen, QColor, QBrush, QPainterPath, QPainterPathStroker, QCursor, QTransform, QPolygonF, QImage
 )
 from PyQt6.QtWidgets import QGraphicsObject, QGraphicsItem
 
-from scrollr.canvas.snap import snap_selection
+from scrollr.canvas.snap import is_drag, snap_selection
 from scrollr.icons import draw_lock_badge, icon_pixmap
 from scrollr.shapes import LINE_KINDS, arrow_head_size, shape_path
 from scrollr.theme import THEME
@@ -62,6 +62,8 @@ class ShapeItem(QGraphicsObject):
         self._anchor_scene = QPointF()
         self._ratio = 1.0
         self._dragging = False
+        self._press_screen = QPoint()  # Dove è stato premuto il mouse, sullo schermo
+        self._drag_moved = False  # Trascinamento vero, non un semplice clic (vedi is_drag)
         self._hovered = False
         self.setFlags(
             QGraphicsItem.GraphicsItemFlag.ItemIsMovable |
@@ -421,6 +423,8 @@ class ShapeItem(QGraphicsObject):
                 return
             if not self.locked:
                 self._dragging = True
+                self._drag_moved = False
+                self._press_screen = event.screenPos()
                 self.setCursor(QCursor(Qt.CursorShape.ClosedHandCursor))
         super().mousePressEvent(event)
 
@@ -443,6 +447,11 @@ class ShapeItem(QGraphicsObject):
             self._resize_to(event.scenePos(), shift)
             event.accept()
             return
+        if self._dragging and not self._drag_moved:
+            if not is_drag(event, self._press_screen):
+                event.accept()
+                return
+            self._drag_moved = True
         super().mouseMoveEvent(event)
         if self._dragging:
             snap_selection(self, self.snap_rect(), self._view_scale())

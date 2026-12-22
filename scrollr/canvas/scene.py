@@ -1,4 +1,5 @@
 """Scena del collage: pagine, sfondo, numeri di pagina, guide e snap."""
+import html
 from typing import Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import Qt, QRectF, QPointF, pyqtSignal
@@ -46,8 +47,12 @@ class CollageScene(QGraphicsScene):
     DOT_SPACING = 24
     LABEL_HEIGHT = 26  # Pixel sullo schermo sopra la pagina in cui sta la sua etichetta (cliccabile)
     CTRL_PX = 18       # Lato dei pulsanti delle pagine disegnati sulla tela, in pixel dello schermo
+    NOTE_GAP = 5       # Stacco tra gli altri pulsanti e quello della nota (accanto c'è «Elimina»)
+    EDGE_GAP = 9       # Stacco dal bordo destro della pagina: in fila, subito dopo comincia il nome della seguente
+    NAME_PX = 84       # Spazio minimo per il nome accanto ai pulsanti («Pagina 12» col lucchetto)
     page_clicked = pyqtSignal(int)  # Clic su una pagina o sulla sua etichetta: diventa la pagina corrente
-    # Pulsante di una pagina sulla tela: ("add", posizione), ("left"/"right"/"duplicate"/"lock"/"delete", pagina),
+    # Pulsante di una pagina sulla tela: ("add", posizione), ("left"/"right"/"duplicate"/"lock"/"delete"/"note",
+    # pagina),
     # ("join", pagina a sinistra della giunzione)
     page_control = pyqtSignal(str, int)
 
@@ -69,6 +74,8 @@ class CollageScene(QGraphicsScene):
         self.page_seams: List[Optional[bool]] = []
         # True in posizione k: pagina k bloccata col lucchetto (niente la cambia finché non si sblocca)
         self.page_locks: List[Optional[bool]] = []
+        # Appunto scritto dall'utente per una pagina (None = nessuno): si vede solo lavorando, mai nell'esportazione
+        self.page_notes: List[Optional[str]] = []
         self.layout_names: Dict[str, str] = {}   # Nomi delle disposizioni per le etichette delle pagine
         self.page_mode_of = None                  # Funzione pagina → disposizione in uso (dalla finestra)
         self.active_page = 0                      # Pagina corrente: evidenziata, la modifica il pannello Pagina
@@ -275,6 +282,10 @@ class CollageScene(QGraphicsScene):
     def page_locked(self, k: int) -> bool:
         return 0 <= k < self.num_frames and k < len(self.page_locks) and bool(self.page_locks[k])
 
+    def page_note(self, k: int) -> str:
+        """Appunto della pagina k (vuoto = nessuno)."""
+        return (self.page_notes[k] or "") if 0 <= k < min(self.num_frames, len(self.page_notes)) else ""
+
     def seam_groups(self) -> List[Tuple[int, int]]:
         """Pagine in ordine raggruppate: (prima, ultima); una pagina non unita è un gruppo da sola."""
         groups, start = [], 0
@@ -284,9 +295,12 @@ class CollageScene(QGraphicsScene):
                 start = k + 1
         return groups
 
+    def page_name(self, i: int) -> str:
+        return f"Pagina {i + 1}" if self.num_frames > 1 else f"{self.frame_w} × {self.frame_h} px"
+
     def page_label(self, i: int) -> str:
         """Etichetta sopra la pagina i: numero e disposizione (il lucchetto, se bloccata, lo disegna a parte)."""
-        label = f"Pagina {i + 1}" if self.num_frames > 1 else f"{self.frame_w} × {self.frame_h} px"
+        label = self.page_name(i)
         group = next(g for g in self.seam_groups() if g[0] <= i <= g[1])
         mode = self.page_mode_of(i) if self.page_mode_of is not None else None
         if group[0] != group[1] and mode not in ("scrl_seam", "stair"):
@@ -295,25 +309,34 @@ class CollageScene(QGraphicsScene):
             label += "  ·  " + self.layout_names.get(mode, mode)
         return label
 
-    def draw_page_label(self, painter: QPainter, pos: QPointF, i: int, width: float = 0.0):
+    def draw_page_label(self, painter: QPainter, pos: QPointF, i: int, width: float):
         """
-        Etichetta della pagina i in pixel dello schermo, accorciata alla larghezza della pagina; una pagina
-        bloccata ha davanti il lucchetto, la pagina corrente è evidenziata.
+        Etichetta della pagina i in pixel dello schermo, nello spazio `width` (vedi label_room): se non ci sta
+        tutta perde prima la disposizione, poi resta solo il numero. Una pagina bloccata ha davanti il
+        lucchetto, la pagina corrente è evidenziata.
         """
+        width -= 4
+        if width <= 0:
+            return
         current = i == self.active_page and self.num_frames > 1
         font = QFont(painter.font())
         font.setWeight(QFont.Weight.DemiBold if current else QFont.Weight.Normal)
         painter.setFont(font)
         painter.setPen(QColor(THEME["accent"] if current else THEME["muted"]))
-        if self.page_locked(i):
+        fm = QFontMetricsF(font)
+        number = str(i + 1)
+        if self.page_locked(i) and width >= 16 + fm.horizontalAdvance(number):
             if self._lock_icon is None:
                 self._lock_icon = icon_pixmap("lock", THEME["accent"], 12)
             painter.drawPixmap(QPointF(pos.x(), pos.y() - 11), self._lock_icon)
             pos = QPointF(pos.x() + 16, pos.y())
             width -= 16
-        text = self.page_label(i)
-        if width > 0:
-            text = QFontMetricsF(font).elidedText(text, Qt.TextElideMode.ElideRight, max(0.0, width - 4))
+        text, name = self.page_label(i), self.page_name(i)
+        if fm.horizontalAdvance(text) > width:
+            if fm.horizontalAdvance(name) + 40 <= width:  # C'è posto per far capire anche la disposizione
+                text = fm.elidedText(text, Qt.TextElideMode.ElideRight, width)
+            else:
+                text = next((s for s in (name, number) if fm.horizontalAdvance(s) <= width), "")
         painter.drawText(pos, text)
 
     # ---------- Pulsanti delle pagine sulla tela ----------
@@ -325,6 +348,7 @@ class CollageScene(QGraphicsScene):
         "lock": "Blocca questa pagina: foto e disposizione non cambiano più finché non la sblocchi",
         "unlock": "Sblocca questa pagina",
         "delete": "Elimina questa pagina (Ctrl+Z per riaverla)",
+        "note": "Scrivi un appunto per questa pagina: lo vedi solo tu, non si esporta",
         "join": "Unisci «a cavallo»: le foto si dispongono a righe che attraversano la giunzione",
         "split": "Separa le due pagine «a cavallo»",
     }
@@ -346,16 +370,33 @@ class CollageScene(QGraphicsScene):
         items.append(("lock", True))
         if n > 1:
             items.append(("delete", not locked))
+        items.append(("note", True))  # Per ultimo: resta allo stesso posto anche quando si vede da solo
         return items
 
-    def page_actions_width(self) -> float:
-        return len(self._page_actions(0)) * (self.CTRL_PX + 2)
+    def _actions_shown(self, i: int, page_w: float) -> Tuple[List[Tuple[str, bool]], bool]:
+        """
+        Pulsanti da mostrare sopra la pagina i, larga page_w pixel sullo schermo, e se accanto resta posto per
+        il nome. Non si sovrappongono mai: su una pagina stretta il nome lascia il posto ai pulsanti solo
+        passandoci sopra col mouse, e se non ci stanno neanche da soli resta il nome (ci sono i menu).
+        """
+        hover = i == self.hover_page
+        if hover or i == self.active_page:
+            actions = self._page_actions(i)
+            need = len(actions) * (self.CTRL_PX + 2) + self.NOTE_GAP + self.EDGE_GAP
+            if page_w >= need + self.NAME_PX:
+                return actions, True
+            if hover and page_w >= need:
+                return actions, False
+        if self.page_note(i) and page_w >= self.CTRL_PX + self.EDGE_GAP + 26:  # Accanto, almeno il numero della pagina
+            return [("note", True)], True
+        return [], True
 
     def page_controls(self, t: QTransform, only: Optional[int] = None) -> List[tuple]:
         """
         Pulsanti delle pagine in pixel dello schermo (t: dalla tela allo schermo): (tipo, pagina, riquadro,
         utilizzabile). Sopra a destra di ogni pagina (la corrente e quella sotto il mouse): sposta, duplica,
-        blocca, elimina. In fila, sotto ogni giunzione, il «+» e subito sotto la catena «a cavallo»
+        blocca, elimina, nota (il pulsante di una nota scritta si vede sempre, anche sulle altre pagine).
+        In fila, sotto ogni giunzione, il «+» e subito sotto la catena «a cavallo»
         (un «+» anche sotto il bordo sinistro della prima pagina e il destro dell'ultima).
         A scacchiera «+» e catena li disegna la griglia, tra le pagine (`only` = la pagina della vista).
         """
@@ -366,14 +407,15 @@ class CollageScene(QGraphicsScene):
         for i in range(n):
             if only is not None and i != only:
                 continue
-            if i != self.active_page and i != self.hover_page:
-                continue
-            top = t.map(QPointF(i * self.frame_w, 0)).y()
-            x = t.map(QPointF((i + 1) * self.frame_w, 0)).x() - 2
-            for kind, enabled in reversed(self._page_actions(i)):
+            corner = t.map(QPointF(i * self.frame_w, 0))
+            top = corner.y()
+            x = t.map(QPointF((i + 1) * self.frame_w, 0)).x()
+            actions, _name = self._actions_shown(i, x - corner.x())
+            x -= self.EDGE_GAP
+            for kind, enabled in reversed(actions):
                 x -= b
                 out.append((kind, i, QRectF(x, top - b - 5, b, b), enabled))
-                x -= 2
+                x -= 2 + (self.NOTE_GAP if kind == "note" else 0)
         if not self.grid_mode:
             top = t.map(QPointF(0, 0)).y()
             bottom = t.map(QPointF(0, self.frame_h)).y()
@@ -399,10 +441,20 @@ class CollageScene(QGraphicsScene):
             kind = "unlock"
         elif kind == "join" and self.joined(k):
             kind = "split"
+        elif kind == "note" and self.page_note(k):
+            return self._note_tip(k)
         tip = self.CONTROL_TIPS.get(kind, "")
         if kind in ("join", "split"):
             tip += f" (pagine {k + 1} e {k + 2})"
         return kb(tip)
+
+    def _note_tip(self, k: int) -> str:
+        """La nota si legge passando sul pulsante, senza aprirla (se è lunga, solo l'inizio)."""
+        text = self.page_note(k)
+        if len(text) > 400:
+            text = text[:400].rstrip() + "…"
+        body = html.escape(text).replace("\n", "<br>")
+        return f"<b>Nota della pagina {k + 1}</b><br>{body}<br><i>Clicca per modificarla</i>"
 
     def set_hover(self, t: Optional[QTransform], pos: Optional[QPointF], only: Optional[int] = None):
         """Mouse sopra una vista della tela: pagina e pulsante sotto il mouse (None = uscito dalla vista)."""
@@ -446,7 +498,8 @@ class CollageScene(QGraphicsScene):
             painter.drawLine(QPointF(c.x(), c.y() - 4), QPointF(c.x(), c.y() + 4))
             painter.restore()
             return
-        on = (kind == "lock" and self.page_locked(k)) or (kind == "join" and self.joined(k))
+        on = (kind == "lock" and self.page_locked(k)) or (kind == "join" and self.joined(k)) \
+            or (kind == "note" and bool(self.page_note(k)))
         if hover:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(THEME["hover"]))
@@ -460,7 +513,8 @@ class CollageScene(QGraphicsScene):
         else:
             color = THEME["text"] if hover else THEME["muted"]
         name = {"left": "chevron_left", "right": "chevron_right", "delete": "trash",
-                "lock": "lock" if on else "unlock", "join": "link" if on else "unlink"}.get(kind, kind)
+                "lock": "lock" if on else "unlock", "note": "note_full" if on else "note",
+                "join": "link" if on else "unlink"}.get(kind, kind)
         size = 16 if kind == "join" else 14
         if kind == "join" and not on and not hover:
             painter.setOpacity(0.55)  # Giunzione staccata: discreta, si accende passandoci sopra
@@ -474,9 +528,12 @@ class CollageScene(QGraphicsScene):
             self.paint_control(painter, kind, k, r, enabled, self.hover_ctrl == (kind, k))
 
     def label_room(self, i: int, page_w: float) -> float:
-        """Larghezza per il testo dell'etichetta della pagina i, tolti i pulsanti se si vedono."""
-        if i == self.active_page or i == self.hover_page:
-            page_w -= self.page_actions_width() + 4
+        """Larghezza per il testo dell'etichetta della pagina i, tolti i pulsanti che si vedono (0 = niente nome)."""
+        actions, name = self._actions_shown(i, page_w)
+        if not name:
+            return 0.0
+        if actions:
+            page_w -= len(actions) * (self.CTRL_PX + 2) + (self.NOTE_GAP if len(actions) > 1 else 0) + self.EDGE_GAP
         return page_w
 
     def empty_pages(self) -> set:

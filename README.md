@@ -66,7 +66,9 @@ Pages are managed right on the canvas. Under every seam there is a **+**, which 
 it a **chain**, which joins the two pages "straddled" or splits them again (a + also sits under the outer edge of the
 first and last page); in the grid view both sit in the gap between pages. Next to the label of the current page, and
 of the page under the mouse, small buttons move it left or right, duplicate it, lock it or delete it (no
-confirmation: Ctrl+Z brings it back). Hovering any of these buttons explains it at once. Clicking a page, or its
+confirmation: Ctrl+Z brings it back). The last one opens the page's **note**, a reminder such as "add that photo" or
+"fix the colours": it stays visible on pages that have one, hovering it shows the text, and notes are saved in the
+project but never exported. Hovering any of these buttons explains it at once. Clicking a page, or its
 label, makes it the current one; it is outlined a few pixels outside its edge.
 
 Selecting photos, texts or shapes shows a small **bar** just above them (below, if there is no room): rotate 90°,
@@ -208,7 +210,7 @@ scrollr/
     caption_item.py     subtitles of a video: a text item whose phrase changes with the video's time
     shape_item.py       shapes, lines and arrows (resize handles, rotate handle, endpoints)
     snap.py             magnetic snapping shared by photos and shapes
-    scene.py            pages, background, guides, page buttons drawn on the canvas (+, move, lock, chain…)
+    scene.py            pages, background, guides, page buttons drawn on the canvas (+, move, lock, note, chain…)
     view.py             zoom, pan, scroll bars, file drag & drop
     page_grid.py        pages shown as a grid (one view per page of the same canvas, + and chain in the gaps)
   window/

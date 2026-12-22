@@ -326,7 +326,6 @@ class PageGridView(QScrollArea):
     def resizeEvent(self, event):
         if self.keep_left_on_resize and self.tiles and event.oldSize().isValid():
             # Pannello Proprietà che compare o sparisce: le pagine restano ferme sullo schermo
-            self.keep_left_on_resize = False
             (mx, my), h, v = self._margins, self.horizontalScrollBar().value(), self.verticalScrollBar().value()
             super().resizeEvent(event)
             self._update_margins()
@@ -334,7 +333,6 @@ class PageGridView(QScrollArea):
             self.horizontalScrollBar().setValue(h + self._margins[0] - mx)
             self.verticalScrollBar().setValue(v + self._margins[1] - my)
             return
-        self.keep_left_on_resize = False
         f = None
         if self.tiles and event.oldSize().isValid():
             # Il centro si legge con la misura di prima: la finestra ha già quella nuova

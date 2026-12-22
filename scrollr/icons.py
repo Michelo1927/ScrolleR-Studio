@@ -352,6 +352,19 @@ def icon_pixmap(name: str, color: str, size: int) -> QPixmap:
         rr(5.5, 3.5, 13, 17, 1.6)
         line(9, 9, 15, 9)
         line(9, 12.5, 15, 12.5)
+    elif name in ("note", "note_full"):
+        # Foglietto con l'angolo piegato (pieno = c'è qualcosa di scritto)
+        path = QPainterPath(QPointF(4.5, 4.5))
+        for x, y in ((19.5, 4.5), (19.5, 14), (14, 19.5), (4.5, 19.5)):
+            path.lineTo(x, y)
+        path.closeSubpath()
+        if name == "note_full":
+            p.fillPath(path, tint)
+        p.drawPath(path)
+        poly((19.5, 14), (14, 14), (14, 19.5))
+        line(8, 9, 16, 9)
+        if name == "note_full":
+            line(8, 12.5, 11.5, 12.5)
     elif name == "shape":
         # Inserisci forma: un quadrato e un cerchio sovrapposti
         rr(3.5, 9, 11, 11, 1.2)

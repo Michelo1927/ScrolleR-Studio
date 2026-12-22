@@ -1,10 +1,11 @@
 """Casella di testo sulla tela."""
 from typing import List, Optional
 
-from PyQt6.QtCore import Qt, QRectF, pyqtSignal
+from PyQt6.QtCore import Qt, QPoint, QRectF, pyqtSignal
 from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QPainterPath, QPainterPathStroker, QCursor, QFontMetricsF
 from PyQt6.QtWidgets import QGraphicsObject, QGraphicsItem
 
+from scrollr.canvas.snap import is_drag
 from scrollr.icons import draw_lock_badge
 from scrollr.theme import THEME, font_family
 
@@ -48,6 +49,8 @@ class TextItem(QGraphicsObject):
         self._outline_cache = None
         self._hovered = False
         self._dragging = False
+        self._press_screen = QPoint()  # Dove è stato premuto il mouse, sullo schermo
+        self._drag_moved = False  # Trascinamento vero, non un semplice clic (vedi is_drag)
         self.setFlags(
             QGraphicsItem.GraphicsItemFlag.ItemIsMovable |
             QGraphicsItem.GraphicsItemFlag.ItemIsSelectable |
@@ -300,9 +303,16 @@ class TextItem(QGraphicsObject):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and not self.locked:
             self._dragging = True
+            self._drag_moved = False
+            self._press_screen = event.screenPos()
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
+        if self._dragging and not self._drag_moved:
+            if not is_drag(event, self._press_screen):
+                event.accept()
+                return
+            self._drag_moved = True
         super().mouseMoveEvent(event)
         if self._dragging:
             self.geometry_changed.emit(self)

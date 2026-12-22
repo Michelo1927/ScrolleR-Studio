@@ -849,6 +849,8 @@ class InspectorMixin:
         menu.addSeparator()
         menu.addAction(make_icon("image", THEME["text"], 16), f"Sfondo della pagina {k + 1}…",
                        lambda: (self._set_active_page(k), self._open_background_dialog()))
+        menu.addAction(make_icon("note", THEME["text"], 16), f"Nota della pagina {k + 1}…",
+                       lambda: self._edit_page_note(k))
         menu.addAction(make_icon("export", THEME["text"], 16), f"Esporta la pagina {k + 1}…",
                        lambda: self.export([k]))
         a = menu.addAction(make_icon("page", THEME["text"], 16), "Riordina le pagine…", self.reorder_pages_dialog)

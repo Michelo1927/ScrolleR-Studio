@@ -5,7 +5,7 @@ import os
 import random
 from typing import Dict, List, Optional, Tuple
 
-from PyQt6.QtCore import Qt, QRectF
+from PyQt6.QtCore import QPoint, QRect, QRectF, QSize, Qt
 from PyQt6.QtGui import QPixmap, QImage, QPainter
 from PyQt6.QtWidgets import QApplication, QMenu
 
@@ -20,6 +20,7 @@ from scrollr.imaging import IMAGE_CACHE
 from scrollr.keys import kb
 from scrollr.progress import SmoothProgress
 from scrollr.theme import THEME
+from scrollr.widgets import PageNotePopup
 from scrollr.window.video_page import VideoPageRenderer
 
 
@@ -120,6 +121,48 @@ class PagesMixin:
             self._delete_page(k)
         elif kind == "join":
             self._set_page_joined(k, not self.scene.joined(k))
+        elif kind == "note":
+            self._edit_page_note(k)
+
+    # ---------- Nota della pagina ----------
+    def _edit_page_note(self, k: int):
+        """Riquadro con la nota della pagina k, sotto il suo pulsante: si salva da sola quando si chiude."""
+        if not (0 <= k < self.scene.num_frames):
+            return
+        self._set_active_page(k, show=True)
+        popup = PageNotePopup(f"Nota della pagina {k + 1}" if self.scene.num_frames > 1 else "Nota della pagina",
+                              self.scene.page_note(k), self)
+        popup.finished.connect(lambda text: self._set_page_note(k, text))
+        popup.show_near(self._note_button_rect(k), self.screen().availableGeometry())
+
+    def _note_button_rect(self, k: int) -> QRect:
+        """Pulsante della nota della pagina k sullo schermo; se è fuori vista, un punto in alto nella tela."""
+        area = self._active_view().viewport()
+        view = self.view
+        if self._grid_mode():
+            if k >= len(self.page_grid.tiles):
+                return QRect(area.mapToGlobal(area.rect().center()), QSize(1, 1))
+            view = self.page_grid.tiles[k]
+        for kind, i, r, _enabled in self.scene.page_controls(view.viewportTransform(), view._only_page()):
+            if (kind, i) == ("note", k):
+                box = QRect(view.viewport().mapToGlobal(r.toRect().topLeft()), r.toRect().size())
+                if QRect(area.mapToGlobal(area.rect().topLeft()), area.size()).intersects(box):
+                    return box
+        return QRect(area.mapToGlobal(area.rect().center() - QPoint(0, area.height() // 4)), QSize(1, 1))
+
+    def _set_page_note(self, k: int, text: str):
+        """Scrive la nota della pagina k (vuota = la toglie). Vale anche per le pagine bloccate: non le cambia."""
+        text = text.strip()
+        if not (0 <= k < self.scene.num_frames) or text == self.scene.page_note(k):
+            return
+        self._flush_pending_commit()  # La nota è un passaggio a sé in Annulla
+        notes = self.scene.page_notes
+        notes.extend([None] * (k + 1 - len(notes)))
+        notes[k] = text or None
+        self._trim_page_lists()
+        self.scene.update()
+        self.statusBar().showMessage(f"Nota della pagina {k + 1} " + ("salvata" if text else "eliminata"), 3000)
+        self._schedule_commit()
 
     def _duplicate_page(self, k: int):
         """
@@ -149,6 +192,8 @@ class PagesMixin:
                 values.insert(k + 1, dict(values[k]) if isinstance(values[k], dict) else values[k])
         if k + 1 < len(self.scene.page_locks):
             self.scene.page_locks[k + 1] = None  # La copia di una pagina bloccata nasce sbloccata
+        if k + 1 < len(self.scene.page_notes):
+            self.scene.page_notes[k + 1] = None  # L'appunto riguarda la pagina originale
         self._seam_added_frames = None
         self._set_frames_silently(n + 1)
 
@@ -343,7 +388,8 @@ class PagesMixin:
     # ---------- Impostazioni pagina per pagina (numero di foto, disposizione) ----------
     def _page_lists(self) -> list:
         """Elenchi con un valore per pagina (None = come le altre), da tenere allineati alle pagine."""
-        return [self.scene.page_layouts, self.scene.page_seams, self.scene.page_locks, self.scene.page_bgs]
+        return [self.scene.page_layouts, self.scene.page_seams, self.scene.page_locks, self.scene.page_bgs,
+                self.scene.page_notes]
 
     def _trim_page_lists(self):
         for values in self._page_lists():
@@ -614,6 +660,7 @@ class PagesMixin:
         scale = out_w / fw
         canvas = dict(self._snapshot()["canvas"])
         canvas.pop("export_name", None)
+        canvas.pop("page_notes", None)  # Non si vedono nelle pagine: non serve ridisegnarle
         blur = self.scene.bg_blur_path
         blur_mtime = os.path.getmtime(blur) if blur and os.path.isfile(blur) else None  # Sfondo sfocato modificato fuori
         common = repr((canvas, out_w, out_h, blur_mtime))

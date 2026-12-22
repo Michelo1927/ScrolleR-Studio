@@ -1,10 +1,10 @@
 """Widget personalizzati dell'interfaccia."""
-from PyQt6.QtCore import Qt, QEvent, QObject, QRectF, QPointF, pyqtSignal, QSize
-from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QIcon, QPolygonF, QFontMetricsF, QValidator
+from PyQt6.QtCore import Qt, QEvent, QObject, QPoint, QRect, QRectF, QPointF, pyqtSignal, QSize
+from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QIcon, QPolygonF, QFontMetricsF, QTextCursor, QValidator
 from PyQt6.QtWidgets import (
     QFrame, QCheckBox, QStyledItemDelegate, QStyle, QListWidget, QWidget, QGridLayout, QToolButton,
     QButtonGroup, QColorDialog, QApplication, QComboBox, QAbstractSlider, QAbstractSpinBox, QScrollBar,
-    QAbstractScrollArea, QHBoxLayout, QSpinBox
+    QAbstractScrollArea, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout
 )
 
 from scrollr.config import LIBRARY_MIME, VIDEO_SUPPORTED, is_video
@@ -309,6 +309,79 @@ class ColorSwatchRow(QWidget):
 
 
 # ================= BARRA SULLA SELEZIONE =================
+class PageNotePopup(QFrame):
+    """
+    Riquadro per scrivere la nota di una pagina. Si chiude cliccando fuori, con «Fatto», Esc o Ctrl+Invio, e in
+    ogni caso tiene quello che si è scritto: `finished` porta il testo (vuoto = nota tolta).
+    """
+    finished = pyqtSignal(str)
+
+    def __init__(self, title: str, text: str, parent: QWidget):
+        super().__init__(parent, Qt.WindowType.Popup)
+        self.setObjectName("NotePopup")
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._done = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 12)
+        lay.setSpacing(8)
+        head = QLabel(title)
+        head.setObjectName("NoteTitle")
+        lay.addWidget(head)
+        self.edit = QPlainTextEdit(text)
+        self.edit.setPlaceholderText("Es. aggiungere la foto del tramonto, schiarire i colori…")
+        self.edit.setTabChangesFocus(True)
+        self.edit.setMinimumWidth(300)
+        self.edit.setFixedHeight(130)
+        lay.addWidget(self.edit)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        hint = QLabel("Non si esporta")
+        hint.setObjectName("NoteHint")
+        row.addWidget(hint)
+        row.addStretch()
+        if text:
+            remove = QPushButton("Elimina")
+            remove.setObjectName("Danger")
+            remove.clicked.connect(self._remove)
+            row.addWidget(remove)
+        done = QPushButton("Fatto")
+        done.setObjectName("Primary")
+        done.clicked.connect(self.close)
+        row.addWidget(done)
+        lay.addLayout(row)
+
+    def show_near(self, anchor: QRect, screen: QRect):
+        """Sotto `anchor` (sopra, se sotto non c'è posto), allineato al suo lato destro e dentro lo schermo."""
+        self.adjustSize()
+        x = max(screen.left() + 8, min(anchor.right() - self.width() + 1, screen.right() - self.width() - 8))
+        y = anchor.bottom() + 6
+        if y + self.height() > screen.bottom() - 8:
+            y = max(screen.top() + 8, anchor.top() - self.height() - 6)
+        self.move(QPoint(x, y))
+        self.show()
+        self.edit.setFocus()
+        self.edit.moveCursor(QTextCursor.MoveOperation.End)
+
+    def _remove(self):
+        self.edit.clear()
+        self.close()
+
+    def keyPressEvent(self, event):
+        # Esc e Ctrl+Invio arrivano qui dal campo di testo, che non li usa
+        if event.key() == Qt.Key.Key_Escape or (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                                                and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            self.close()
+            return
+        super().keyPressEvent(event)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if not self._done:
+            self._done = True
+            self.finished.emit(self.edit.toPlainText())
+
+
 class SelectionBar(QFrame):
     """
     Barra che compare accanto agli elementi selezionati sulla tela, con le azioni più usate

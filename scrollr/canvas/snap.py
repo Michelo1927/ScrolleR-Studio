@@ -1,7 +1,17 @@
 """Snap magnetico condiviso da foto e forme: bordi e centri di tela, pagine e altri elementi."""
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QPoint, QRectF
 
 SNAP_PX = 8.0  # Distanza di snap in pixel dello schermo
+DRAG_START_PX = 4  # Pixel dello schermo oltre i quali un clic su un elemento diventa un trascinamento
+
+
+def is_drag(event, start: QPoint) -> bool:
+    """
+    Vero se il mouse si è allontanato abbastanza da `start`, il punto dello schermo in cui è stato premuto. Un clic con la mano poco ferma, o la
+    vista che cambia misura a tasto premuto (pannello Proprietà), non deve spostare né agganciare l'elemento.
+    `start` lo tiene l'elemento: quello di Qt (buttonDownScreenPos) durante il clic è ancora del clic di prima.
+    """
+    return (event.screenPos() - start).manhattanLength() >= DRAG_START_PX
 
 
 def snap_selection(item, me: QRectF, view_scale: float):

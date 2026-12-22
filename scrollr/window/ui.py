@@ -403,15 +403,27 @@ class UiMixin:
                 total = sum(sizes)
                 self.main_splitter.setSizes([sizes[0], total - sizes[0] - self._props_width, self._props_width])
             QTimer.singleShot(0, self._ensure_selection_visible)
-        # Se la finestra non si ridimensiona (es. ancora nascosta) il segnale non deve restare per dopo
-        QTimer.singleShot(300, self._clear_keep_left)
+        # Vale per tutti i ridimensionamenti dovuti al pannello, poi si spegne: non deve restare per dopo
+        if not hasattr(self, "_keep_left_timer"):
+            self._keep_left_timer = QTimer(self)
+            self._keep_left_timer.setSingleShot(True)
+            self._keep_left_timer.setInterval(300)
+            self._keep_left_timer.timeout.connect(self._clear_keep_left)
+        self._keep_left_timer.start()
 
     def _clear_keep_left(self):
         self.view.keep_left_on_resize = False
         self.page_grid.keep_left_on_resize = False
 
     def _ensure_selection_visible(self):
-        """Scorre la vista quanto basta perché la selezione non resti sotto il pannello appena comparso."""
+        """
+        Scorre la vista quanto basta perché la selezione non resti sotto il pannello appena comparso.
+        Se si vede già, o se il pannello non c'entra (sporge da un altro lato), la vista resta ferma.
+        """
+        if self.scene.mouseGrabberItem() is not None:
+            # Tasto ancora premuto sull'elemento: scorrere adesso lo trascinerebbe con la vista
+            QTimer.singleShot(50, self._ensure_selection_visible)
+            return
         if not self._selected_elements():
             return
         rect = self._selection_scene_rect()
@@ -421,11 +433,28 @@ class UiMixin:
                 tile = self.page_grid.tiles[k]
                 r = tile.mapFromScene(rect).boundingRect()
                 box = QRect(tile.viewport().mapTo(self.page_grid.widget(), r.topLeft()), r.size())
-                self.page_grid.ensureVisible(box.center().x(), box.center().y(),
-                                             box.width() // 2 + 40, box.height() // 2 + 40)
-        else:
+                in_view = box.translated(self.page_grid.widget().pos())
+                if not self._uncover_selection(self.page_grid, in_view):
+                    self.page_grid.ensureVisible(box.center().x(), box.center().y(),
+                                                 box.width() // 2 + 40, box.height() // 2 + 40)
+        elif not self._uncover_selection(self.view, self.view.mapFromScene(rect).boundingRect()):
             self.view.ensureVisible(rect, 40, 40)
         self._queue_selection_bar()
+
+    @staticmethod
+    def _uncover_selection(view, box: QRect, margin: int = 40) -> bool:
+        """
+        Selezione già in vista (`box`, nei pixel della vista): scorre in orizzontale solo se il lato destro è
+        coperto, senza far uscire il sinistro. Falso se la selezione è tutta fuori dalla vista.
+        """
+        area = view.viewport().rect()
+        if not box.intersects(area):
+            return False
+        if box.right() > area.right():
+            dx = min(box.right() + margin - area.right(), box.left() - margin)
+            if dx > 0:
+                view.horizontalScrollBar().setValue(view.horizontalScrollBar().value() + dx)
+        return True
 
     def _build_top_bar(self) -> QHBoxLayout:
         bar = QHBoxLayout()
@@ -505,6 +534,9 @@ class UiMixin:
             btn.setChecked(True)
             btn.setIcon(make_icon(icon, THEME["muted"], 18, on_color=THEME["accent"]))
             btn.clicked.disconnect()
+        # Le guide restano come le si è lasciate all'ultimo utilizzo
+        self.scene.show_guides = self._settings().value("show_guides", True, type=bool)
+        self.chk_guides.setChecked(self.scene.show_guides)
         self.chk_guides.toggled.connect(self._toggle_guides)
         self.chk_snap.toggled.connect(self._toggle_snap)
         bar.addWidget(self.chk_guides)
@@ -699,6 +731,7 @@ class UiMixin:
         make("Duplica la pagina corrente", lambda: self._duplicate_page(self._current_page()), None, m_pages)
         m_pages.addSeparator()
         make("Blocca / sblocca la pagina corrente", lambda: self._toggle_page_lock(self._current_page()), None, m_pages)
+        make("Nota della pagina corrente…", lambda: self._edit_page_note(self._current_page()), None, m_pages)
         make("Unisci o separa «a cavallo» con la pagina successiva",
              lambda: self._toggle_page_joined(self._current_page()), None, m_pages)
         self.menu_page_layout = m_pages.addMenu("Disposizione della pagina corrente")
