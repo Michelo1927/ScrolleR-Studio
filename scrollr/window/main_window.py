@@ -174,6 +174,12 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         self._project_autosave_timer.timeout.connect(self._autosave_project)
         self._autosave_error = ""                      # Ultimo errore del salvataggio automatico (vuoto = nessuno)
         self._last_saved_at = None                     # Ora dell'ultimo salvataggio, per la barra di stato
+        self._loading_project = False                  # Apertura di un progetto in corso: niente salvataggi automatici
+        self._load_canceled = False                    # L'ultima apertura è stata annullata
+        self._thumbnail_stale = False                  # Miniatura del progetto da rifare (vedi _write_project)
+        self._thumbnail_at = 0.0                       # Quando è stata fatta (time.monotonic)
+        self._recovery_lock = None                     # Blocco della copia di recupero di questa finestra (QLockFile)
+        self._recovery_file = ""                       # Percorso di quella copia
 
         # Rotella sopra tendine, slider e caselle numeriche: scorre il pannello, non cambia il valore
         self._wheel_guard = WheelGuard(self)
@@ -431,13 +437,14 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         if scale > 0:
             self._zoom_view(1.0 / scale)
 
-    def _on_hires_ready(self, path: str, _image=None):
+    def _on_hires_ready(self, key: tuple, _image=None):
+        path = key[0]
         if self.scene.hires_on_hold:
             # Vista in movimento: ridisegnare ora tutta la foto farebbe scattare lo spostamento
             self.scene.hires_wanted.add(path)
             return
         for it in self.get_canvas_photos():
-            if it.image_path == path:
+            if it.image_path == path and key in it.sharp_keys():
                 it.update()
 
     def _on_zoom_changed(self, scale: float):

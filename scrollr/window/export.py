@@ -1,7 +1,8 @@
 """Esportazione del collage ad alta risoluzione."""
 import os
 import re
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from typing import Callable, Dict, List, Optional
 
 from PyQt6.QtCore import QRectF, QStandardPaths, Qt, QUrl
@@ -17,6 +18,74 @@ from scrollr.imaging import IMAGE_CACHE, ImageCache
 from scrollr.progress import SmoothProgress
 from scrollr.video import VIDEO_FPS, Mp4Writer, max_video_seconds, output_size
 from scrollr.window.video_page import VideoPageRenderer, page_audio
+
+
+class OriginalsAhead:
+    """
+    Originali per esportare le pagine, letti in parallelo mentre si disegnano quelle prima: in memoria ci
+    sono quelli della pagina corrente e pochi delle successive, non tutti quelli del progetto.
+    `pages`: per ogni pagina, in ordine, {percorso: lato lungo} (vedi _export_sides).
+    """
+    WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))
+
+    def __init__(self, pages: List[Dict[str, int]], progress: SmoothProgress):
+        self._pages = pages
+        self._progress = progress
+        self._sides: Dict[str, int] = {}
+        self._first: Dict[str, int] = {}  # Prima e ultima pagina che usa ogni foto
+        self._last: Dict[str, int] = {}
+        for i, sides in enumerate(pages):
+            for path, side in sides.items():
+                self._sides[path] = max(side, self._sides.get(path, 0))  # Una sola lettura per tutte le pagine
+                self._first.setdefault(path, i)
+                self._last[path] = i
+        self._todo = deque(self._sides)
+        self._pending: Dict[Future, str] = {}
+        self._read = 0
+        self._taken: List[str] = []
+        self._pool = ThreadPoolExecutor(max_workers=self.WORKERS, thread_name_prefix="esportazione")
+
+    def __len__(self) -> int:
+        return len(self._sides)
+
+    def ready(self, i: int, label: str) -> bool:
+        """Aspetta gli originali della pagina i con la barra che avanza. False se l'utente annulla."""
+        while True:
+            self._collect()
+            self._fill(i)
+            if not any(path in self._pages[i] for path in self._pending.values()):
+                return True
+            self._progress.label(f"{label}\nPreparazione delle foto…  ({self._read} di {len(self)})")
+            self._progress.show(force=True)
+            if self._progress.canceled():
+                return False
+            wait(list(self._pending), timeout=0.03, return_when=FIRST_COMPLETED)
+
+    def _fill(self, i: int):
+        """Avvia le letture della pagina i e, in anticipo, di un'altra manciata di foto."""
+        ahead = sum(1 for path in self._taken if self._first[path] > i)
+        while self._todo and (self._first[self._todo[0]] <= i or ahead < self.WORKERS):
+            path = self._todo.popleft()
+            ahead += self._first[path] > i
+            self._taken.append(path)
+            self._pending[self._pool.submit(ImageCache.decode_full, path, self._sides[path])] = path
+
+    def _collect(self):
+        for future in [f for f in self._pending if f.done()]:
+            path = self._pending.pop(future)
+            try:
+                IMAGE_CACHE.store_full(path, self._sides[path], future.result())
+            except Exception:
+                pass  # Il disegno riproverà da solo (o userà l'anteprima)
+            self._read += 1
+            self._progress.add(SmoothProgress.READ)
+
+    def release(self, i: int):
+        """Pagina i finita: si liberano gli originali che le pagine dopo non usano."""
+        IMAGE_CACHE.release_full(path for path in self._pages[i] if self._last[path] <= i)
+
+    def close(self):
+        self._pool.shutdown(wait=False, cancel_futures=True)
 
 
 class ExportMixin:
@@ -506,50 +575,53 @@ class ExportMixin:
 
         # Solo gli originali che il disegno delle pagine scelte userà: esportandone una non si leggono tutte
         # le foto del progetto, ma nemmeno ne manca una (si leggerebbe durante il disegno, una alla volta)
-        photos = list({id(it): it for k in pages for it in self._painted_photos(QRectF(k * fw, 0, fw, fh))}.values())
-        sides = self._export_sides(scale, photos)
+        sides = [self._export_sides(scale, self._painted_photos(QRectF(k * fw, 0, fw, fh))) for k in pages]
         # Peso di ogni pagina: le foto da disegnare e il file da salvare, o i fotogrammi del video
         save_units = SmoothProgress.save_units(out_w * out_h, ext)
         page_units = {k: self._page_paint_units(k) + (video_frames[k] * self.VIDEO_FRAME_UNITS if k in video_frames
                                                       else save_units) for k in pages}
-        progress = self._export_progress("Esportazione", SmoothProgress.READ * len(sides) + sum(page_units.values()))
+        n_photos = len({path for page in sides for path in page})
+        progress = self._export_progress("Esportazione", SmoothProgress.READ * n_photos + sum(page_units.values()))
         saved_files: List[str] = []
         failed: List[str] = []
         canceled = False
         self._begin_export()
+        originals = OriginalsAhead(sides, progress)
         try:
-            if not self._prefetch_originals(sides, progress):
-                canceled = True
-            else:
+            for i, (k, file_path) in enumerate(zip(pages, file_paths)):
+                label = f"Pagina {k + 1} ({i + 1} di {num_frames})" + ("  ·  video MP4…" if k in video_frames else "…")
+                if not originals.ready(i, label):
+                    canceled = True
+                    break
+                progress.label(label)
+                progress.show(force=True)
+                if progress.canceled():
+                    canceled = True
+                    break
                 step = progress.done
-                for i, (k, file_path) in enumerate(zip(pages, file_paths)):
-                    progress.reach(step)
-                    progress.label(f"Pagina {k + 1} ({i + 1} di {num_frames})"
-                                   + ("  ·  video MP4…" if k in video_frames else "…"))
-                    progress.show(force=True)
-                    if progress.canceled():
+                if k in video_frames:
+                    result = self._export_video_page(k, file_path, progress, step)
+                    if result is None:
                         canceled = True
                         break
-                    if k in video_frames:
-                        result = self._export_video_page(k, file_path, progress, step)
-                        step += page_units[k]
-                        if result is None:
-                            canceled = True
-                            break
-                        if result:
-                            saved_files.append(file_path)
-                        else:
-                            failed.append(os.path.basename(file_path))
-                        continue
+                    if result:
+                        saved_files.append(file_path)
+                    else:
+                        failed.append(os.path.basename(file_path))
+                else:
+                    paint_units = page_units[k] - save_units
                     img = self._render_moving(lambda: self._render_region(QRectF(k * fw, 0, fw, fh), out_w, out_h),
-                                              progress, page_units[k] - save_units)
-                    progress.reach(step + page_units[k] - save_units)
-                    step += page_units[k]
+                                              progress, paint_units)
+                    originals.release(i)  # Già prima di salvare: il file si scrive con la memoria libera
+                    progress.reach(step + paint_units)
                     if img is not None and self._save_image_moving(img, file_path, progress):
                         saved_files.append(file_path)
                     else:
                         failed.append(os.path.basename(file_path))
+                originals.release(i)
+                progress.reach(step + page_units[k])
         finally:
+            originals.close()
             self._finish_progress(progress)
             self._end_export()
 

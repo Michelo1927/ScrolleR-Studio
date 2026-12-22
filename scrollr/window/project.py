@@ -2,15 +2,21 @@
 import json
 import os
 import tempfile
+import time
+import traceback
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import List, Optional
 
-from PyQt6.QtCore import QRectF, QSettings, QStandardPaths, Qt
+from PyQt6.QtCore import QLockFile, QRectF, QSettings, QStandardPaths, Qt
 from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QProgressDialog
 
+from scrollr.canvas.caption_item import CaptionItem
+from scrollr.canvas.photo_item import PhotoItem
+from scrollr.canvas.shape_item import ShapeItem
+from scrollr.canvas.text_item import TextItem
 from scrollr.canvas.view import CanvasView
 from scrollr.config import PROJECT_EXT, PROJECT_VERSION
 from scrollr.dialogs import NewProjectDialog
@@ -100,7 +106,8 @@ class ProjectMixin:
         return {
             "version": PROJECT_VERSION,
             "canvas": canvas,
-            "library": [{"path": p, "rel": rel(p)} for p in self.loaded_library + self._missing_library],
+            "library": [{"path": p, "rel": rel(p)}
+                        for p in dict.fromkeys(self.loaded_library + self._missing_library)],
             # Cartella collegata alla libreria: solo se c'è, così i progetti senza restano identici
             **({"library_folder": {"path": self.library_folder, "rel": rel(self.library_folder)}}
                if self.library_folder else {}),
@@ -143,7 +150,12 @@ class ProjectMixin:
         self._update_title()
         if not automatic:  # Già tra i recenti: non si riscrivono le impostazioni ogni pochi secondi
             self._add_recent(path)
-        self._save_thumbnail(path)
+        # La miniatura costa più di tutto il resto del salvataggio: in quelli automatici si rifà ogni tanto,
+        # e comunque prima di lasciare il progetto (_confirm_discard_changes)
+        if automatic and time.monotonic() - self._thumbnail_at < self.THUMBNAIL_EVERY_S:
+            self._thumbnail_stale = True
+        else:
+            self._save_thumbnail(path)
         self._remove_autosave()
         if not automatic:
             self.statusBar().showMessage(f"Progetto salvato: {os.path.basename(path)}", 3000)
@@ -185,6 +197,8 @@ class ProjectMixin:
         self._last_saved_at = None
         self._remove_autosave()
         self._update_title()
+        self._thumbnail_stale = False
+        self._free_unused_previews()
         self.fit_canvas_in_view()
         self._update_canvas_count()
         self.statusBar().showMessage("Nuovo progetto", 3000)
@@ -197,20 +211,95 @@ class ProjectMixin:
             self._load_project_file(path)
 
     def _load_project_file(self, path: str, recovered: bool = False) -> bool:
+        """
+        Apre un progetto. Se il file è rovinato, o l'apertura si annulla, torna tutto com'era: mai una tela
+        a metà che il salvataggio automatico scriverebbe poi nel file del progetto di prima.
+        """
+        self._load_canceled = False
+        self._flush_pending_commit()
         try:
             with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            canvas = data["canvas"]
-            items = data["items"]
-            texts = data.get("texts", [])
-            shapes = data.get("shapes", [])
-            captions = data.get("captions", [])
-            library = data.get("library", [])
-        except (OSError, ValueError, KeyError) as e:
+                project = self._parse_project(json.load(f), os.path.dirname(os.path.abspath(path)))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             QMessageBox.critical(self, "Progetto non aperto", f"Il file non è un progetto valido:\n{e}")
             return False
 
-        base_dir = os.path.dirname(os.path.abspath(path))
+        before = self._set_project_aside()
+        self._loading_project = True  # Intanto niente salvataggi automatici: la tela è di un progetto a metà
+        try:
+            errors = self._show_project(project)
+        except Exception as e:
+            traceback.print_exc()
+            self._put_project_back(before)
+            QMessageBox.critical(self, "Progetto non aperto",
+                                 f"Il file del progetto è rovinato e non si può aprire:\n{type(e).__name__}: {e}\n\n"
+                                 "Il file non è stato modificato.")
+            return False
+        if errors is None:
+            self._load_canceled = True
+            self._put_project_back(before)
+            self.statusBar().showMessage("Apertura annullata", 5000)
+            return False
+
+        try:
+            # Cartella collegata: si rilegge (le foto arrivate nel frattempo entrano in libreria) e si torna a seguirla
+            self._unwatch_library_folder()
+            self.library_folder = ""
+            folder = project["folder"]
+            if folder and os.path.isdir(folder):
+                self.link_library_folder(folder)
+            elif folder:
+                self.library_folder = normalize_path(folder)  # Resta collegata: si vede «non trovata»
+            self._update_folder_ui()
+            self._saved_library_folder = self.library_folder
+            # Progetti di prima della divisione carosello/reel: sono caroselli, i video oltre 60 s usano il primo minuto
+            trimmed = self._keep_videos_in_limit()
+            self._reset_history("Lavoro recuperato" if recovered else "Progetto aperto")
+            self._forget_preview_pages()
+            self._autosave_error = ""
+            self._last_saved_at = None
+            if recovered:
+                # Lavoro recuperato: resta "da salvare", con il nome del progetto originale se c'era
+                original = project["original_path"]
+                self.project_path = original if original and os.path.isfile(original) else None
+                self._saved_snapshot = None
+            else:
+                self.project_path = path
+                self._saved_snapshot = self._history[-1]
+                try:
+                    self._last_saved_at = datetime.fromtimestamp(os.path.getmtime(path))
+                except OSError:
+                    pass
+                self._add_recent(path)
+                if not os.path.isfile(thumbnail_path(path)):  # Progetti salvati prima delle miniature
+                    self._save_thumbnail(path)
+        finally:
+            self._loading_project = False  # Ora tela, cronologia e file sono dello stesso progetto
+        self._thumbnail_stale = False
+        self._free_unused_previews()
+        self._update_title()
+        self.fit_canvas_in_view()
+        self._update_canvas_count()
+        self._report_load_errors(errors)
+        if trimmed:
+            self.statusBar().showMessage("Carosello: i video più lunghi di 60 s usano il primo minuto. "
+                                         "Scegli la parte con Inizio e Fine, o converti il progetto in reel.", 10000)
+        # Quelle che ci sono ma non si leggono le ha già dette l'avviso qui sopra
+        missing = [p for p in self._missing_paths() if not os.path.isfile(p)]
+        if missing:
+            self._offer_relink(missing)
+        return True
+
+    @staticmethod
+    def _parse_project(data: dict, base_dir: str) -> dict:
+        """
+        Contenuto del file di un progetto, con i percorsi delle foto già risolti. Non tocca la finestra;
+        lancia un errore (ValueError, KeyError, TypeError…) se non è un progetto.
+        """
+        canvas = data["canvas"]
+        items = data["items"]
+        if not isinstance(canvas, dict) or not isinstance(items, list):
+            raise ValueError("mancano la tela o le foto")
 
         def resolve(entry) -> str:
             # Prova il percorso assoluto, poi quello relativo al progetto (cartella spostata)
@@ -230,20 +319,32 @@ class ProjectMixin:
         for bg in page_bgs:
             if isinstance(bg, dict) and bg.get("blur_path"):
                 bg["blur_path"] = resolve({"path": bg["blur_path"], "rel": bg.pop("blur_rel", None)})
-        lib_paths = [resolve(e) for e in library]
-        all_paths = list(dict.fromkeys(lib_paths + [s["path"] for s in items]))
+        folder = ""
+        linked = data.get("library_folder")
+        if isinstance(linked, dict) and linked.get("path"):
+            folder = linked["path"]
+            if not os.path.isdir(folder) and linked.get("rel"):
+                candidate = os.path.normpath(os.path.join(base_dir, linked["rel"].replace("\\", "/")))
+                if os.path.isdir(candidate):
+                    folder = candidate
+        captions = data.get("captions", [])
+        return {
+            "snapshot": {"canvas": canvas, "items": items, "texts": data.get("texts", []),
+                         "shapes": data.get("shapes", []), **({"captions": captions} if captions else {})},
+            "library": list(dict.fromkeys(resolve(e) for e in data.get("library", []))),
+            "folder": folder,
+            "original_path": data.get("original_path"),
+        }
 
-        self._remove_all_photos()
-        for t in self.get_canvas_texts() + self.get_canvas_captions() + self.get_canvas_shapes():
-            self.scene.removeItem(t)
-        self.loaded_library.clear()
-        self.list_library.clear()
-        # Le foto non trovate (spostate o rinominate) non si perdono: restano come segnaposto
+    def _show_project(self, project: dict) -> Optional[List[str]]:
+        """
+        Mette sulla tela (già vuota) un progetto letto da _parse_project. Ritorna gli errori di lettura
+        delle foto, o None se l'apertura è stata annullata.
+        """
+        snap, library = project["snapshot"], project["library"]
+        items = snap["items"]
+        all_paths = list(dict.fromkeys(library + [s["path"] for s in items]))
         found = [p for p in all_paths if os.path.isfile(p)]
-        for p in all_paths:
-            if p not in found:
-                IMAGE_CACHE.forget(p)
-        self._missing_library = [p for p in dict.fromkeys(lib_paths) if not os.path.isfile(p)]
         # Una sola barra per tutta l'apertura: lettura delle foto, poi le loro regolazioni colore
         adjusted = sum(1 for s in items if s.get("kind") != "video" and isinstance(s.get("adjust"), dict)
                        and adjustments_active(s["adjust"]) and s["path"] in found)
@@ -257,63 +358,85 @@ class ProjectMixin:
         try:
             _, errors = self._load_into_library(found, "Apertura progetto…", progress)
             if progress is not None and progress.wasCanceled():
-                progress = None  # Annullata: la barra è già chiusa, le regolazioni le calcolerà il disegno
+                progress = None  # La barra è già chiusa
+                return None
+            # Le foto non trovate (spostate o rinominate) non si perdono: restano come segnaposto. In libreria
+            # restano anche quelle che ci sono ma ora non si leggono (disco lento, file ancora in arrivo)
+            for p in all_paths:
+                if p not in found:
+                    IMAGE_CACHE.forget(p)
+            loaded = set(self.loaded_library)
+            self._missing_library = [p for p in library if p not in loaded]
             if progress is not None:
                 progress.setCancelButton(None)  # Annullare serve solo durante la lettura delle foto
-            self._restore_snapshot({"canvas": canvas, "items": items, "texts": texts, "shapes": shapes,
-                                    **({"captions": captions} if captions else {})})
+            self._restore_snapshot(snap)
+            self._snapshot()  # Un valore di tipo sbagliato si scopre qui, quando si può ancora tornare indietro
             self._prepare_adjusted_photos(progress, len(found))
         finally:
             if progress is not None:
                 progress.setValue(steps)
-        # Cartella collegata: si rilegge (le foto arrivate nel frattempo entrano in libreria) e si torna a seguirla
-        self._unwatch_library_folder()
-        self.library_folder = ""
-        linked = data.get("library_folder")
-        if isinstance(linked, dict) and linked.get("path"):
-            folder = linked["path"]
-            if not os.path.isdir(folder) and linked.get("rel"):
-                candidate = os.path.normpath(os.path.join(base_dir, linked["rel"].replace("\\", "/")))
-                if os.path.isdir(candidate):
-                    folder = candidate
-            if os.path.isdir(folder):
-                self.link_library_folder(folder)
-            else:
-                self.library_folder = normalize_path(folder)  # Resta collegata: si vede «non trovata»
-                self._update_folder_ui()
-        self._saved_library_folder = self.library_folder
-        # Progetti di prima della divisione carosello/reel: sono caroselli, i video oltre 60 s usano il primo minuto
-        trimmed = self._keep_videos_in_limit()
-        self._reset_history("Lavoro recuperato" if recovered else "Progetto aperto")
-        self._forget_preview_pages()
-        self._autosave_error = ""
-        self._last_saved_at = None
-        if recovered:
-            # Lavoro recuperato: resta "da salvare", con il nome del progetto originale se c'era
-            original = data.get("original_path")
-            self.project_path = original if original and os.path.isfile(original) else None
-            self._saved_snapshot = None
-        else:
-            self.project_path = path
-            self._saved_snapshot = self._history[-1]
-            try:
-                self._last_saved_at = datetime.fromtimestamp(os.path.getmtime(path))
-            except OSError:
-                pass
-            self._add_recent(path)
-            if not os.path.isfile(thumbnail_path(path)):  # Progetti salvati prima delle miniature
-                self._save_thumbnail(path)
-        self._update_title()
-        self.fit_canvas_in_view()
+        return errors
+
+    # Stato della tela rimesso com'era se l'apertura di un progetto non riesce (il resto lo fa _restore_snapshot,
+    # che però parte da questi: con i valori di un file rovinato si fermerebbe anche lui)
+    _WINDOW_STATE = ("current_layout_mode", "page_default_mode", "mosaic_style", "film_style", "tree_style",
+                     "layout_gap", "layout_margin", "_layout_seed", "export_name", "project_type")
+    _SCENE_STATE = ("frame_w", "frame_h", "num_frames", "active_page", "page_counts", "page_layouts", "page_seams",
+                    "page_locks", "page_bgs", "bg_mode", "bg_direction", "bg_blur_path", "bg_blur_amount", "bg_dim",
+                    "page_numbers", "page_number_format", "page_number_pos", "overlay_style", "swipe_hint",
+                    "swipe_text", "swipe_pos", "polaroid_shadow", "polaroid_depth")
+
+    def _clear_canvas_and_library(self):
+        # Non con get_canvas_photos(): ordina le foto, e quelle di un file rovinato possono non essere ordinabili
+        for item in self.scene.items():
+            if isinstance(item, (PhotoItem, TextItem, CaptionItem, ShapeItem)):
+                self.scene.removeItem(item)
+        self.loaded_library.clear()
+        self.list_library.clear()
+
+    def _set_project_aside(self) -> dict:
+        """Svuota tela e libreria per aprire un altro progetto, tenendo da parte ciò che serve a tornare indietro."""
+        before = {
+            "library": list(self.loaded_library),
+            # Le voci della libreria si tolgono dall'elenco ma non si distruggono: tornano com'erano, con le miniature
+            "thumbs": [self.list_library.takeItem(0) for _ in range(self.list_library.count())],
+            "missing": list(self._missing_library),
+            "window": {name: getattr(self, name) for name in self._WINDOW_STATE},
+            "scene": {name: getattr(self.scene, name) for name in self._SCENE_STATE},
+        }
+        self._clear_canvas_and_library()
+        return before
+
+    def _put_project_back(self, before: dict):
+        """Rimette il progetto messo da parte da _set_project_aside (il file nuovo non si è aperto)."""
+        self._loading_project = False
+        self._clear_canvas_and_library()
+        self.loaded_library[:] = before["library"]
+        for item in before["thumbs"]:
+            self.list_library.addItem(item)
+        self._missing_library = before["missing"]
+        for target, state in ((self, before["window"]), (self.scene, before["scene"])):
+            for name, value in state.items():
+                setattr(target, name, value)
+        self._restore_snapshot(self._history[self._history_index])
+        self._free_unused_previews()
+        self._update_library_ui()
         self._update_canvas_count()
-        self._report_load_errors(errors)
-        if trimmed:
-            self.statusBar().showMessage("Carosello: i video più lunghi di 60 s usano il primo minuto. "
-                                         "Scegli la parte con Inizio e Fine, o converti il progetto in reel.", 10000)
-        missing = self._missing_paths()
-        if missing:
-            self._offer_relink(missing)
-        return True
+        self._update_title()  # Riparte anche il salvataggio automatico, se c'era qualcosa da salvare
+        self.fit_canvas_in_view()
+
+    def _free_unused_previews(self):
+        """
+        Libera le anteprime delle foto che questo progetto non usa più: né in libreria, né sulla tela, né in
+        un passaggio della cronologia (Annulla le rimetterebbe).
+        """
+        paths = set(self.loaded_library) | {p.image_path for p in self.get_canvas_photos()} | {self.scene.bg_blur_path}
+        paths.update(self._page_bg_paths())
+        for snap in self._history:
+            paths.update(s["path"] for s in snap["items"])
+            paths.add(snap["canvas"].get("bg_blur_path"))
+            paths.update(bg.get("blur_path") for bg in snap["canvas"].get("page_bgs") or [] if bg)
+        IMAGE_CACHE.keep_only(paths)
 
     def _prepare_adjusted_photos(self, progress: Optional[QProgressDialog] = None, start: int = 0):
         """
@@ -409,8 +532,17 @@ class ProjectMixin:
         if self._confirm_discard_changes():
             self._load_project_file(path)
 
+    THUMBNAIL_EVERY_S = 60  # Salvataggi automatici: miniatura al massimo una volta al minuto
+
+    def _finish_thumbnail(self):
+        """Miniatura rimasta indietro con i salvataggi automatici: si rifà ora (il progetto è salvato com'è)."""
+        if self._thumbnail_stale and self.project_path:
+            self._save_thumbnail(self.project_path)
+
     def _save_thumbnail(self, path: str):
         """Miniatura della prima pagina per la finestra di avvio: a parte, nella cartella dati dell'app."""
+        self._thumbnail_stale = False
+        self._thumbnail_at = time.monotonic()
         fw, fh = self.scene.frame_w, self.scene.frame_h
         scale = THUMB_SIDE / max(fw, fh)
         w, h = max(1, round(fw * scale)), max(1, round(fh * scale))
@@ -462,22 +594,58 @@ class ProjectMixin:
         os.makedirs(base, exist_ok=True)
         return os.path.join(base, "salvataggio_automatico" + PROJECT_EXT)
 
+    RECOVERY_SLOTS = 20  # Finestre aperte insieme con una copia di recupero propria
+
+    def _recovery_slots(self) -> List[str]:
+        """Possibili copie di recupero: salvataggio_automatico, salvataggio_automatico_2, …"""
+        stem, ext = os.path.splitext(self._autosave_path())
+        return [stem + (f"_{i}" if i > 1 else "") + ext for i in range(1, self.RECOVERY_SLOTS + 1)]
+
+    @staticmethod
+    def _lock_recovery(path: str) -> Optional[QLockFile]:
+        """Prende la copia di recupero per questa finestra; None se è di un'altra finestra ancora aperta."""
+        lock = QLockFile(path + ".lock")
+        lock.setStaleLockTime(0)  # Vale finché quel programma è aperto; se si è chiuso di colpo Qt se ne accorge
+        return lock if lock.tryLock(0) else None
+
+    def _recovery_path(self) -> str:
+        """
+        Copia di recupero di questa finestra: ognuna ha la sua, due aperte insieme non se la rubano.
+        Una copia rimasta da una chiusura improvvisa non si prende: aspetta offer_recovery.
+        """
+        if self._recovery_lock is None:
+            slots = self._recovery_slots()
+            self._recovery_file = slots[-1]
+            for path in slots:
+                if os.path.isfile(path):
+                    continue
+                self._recovery_lock = self._lock_recovery(path)
+                if self._recovery_lock is not None:
+                    self._recovery_file = path
+                    break
+        return self._recovery_file
+
     def _autosave(self):
+        if self._loading_project:
+            return
         self._flush_pending_commit()
         if not self._history or not self._is_dirty() or not self._all_elements():
             return
-        path = self._autosave_path()
+        path = self._recovery_path()
         data = self._project_data(self._history[self._history_index], os.path.dirname(path))
         data["original_path"] = self.project_path
+        temp = path + ".salvataggio"
         try:
-            with open(path, "w", encoding="utf-8") as f:
+            # Prima un file accanto, poi lo scambio: una chiusura a metà non rovina la copia di prima
+            with open(temp, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False)
+            os.replace(temp, path)
         except OSError:
             pass
 
     def _remove_autosave(self):
         try:
-            os.remove(self._autosave_path())
+            os.remove(self._recovery_path())
         except OSError:
             pass
 
@@ -485,19 +653,44 @@ class ProjectMixin:
         """
         All'avvio: se l'app si era chiusa senza salvare, propone di recuperare il lavoro.
         Dice se il lavoro è stato recuperato (allora la finestra di avvio non serve).
+        Le copie delle finestre ancora aperte non si toccano.
         """
-        path = self._autosave_path()
-        if not os.path.isfile(path):
-            return False
-        recovered = False
-        answer = QMessageBox.question(
-            self, "Recuperare il lavoro?",
-            "L'ultima volta ScrolleR Studio si è chiuso senza salvare.\n"
-            "Vuoi recuperare il collage su cui stavi lavorando?")
-        if answer == QMessageBox.StandardButton.Yes:
-            recovered = self._load_project_file(path, recovered=True)
-        self._remove_autosave()
-        return recovered
+        own = self._recovery_path()
+        for path in self._recovery_slots():
+            if path == own or not os.path.isfile(path):
+                continue
+            lock = self._lock_recovery(path)
+            if lock is None:
+                continue  # È di un'altra finestra aperta adesso
+            try:
+                if self._recover_from(path):
+                    return True
+            except OSError:
+                pass  # Non si riesce a togliere la copia: la si riproporrà la prossima volta
+            finally:
+                lock.unlock()
+        return False
+
+    def _recover_from(self, path: str) -> bool:
+        when = datetime.fromtimestamp(os.path.getmtime(path))
+        while True:
+            answer = QMessageBox.question(
+                self, "Recuperare il lavoro?",
+                "L'ultima volta ScrolleR Studio si è chiuso senza salvare.\n"
+                f"Vuoi recuperare il collage del {when:%d/%m/%Y alle %H:%M}?")
+            if answer != QMessageBox.StandardButton.Yes:
+                os.remove(path)
+                return False
+            if self._load_project_file(path, recovered=True):
+                self._autosave()  # Subito una copia di questa finestra: il lavoro non resta mai senza
+                if os.path.isfile(self._recovery_path()) or not self._all_elements():
+                    os.remove(path)
+                return True
+            if not self._load_canceled:
+                # Non si apre: si mette da parte invece di cancellarla (potrebbe servire a recuperare qualcosa)
+                os.replace(path, os.path.splitext(self._autosave_path())[0] + "_non_aperto" + PROJECT_EXT)
+                return False
+            # Apertura annullata: si richiede, la copia è ancora lì
 
     # ---------- Salvataggio automatico nel file del progetto ----------
     PROJECT_AUTOSAVE_DELAY_MS = 3000  # Pausa dopo l'ultima modifica prima di salvare
@@ -529,6 +722,8 @@ class ProjectMixin:
         self._update_save_status()
 
     def _autosave_project(self):
+        if self._loading_project:
+            return  # Finita l'apertura si riprogramma da solo (_update_title)
         if not (self._project_autosave_enabled() and self.project_path and self._is_dirty()):
             return
         app = QApplication.instance()
@@ -581,12 +776,14 @@ class ProjectMixin:
     def _confirm_discard_changes(self) -> bool:
         self._flush_pending_commit()
         if not self._is_dirty():
+            self._finish_thumbnail()
             return True
         # Salvataggio automatico acceso: le ultime modifiche si salvano senza chiedere
         # (anche una tela svuotata, come farebbe il salvataggio automatico qualche secondo dopo)
         if self._project_autosave_enabled() and self.project_path:
             self._project_autosave_timer.stop()
             if self._write_project(self.project_path, automatic=True):
+                self._finish_thumbnail()
                 return True
         if not self._all_elements():
             return True
@@ -602,7 +799,13 @@ class ProjectMixin:
     def closeEvent(self, event):
         if self._confirm_discard_changes():
             self._save_panel_widths()
+            for timer in (self._commit_timer, self._autosave_timer, self._project_autosave_timer):
+                timer.stop()
+            self._unwatch_library_folder()
             self._remove_autosave()
+            if self._recovery_lock is not None:
+                self._recovery_lock.unlock()
+                self._recovery_lock = None
             event.accept()
         else:
             event.ignore()

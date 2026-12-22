@@ -39,6 +39,15 @@ def install():
     sys.excepthook = _on_exception
 
 
+def close():
+    """Alla chiusura del programma: da qui non si registra più nulla."""
+    global _log_file
+    if _log_file is not None:
+        faulthandler.disable()
+        _log_file.close()
+        _log_file = None
+
+
 def _on_exception(exc_type, exc, tb):
     text = "".join(traceback.format_exception(exc_type, exc, tb))
     if _log_file is not None:

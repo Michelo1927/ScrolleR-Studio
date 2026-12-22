@@ -19,7 +19,7 @@ from scrollr.cutout import (
 )
 from scrollr.icons import draw_lock_badge, icon_pixmap
 from scrollr.imaging import (
-    IMAGE_CACHE, NEUTRAL_ADJUST, PIXEL_ADJUST, adjustments_active, apply_adjustments, auto_levels_lut,
+    IMAGE_CACHE, NEUTRAL_ADJUST, PIXEL_ADJUST, adjustments_active, apply_adjustments, auto_levels_lut, contrast_mean_of,
     pil_to_qimage, qimage_to_pil
 )
 
@@ -142,13 +142,15 @@ class PhotoItem(QGraphicsObject):
         self.free = False           # Foto libera: fuori dalla disposizione automatica, si muove a mano
         # Riquadro prima di "Proporzioni foto", per poterci tornare con un clic
         self.saved_cell: Optional[dict] = None
-        # Regolazioni colore già applicate, una per versione (anteprima e nitida per lo zoom)
-        self._adjusted_cache: Dict[object, Tuple[tuple, QPixmap]] = {}  # False, True, "draft"
+        # Regolazioni colore già applicate all'anteprima (False) e alla sua bozza ("draft")
+        self._adjusted_cache: Dict[object, Tuple[tuple, QPixmap]] = {}
         self._lod_cache: Dict[int, Tuple[int, QPixmap]] = {}  # Copie ridotte per la foto vista piccola
         self._shadow_cache: Optional[Tuple[tuple, QPixmap]] = None  # Ombra pronta per la tela
         self._brect_cache: Optional[Tuple[tuple, QRectF]] = None   # Ingombro (vedi boundingRect)
         self._auto_lut: Optional[Tuple[int, List[int]]] = None  # Livelli automatici (chiave dell'anteprima)
-        self._cut_cache: Dict[bool, Tuple[tuple, QPixmap]] = {}  # Foto scontornata (anteprima e nitida)
+        self._mean_cache: Optional[Tuple[tuple, int]] = None  # Grigio medio del contrasto (vedi contrast_mean)
+        self._color_thumb: Optional[Tuple[int, Image.Image]] = None  # Copia piccola su cui si calcolano i due sopra
+        self._cut_cache: Optional[Tuple[tuple, QPixmap]] = None  # Anteprima scontornata
         self._sticker_cache: Optional[Tuple[tuple, QPainterPath]] = None  # Sagoma con il contorno, sulla cella
 
         # Stato interazione maniglie
@@ -184,32 +186,72 @@ class PhotoItem(QGraphicsObject):
         Anteprima con le regolazioni colore applicate e la sagoma, se c'è (ricalcolata solo quando cambiano).
         Con sharp=True usa la versione nitida per lo zoom, se è già pronta.
         """
+        if sharp and self.has_cutout and not self._drafting():
+            ready = IMAGE_CACHE.hires(self._sharp_key(True))
+            if ready is not None:
+                return ready
+            sharp = False
         pm = self._adjusted_pixmap(sharp)
         if not self.has_cutout or pm.isNull():
             return pm
         key = (pm.cacheKey(), tuple(self.cutout), self.cutout_soft)
-        cached = self._cut_cache.get(sharp)
-        if cached is None or cached[0] != key:
+        if self._cut_cache is None or self._cut_cache[0] != key:
             out = cut_image(qimage_to_pil(pm.toImage()), self.cutout, self.cutout_soft)
-            cached = self._cut_cache[sharp] = (key, QPixmap.fromImage(pil_to_qimage(out)))
-        return cached[1]
+            self._cut_cache = (key, QPixmap.fromImage(pil_to_qimage(out)))
+        return self._cut_cache[1]
+
+    def _drafting(self) -> bool:
+        """Slider dei colori trascinato: si vedono le regolazioni calcolate su una copia piccola."""
+        return PhotoItem.draft_adjust and not self.pixmap.isNull() and adjustments_active(self.adjust) \
+            and not self._showing_original()
 
     def _adjusted_pixmap(self, sharp: bool = False) -> QPixmap:
         """Anteprima (o versione nitida) con le sole regolazioni colore, senza la sagoma."""
-        if PhotoItem.draft_adjust and not self.pixmap.isNull() and adjustments_active(self.adjust)                 and not self._showing_original():
+        if self._drafting():
             return self._draft_pixmap()
-        hires = IMAGE_CACHE.hires(self.image_path) if sharp else None
-        sharp = hires is not None
-        pm = hires if sharp else self.pixmap
+        if sharp:
+            ready = IMAGE_CACHE.hires(self._sharp_key(False))
+            if ready is not None:
+                return ready
+        pm = self.pixmap
         if pm.isNull() or not adjustments_active(self.adjust) or self._showing_original():
             return pm
         key = self._adjust_key(pm)
-        cached = self._adjusted_cache.get(sharp)
+        cached = self._adjusted_cache.get(False)
         if cached is None or cached[0] != key:
-            out = apply_adjustments(qimage_to_pil(pm.toImage()), self.adjust,
-                                    detail_scale=pm.width() / 1000.0, auto_lut=self.auto_lut())
-            cached = self._adjusted_cache[sharp] = (key, QPixmap.fromImage(pil_to_qimage(out)))
+            out = apply_adjustments(qimage_to_pil(pm.toImage()), self.adjust, detail_scale=pm.width() / 1000.0,
+                                    auto_lut=self.auto_lut(), contrast_mean=self.contrast_mean())
+            cached = self._adjusted_cache[False] = (key, QPixmap.fromImage(pil_to_qimage(out)))
         return cached[1]
+
+    # ---------- Versione nitida per lo zoom (calcolata in sottofondo, vedi ImageCache.request_hires) ----------
+    def _sharp_key(self, cut: bool) -> tuple:
+        """Versione nitida che serve ora: foto, regolazioni colore e, con cut=True, sagoma."""
+        adjusted = adjustments_active(self.adjust) and not self._showing_original()
+        return (self.image_path, tuple(self.adjust.get(k) for k in PIXEL_ADJUST) if adjusted else None,
+                (tuple(tuple(p) for p in self.cutout), self.cutout_soft) if cut and self.has_cutout else None)
+
+    def sharp_keys(self) -> List[tuple]:
+        """Versioni nitide che il disegno userà: con sagoma ed effetti anche la foto intera (vedi _paint_cut_layer)."""
+        keys = [self._sharp_key(True)]
+        if self.has_cutout and self._effects_active():
+            keys.append(self._sharp_key(False))
+        return keys
+
+    def request_sharp(self, key: tuple):
+        """Chiede in sottofondo la versione nitida `key` (una di sharp_keys)."""
+        if self._drafting() or not IMAGE_CACHE.wants_hires(key):
+            return
+        adj = dict(self.adjust) if key[1] is not None else None
+        lut, mean = (self.auto_lut(), self.contrast_mean()) if adj else (None, None)
+        cutout, soft = (list(self.cutout), self.cutout_soft) if key[2] is not None else (None, 0)
+
+        def finish(img: Image.Image) -> Image.Image:
+            if adj:
+                img = apply_adjustments(img, adj, detail_scale=img.width / 1000.0, auto_lut=lut, contrast_mean=mean)
+            return cut_image(img, cutout, soft) if cutout else img
+
+        IMAGE_CACHE.request_hires(key, finish if adj or cutout else None)
 
     def _adjust_key(self, pm: QPixmap) -> tuple:
         return pm.cacheKey(), tuple((k, self.adjust.get(k)) for k in PIXEL_ADJUST)
@@ -224,7 +266,8 @@ class PhotoItem(QGraphicsObject):
         if not self.needs_adjusted():
             return None
         pm = self.pixmap
-        return self._adjust_key(pm), qimage_to_pil(pm.toImage()), dict(self.adjust), pm.width() / 1000.0, self.auto_lut()
+        return (self._adjust_key(pm), qimage_to_pil(pm.toImage()), dict(self.adjust), pm.width() / 1000.0,
+                self.auto_lut(), self.contrast_mean())
 
     def needs_adjusted(self) -> bool:
         """Ha regolazioni colore e l'anteprima regolata non è ancora pronta (controllo veloce)."""
@@ -237,8 +280,9 @@ class PhotoItem(QGraphicsObject):
     @staticmethod
     def compute_adjusted(job: tuple) -> QImage:
         """Calcolo di adjusted_job(): utilizzabile da più thread insieme (QImage sì, QPixmap no)."""
-        _key, img, adj, detail_scale, auto_lut = job
-        return pil_to_qimage(apply_adjustments(img, adj, detail_scale=detail_scale, auto_lut=auto_lut))
+        _key, img, adj, detail_scale, auto_lut, mean = job
+        return pil_to_qimage(apply_adjustments(img, adj, detail_scale=detail_scale, auto_lut=auto_lut,
+                                               contrast_mean=mean))
 
     def store_adjusted(self, key: tuple, image: QImage):
         """Solo nel thread principale: conserva l'anteprima regolata, pronta per il primo disegno."""
@@ -254,8 +298,8 @@ class PhotoItem(QGraphicsObject):
             if max(pm.width(), pm.height()) > self.DRAFT_SIDE:
                 small = pm.scaled(self.DRAFT_SIDE, self.DRAFT_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
                                   Qt.TransformationMode.FastTransformation)
-            out = apply_adjustments(qimage_to_pil(small.toImage()), self.adjust,
-                                    detail_scale=small.width() / 1000.0, auto_lut=self.auto_lut())
+            out = apply_adjustments(qimage_to_pil(small.toImage()), self.adjust, detail_scale=small.width() / 1000.0,
+                                    auto_lut=self.auto_lut(), contrast_mean=self.contrast_mean())
             draft = QPixmap.fromImage(pil_to_qimage(out))
             if draft.size() != pm.size():
                 draft = draft.scaled(pm.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
@@ -267,19 +311,42 @@ class PhotoItem(QGraphicsObject):
         """Immagine su cui si calcolano livelli automatici e miniature dei filtri (un video usa la copertina)."""
         return self.pixmap
 
+    def _color_source_small(self) -> Optional[Image.Image]:
+        """Copia piccola dell'immagine su cui si calcolano livelli automatici e grigio medio."""
+        pm = self.color_source_pixmap()
+        if pm.isNull():
+            return None
+        if self._color_thumb is None or self._color_thumb[0] != pm.cacheKey():
+            small = qimage_to_pil(pm.toImage()).convert("RGB")
+            small.thumbnail((400, 400))
+            self._color_thumb = (pm.cacheKey(), small)
+        return self._color_thumb[1]
+
     def contrast_mean(self) -> Optional[int]:
-        """Grigio fisso attorno a cui allargare il contrasto (None: quello di ogni immagine; vedi VideoItem)."""
-        return None
+        """
+        Grigio attorno a cui si allarga il contrasto: quello della foto intera (di un video: della copertina),
+        lo stesso sulla tela e in esportazione, che legge solo la parte visibile. In un video vale per tutti i
+        fotogrammi: con la media di ciascuno la luminosità «pulserebbe» quando la scena cambia.
+        """
+        if not self.adjust.get("contrast"):
+            return None
+        small = self._color_source_small()
+        if small is None:
+            return None
+        key = (self._color_thumb[0], bool(self.adjust.get("auto")), self.adjust.get("brightness", 0))
+        if self._mean_cache is None or self._mean_cache[0] != key:
+            self._mean_cache = (key, contrast_mean_of(small, self.adjust, self.auto_lut()))
+        return self._mean_cache[1]
 
     def auto_lut(self) -> Optional[List[int]]:
         """Livelli automatici calcolati una volta sull'anteprima della foto intera (None se non servono)."""
         if not self.adjust.get("auto"):
             return None
-        pm = self.color_source_pixmap()
-        if pm.isNull():
+        small = self._color_source_small()
+        if small is None:
             return None
-        if self._auto_lut is None or self._auto_lut[0] != pm.cacheKey():
-            self._auto_lut = (pm.cacheKey(), auto_levels_lut(qimage_to_pil(pm.toImage())))
+        if self._auto_lut is None or self._auto_lut[0] != self._color_thumb[0]:
+            self._auto_lut = (self._color_thumb[0], auto_levels_lut(small))
         return self._auto_lut[1]
 
     def _showing_original(self) -> bool:
@@ -395,7 +462,8 @@ class PhotoItem(QGraphicsObject):
         box = (math.floor(x0 * full.width), math.floor(y0 * full.height),
                math.ceil(x1 * full.width), math.ceil(y1 * full.height))
         part = full.crop(box)
-        part = apply_adjustments(part, self.adjust, detail_scale=full.width / 1000.0, auto_lut=self.auto_lut())
+        part = apply_adjustments(part, self.adjust, detail_scale=full.width / 1000.0, auto_lut=self.auto_lut(),
+                                 contrast_mean=self.contrast_mean())
         out = apply_mask(part, mask_image(self.cutout, self.cutout_soft, full.width, full.height,
                                           tuple(float(v) for v in box), part.size))
         if self.flip_h:
@@ -1036,13 +1104,17 @@ class PhotoItem(QGraphicsObject):
             return False, redraw
         waiting = False
         sharp = self._needs_sharp(painter)
-        if sharp and IMAGE_CACHE.hires(self.image_path) is None:
-            scene = self.scene()
-            waiting = not self.is_missing
-            if getattr(scene, "hires_on_hold", False):
-                scene.hires_wanted.add(self.image_path)  # Vista in movimento: si chiede quando si ferma
-            else:
-                IMAGE_CACHE.request_hires(self.image_path)  # In sottofondo: per ora si usa l'anteprima
+        if sharp:
+            key = self._sharp_key(cut)
+            if IMAGE_CACHE.hires(key) is None:
+                scene = self.scene()
+                waiting = not self.is_missing
+                if getattr(scene, "hires_on_hold", False):
+                    scene.hires_wanted.add(self.image_path)  # Vista in movimento: si chiede quando si ferma
+                else:
+                    self.request_sharp(key)  # In sottofondo: per ora si usa l'anteprima
+                    if not cut:
+                        self.request_sharp(self._sharp_key(True))  # La ridisegna la sagoma
         pm = self.display_pixmap(sharp) if cut else self._adjusted_pixmap(sharp)
         redraw = None
         if pm.width() > 0 and pm.height() > 0:

@@ -13,6 +13,7 @@ from PIL import Image, ImageMath
 try:
     import av
     import av.filter  # Rallentamento dell'audio (atempo) nella finestra Sottotitoli
+    from av.video.reformatter import ColorRange, Colorspace, VideoReformatter
 except ImportError:  # Senza PyAV i video non compaiono tra i formati accettati (vedi config)
     av = None
 
@@ -27,6 +28,7 @@ def max_video_seconds(project_type: str) -> float:
     """Durata massima della parte usata di un video: 5 minuti nei reel, 60 s nei caroselli."""
     return VIDEO_MAX_SECONDS if project_type == "reel" else CAROUSEL_SLIDE_SECONDS
 VIDEO_MAX_SIDE = 1920        # Lato lungo massimo dell'MP4: oltre, i social ricomprimono comunque
+_BT709 = 1                   # Codice dei colori dell'HD (spazio, primari e curva) nei metadati del video
 AUDIO_RATE = 44100
 _BYTES_PER_SAMPLE = 4        # s16 stereo: 2 canali × 2 byte
 
@@ -381,6 +383,11 @@ class Mp4Writer:
         self.video.pix_fmt = "yuv420p"
         if codec != "libx264":
             self.video.bit_rate = 12_000_000
+        # Colori dell'HD (BT.709), scritti nel file: senza, i lettori indovinano e verdi e incarnati cambiano
+        cc = self.video.codec_context
+        cc.colorspace, cc.color_primaries, cc.color_trc = (_BT709,) * 3
+        cc.color_range = int(ColorRange.MPEG)
+        self._reformatter = VideoReformatter()  # Uno solo: la conversione si prepara una volta per file
         self.audio = None
         self._pcm = audio or b""
         self._pcm_pos = 0  # Campioni già scritti
@@ -457,7 +464,10 @@ class Mp4Writer:
                 self._error = e
 
     def _encode(self, rgba: bytes):
-        frame = av.VideoFrame.from_bytes(rgba, self.width, self.height, format="rgba")
+        frame = self._reformatter.reformat(
+            av.VideoFrame.from_bytes(rgba, self.width, self.height, format="rgba"), format="yuv420p",
+            dst_colorspace=Colorspace.ITU709, dst_color_range=ColorRange.MPEG)
+        frame.colorspace, frame.color_range = _BT709, int(ColorRange.MPEG)
         frame.pts = self._n
         frame.time_base = Fraction(1, self.fps)
         for packet in self.video.encode(frame):

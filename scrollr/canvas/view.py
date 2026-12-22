@@ -44,6 +44,7 @@ def hold_hires(owner):
     if scene is None:
         return
     scene.hires_on_hold = True
+    IMAGE_CACHE.new_hires_round()
     timer = getattr(owner, "_hires_timer", None)
     if timer is None:
         timer = owner._hires_timer = QTimer(owner)
@@ -71,15 +72,18 @@ def _release_hires(owner):
              and any(r.intersects(it.sceneBoundingRect()) for r in rects)]
     items.sort(key=lambda it: (it.sceneBoundingRect().center() - center).manhattanLength())
     # Non più di quante ne tiene la memoria, altrimenti le ultime scaccerebbero le prime
-    paths = list(dict.fromkeys(it.image_path for it in items))[:IMAGE_CACHE.HIRES_CACHE_SIZE]
-    for path in paths:
-        if IMAGE_CACHE.hires(path) is None:
-            IMAGE_CACHE.request_hires(path)
+    keys = {}
+    for it in items:
+        for key in it.sharp_keys():
+            if key in keys or len(keys) < IMAGE_CACHE.HIRES_CACHE_SIZE:
+                keys.setdefault(key, []).append(it)
+    for key, users in keys.items():
+        if IMAGE_CACHE.hires(key) is None:
+            users[0].request_sharp(key)
         else:
             # Arrivata durante lo spostamento: ora la foto si ridisegna con quella
-            for it in items:
-                if it.image_path == path:
-                    it.update()
+            for it in users:
+                it.update()
 
 
 def pan_bars_by(owner, h_bar, v_bar, dx: float, dy: float):

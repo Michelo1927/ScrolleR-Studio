@@ -12,7 +12,7 @@ from PIL import Image
 
 from scrollr.canvas.photo_item import PhotoItem
 from scrollr.imaging import (
-    IMAGE_CACHE, PIXEL_ADJUST, adjustments_active, apply_adjustments, contrast_mean_of, pil_to_qimage, qimage_to_pil,
+    IMAGE_CACHE, PIXEL_ADJUST, adjustments_active, apply_adjustments, pil_to_qimage, qimage_to_pil,
 )
 from scrollr.theme import ui_font
 from scrollr.video import FrameReader, grab_frame, video_info
@@ -43,7 +43,6 @@ class VideoItem(PhotoItem):
         self.poster = 0.0                      # Copertina: secondo mostrato sulla tela e nel collage intero
         self._poster_cache: Optional[Tuple[float, QPixmap]] = None
         self._color_cache: Optional[Tuple[tuple, QPixmap]] = None   # Copertina con i colori regolati
-        self._mean_cache: Optional[Tuple[tuple, int]] = None        # Grigio medio della copertina (contrasto)
         self._export_poster: Optional[Tuple[tuple, Image.Image]] = None
         self._export_frame: Optional[Image.Image] = None
         self._reader: Optional[FrameReader] = None
@@ -185,21 +184,6 @@ class VideoItem(PhotoItem):
     # ---------- Colori: calcolati sulla copertina e uguali per tutti i fotogrammi ----------
     def color_source_pixmap(self) -> QPixmap:
         return self._poster_pixmap()
-
-    def contrast_mean(self) -> Optional[int]:
-        """
-        Il contrasto si allarga attorno al grigio medio della copertina, lo stesso per ogni fotogramma:
-        con la media di ciascuno la luminosità «pulserebbe» quando la scena cambia.
-        """
-        if not self.adjust.get("contrast"):
-            return None
-        pm = self.color_source_pixmap()
-        if pm.isNull():
-            return None
-        key = (pm.cacheKey(), bool(self.adjust.get("auto")), self.adjust.get("brightness", 0))
-        if self._mean_cache is None or self._mean_cache[0] != key:
-            self._mean_cache = (key, contrast_mean_of(qimage_to_pil(pm.toImage()), self.adjust, self.auto_lut()))
-        return self._mean_cache[1]
 
     def needs_adjusted(self) -> bool:
         return False  # La copertina regolata si calcola al primo disegno (non è l'anteprima del file)

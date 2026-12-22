@@ -36,6 +36,28 @@ class ScrollerApp(QApplication):
         return super().event(e)
 
 
+def _leave(code: int):
+    """
+    Chiude il programma senza lo smontaggio finale di Python. Lì gli oggetti Qt si distruggono in ordine
+    sparso e ogni tanto PyQt ne libera uno già sparito: Windows segnalava un arresto anomalo dopo la
+    chiusura (dalla 1.15.0). Qui è già tutto salvato: ci pensa closeEvent, prima che app.exec() finisca.
+    """
+    if sys.platform == "win32" and QApplication.clipboard().ownsClipboard():
+        # Gli elementi copiati restano negli appunti anche a programma chiuso (di solito lo fa Qt smontandosi)
+        try:
+            import ctypes
+            ctypes.windll.ole32.OleFlushClipboard()
+        except Exception:
+            pass
+    crashlog.close()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (AttributeError, OSError, ValueError):
+            pass  # Nell'app impacchettata non c'è una console
+    os._exit(code)
+
+
 def main():
     if sys.platform == "win32":
         # Senza un ID proprio Windows mostra l'icona di Python sulla barra delle applicazioni
@@ -68,7 +90,7 @@ def main():
         window.check_updates_on_startup()
 
     QTimer.singleShot(300, open_startup_project)
-    sys.exit(app.exec())
+    _leave(app.exec())
 
 
 if __name__ == "__main__":

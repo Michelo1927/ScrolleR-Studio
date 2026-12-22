@@ -71,14 +71,16 @@ class LibraryMixin:
         pool = ThreadPoolExecutor(max_workers=max(1, min(8, (os.cpu_count() or 2) - 1)),
                                   thread_name_prefix="anteprime")
         futures = {p: pool.submit(ImageCache.decode_preview, p) for p in todo}
-        jobs = list(futures.values())
+        finished = []  # Un segno per ogni lettura finita: tenere i Future terrebbe in memoria tutte le foto lette
+        for f in futures.values():
+            f.add_done_callback(lambda _f: finished.append(1))
         total = len(paths)
         # Già in memoria: contano subito come fatte. La barra segue le letture finite da tutti i thread,
         # non solo quella che si sta aspettando, e non arriva mai al massimo (lo mette chi la chiude)
-        ready = total - len(jobs)
+        ready = total - len(futures)
 
         def show(name: str):
-            value = max(progress.value(), min(total - 1, ready + sum(f.done() for f in jobs)))
+            value = max(progress.value(), min(total - 1, ready + len(finished)))
             progress.setValue(value)
             progress.setLabelText(f"{title}\n{name}  ({value + 1} di {total})")
             QApplication.processEvents()
@@ -374,6 +376,7 @@ class LibraryMixin:
             if self.list_library.item(row).data(Qt.ItemDataRole.UserRole) in drop:
                 self.list_library.takeItem(row)
         self.loaded_library = [p for p in self.loaded_library if p not in drop]
+        self._free_unused_previews()
         self._update_library_ui()
 
     def _update_folder_ui(self):
@@ -504,6 +507,7 @@ class LibraryMixin:
             if path in self.loaded_library:
                 self.loaded_library.remove(path)
             self.list_library.takeItem(self.list_library.row(it))
+        self._free_unused_previews()
         self._update_library_ui()
 
     def add_all_library_to_canvas(self):

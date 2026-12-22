@@ -7,6 +7,7 @@ from PyQt6.QtGui import QColor, QFont
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
 
 from scrollr.icons import make_icon
+from scrollr.imaging import IMAGE_CACHE
 from scrollr.keys import kb
 from scrollr.theme import THEME
 
@@ -74,6 +75,7 @@ class HistoryMixin:
 
     def _restore_snapshot(self, snap: dict):
         self._restoring = True
+        IMAGE_CACHE.new_hires_round()  # Le foto cambiano: le versioni nitide si possono richiedere
         self._seam_added_frames = None
         try:
             c = snap["canvas"]
@@ -203,6 +205,7 @@ class HistoryMixin:
 
     def _schedule_commit(self):
         if not self._restoring:
+            IMAGE_CACHE.new_hires_round()
             self._commit_timer.start()
 
     def _commit_history(self):

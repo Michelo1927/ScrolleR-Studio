@@ -28,15 +28,16 @@ At launch a **start window** asks what to work on: recent projects with a thumbn
 opens them), **Open project…**, and the same formats as File → New project. Closing it without a choice leaves an
 empty carousel. It does not appear when the app is opened by double-clicking a project or after recovering unsaved
 work. Thumbnails are kept in the app's data folder (`miniature`), not in the `.scrlproj` file: they are written
-whenever a project is saved or opened.
+when a project is saved or opened (at most once a minute while autosaving).
 
 Once a project has a file, **autosave** writes it back to its `.scrlproj` a few seconds after the last change (never
 in the middle of a drag or while a dialog is open), and closing or switching project saves the last changes without
 asking. It is on by default and can be turned off in **File → Autosave** (*Salvataggio automatico*). A project that
 was never saved is not written anywhere on its own: it is covered by the recovery copy, written every minute to the
-app's data folder and offered at the next launch after an unexpected close. The status bar shows whether the project
-is saved, waiting to be saved or has unsaved changes, and turns red if an autosave fails (the file is written to a
-temporary file first and then swapped, so a failed save never damages the project).
+app's data folder (one copy per open window) and offered at the next launch after an unexpected close. A project file
+that is damaged, or whose opening is cancelled, leaves the open project as it was. The status bar shows whether the
+project is saved, waiting to be saved or has unsaved changes, and turns red if an autosave fails (the file is written
+to a temporary file first and then swapped, so a failed save never damages the project).
 
 Everything about exporting is in one **Export** window (Ctrl+E, or the Export button): **Separate pages** (click the
 thumbnails to choose which) or **Whole collage** (all pages in a single image), PNG or JPG (with its quality),

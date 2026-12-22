@@ -5,7 +5,7 @@ import os
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, List, Optional
+from typing import Callable, Dict, Iterable, List, Optional
 
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage
@@ -63,6 +63,24 @@ def original_size(path: str) -> Optional[tuple]:
         return None
 
 
+def _to_8bit(img: Image.Image) -> Image.Image:
+    """
+    Grigi a 16 o 32 bit (scansioni, foto scientifiche) riportati a 8: convertiti così come sono Pillow
+    taglierebbe tutto ciò che supera 255, cioè quasi tutta la foto diventerebbe bianca.
+    """
+    if not (img.mode.startswith("I") or img.mode == "F"):
+        return img
+    if img.mode.startswith("I;16"):
+        top = 65535
+    else:
+        # Interi a 32 bit e virgola mobile non dicono la loro scala: si riconosce dal valore più alto
+        high = img.getextrema()[1]
+        top = next((t for t in ((1,) if img.mode == "F" else ()) + (255, 65535) if high <= t), high)
+    if top == 255:
+        return img.convert("L")
+    return img.convert("F").point(lambda v: v * (255.0 / top) + 0.5).convert("L")
+
+
 def load_pil_srgb(path: str, max_side: Optional[int] = None, exact: bool = True) -> Image.Image:
     """
     Apre un'immagine applicando rotazione EXIF e conversione del profilo colore ICC in sRGB
@@ -94,6 +112,7 @@ def load_pil_srgb(path: str, max_side: Optional[int] = None, exact: bool = True)
         src.load()
         img = src.copy()
 
+    img = _to_8bit(img)
     has_alpha = img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info)
     out_mode = "RGBA" if has_alpha else "RGB"
     # exact=False (esportazione): basta che la foto sia almeno max_side; si riduce solo se è molto
@@ -267,7 +286,7 @@ def apply_adjustments(img: Image.Image, adj: dict, detail_scale: Optional[float]
 
 class HiresNotifier(QObject):
     """Avvisa il thread principale che la versione nitida di una foto è pronta."""
-    ready = pyqtSignal(str, QImage)
+    ready = pyqtSignal(object, QImage)  # Chiave della versione (vedi ImageCache.hires), immagine
 
 
 class ImageCache:
@@ -285,8 +304,10 @@ class ImageCache:
         # Originali per l'esportazione: {percorso: (lato richiesto o None = intera, immagine)}.
         # Si leggono solo grandi quanto serve all'uscita e si liberano a fine esportazione
         self._full: Dict[str, tuple] = {}
-        self._hires: "OrderedDict[str, QPixmap]" = OrderedDict()
+        # Versioni nitide già pronte da disegnare, con le regolazioni colore e la sagoma: {chiave: immagine}
+        self._hires: "OrderedDict[tuple, QPixmap]" = OrderedDict()
         self._hires_pending: set = set()
+        self._hires_done: set = set()  # Già date a vista ferma (vedi new_hires_round)
         self._hires_pool: Optional[ThreadPoolExecutor] = None
         self._notifier: Optional[HiresNotifier] = None
 
@@ -315,36 +336,55 @@ class ImageCache:
             self._notifier.ready.connect(self._on_hires_ready)
         return self._notifier
 
-    def hires(self, path: str) -> Optional[QPixmap]:
-        pm = self._hires.get(path)
+    def hires(self, key: tuple) -> Optional[QPixmap]:
+        """Versione nitida `key` = (percorso, regolazioni, sagoma), se è pronta (vedi PhotoItem.sharp_keys)."""
+        pm = self._hires.get(key)
         if pm is not None:
-            self._hires.move_to_end(path)
+            self._hires.move_to_end(key)
         return pm
 
-    def request_hires(self, path: str):
-        """Chiede in sottofondo la versione nitida; quando è pronta la tela si ridisegna da sola."""
-        if path in self._hires or path in self._hires_pending or path not in self._previews:
+    def wants_hires(self, key: tuple) -> bool:
+        """La versione nitida va chiesta: non c'è, non sta arrivando e la foto non è mancante."""
+        return not (key in self._hires or key in self._hires_pending or key in self._hires_done
+                    or key[0] not in self._previews)
+
+    def request_hires(self, key: tuple, finish: Optional[Callable[[Image.Image], Image.Image]] = None):
+        """
+        Chiede in sottofondo la versione nitida; quando è pronta la tela si ridisegna da sola. `finish`
+        applica regolazioni e sagoma alla foto letta, sempre in sottofondo: su una foto da 12 MP chiede
+        qualche secondo, e nel thread principale fermerebbe la finestra.
+        """
+        if not self.wants_hires(key):
             return
         notifier = self.hires_notifier()
         if self._hires_pool is None:
             self._hires_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="nitida")
-        self._hires_pending.add(path)
-        self._hires_pool.submit(self._decode_hires, path, notifier)
+        self._hires_pending.add(key)
+        self._hires_pool.submit(self._decode_hires, key, finish, notifier)
 
-    def _decode_hires(self, path: str, notifier: "HiresNotifier"):
+    def _decode_hires(self, key: tuple, finish: Optional[Callable], notifier: "HiresNotifier"):
         try:
-            image = pil_to_qimage(load_pil_srgb(path, self.HIRES_MAX_SIDE))
+            image = load_pil_srgb(key[0], self.HIRES_MAX_SIDE)
+            image = pil_to_qimage(finish(image) if finish is not None else image)
         except Exception:
             image = QImage()
-        notifier.ready.emit(path, image)  # Arriva nel thread principale (connessione in coda)
+        notifier.ready.emit(key, image)  # Arriva nel thread principale (connessione in coda)
 
-    def _on_hires_ready(self, path: str, image: QImage):
-        self._hires_pending.discard(path)
-        if image.isNull() or path not in self._previews:
+    def _on_hires_ready(self, key: tuple, image: QImage):
+        self._hires_pending.discard(key)
+        self._hires_done.add(key)
+        if image.isNull() or key[0] not in self._previews:
             return
-        self._hires[path] = QPixmap.fromImage(image)
+        self._hires[key] = QPixmap.fromImage(image)
         while len(self._hires) > self.HIRES_CACHE_SIZE:
             self._hires.popitem(last=False)
+
+    def new_hires_round(self):
+        """
+        La vista si è mossa: le versioni nitide si possono richiedere. A vista ferma ognuna si dà una volta
+        sola, altrimenti con più foto di quante ne tiene la memoria si scaccerebbero a vicenda senza fine.
+        """
+        self._hires_done.clear()
 
     def preview(self, path: str) -> QPixmap:
         pm = self._previews.get(path)
@@ -357,7 +397,19 @@ class ImageCache:
         """Il file non esiste più (spostato o rinominato con l'app aperta): non va più mostrato."""
         self._previews.pop(path, None)
         self._full.pop(path, None)
-        self._hires.pop(path, None)
+        self._drop_hires(lambda p: p == path)
+
+    def _drop_hires(self, gone: Callable[[str], bool]):
+        for key in [k for k in self._hires if gone(k[0])]:
+            del self._hires[key]
+        self._hires_done = {k for k in self._hires_done if not gone(k[0])}
+
+    def keep_only(self, paths: Iterable[str]):
+        """Libera la memoria di tutte le foto tranne `paths` (progetto cambiato, foto tolte dalla libreria)."""
+        paths = set(paths)
+        for p in [p for p in self._previews if p not in paths]:
+            del self._previews[p]
+        self._drop_hires(lambda p: p not in paths)
 
     def alias(self, old: str, new: str):
         """Il file `new` è una copia identica di `old` (raccolta del progetto): riusa l'anteprima."""
@@ -389,8 +441,13 @@ class ImageCache:
                 return None
         return self._full[path][1]
 
-    def release_full(self):
-        self._full.clear()
+    def release_full(self, paths: Optional[Iterable[str]] = None):
+        """Libera gli originali dell'esportazione: tutti, o solo `paths`."""
+        if paths is None:
+            self._full.clear()
+            return
+        for p in paths:
+            self._full.pop(p, None)
 
 
 IMAGE_CACHE = ImageCache()
