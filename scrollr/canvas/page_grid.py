@@ -1,10 +1,11 @@
 """Pagine a scacchiera: una vista per pagina sulla stessa tela, disposte in griglia scorrevole."""
 import math
+import time
 from typing import List, Optional
 
-from PyQt6.QtCore import Qt, QEvent, QPoint, QPointF, QRectF, QSize, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import QFrame, QGridLayout, QScrollArea, QToolTip, QWidget
+from PyQt6.QtCore import Qt, QEvent, QPoint, QPointF, QRectF, QSize, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter, QRegion
+from PyQt6.QtWidgets import QApplication, QFrame, QGridLayout, QScrollArea, QToolTip, QWidget
 
 from scrollr.canvas.scene import CollageScene
 from scrollr.canvas.view import CanvasView, hold_hires, pan_bars_by, wheel_action
@@ -13,6 +14,8 @@ from scrollr.theme import THEME, ui_font
 # Margini di ogni pagina sullo schermo, in pixel: in alto c'è l'etichetta "Pagina N"
 SIDE_PX, TOP_PX, BOTTOM_PX = 7, 28, 10
 GAP_PX = 28    # Spazio tra le colonne: lì stanno il «+» per aggiungere una pagina e la catena «a cavallo»
+IMAGES_IDLE_MS = 350        # Tela ferma da tanto: si preparano le immagini delle pagine (vedi PageTileView.image)
+IMAGES_MAX_PX = 40_000_000  # Pixel tenuti in tutto dalle immagini delle pagine (circa 160 MB)
 OUTER_PX = 24  # Spazio libero minimo attorno alla griglia
 FIT_PX = 70    # Fascia di sfondo attorno alla griglia adattata alla finestra (comoda da afferrare)
 
@@ -33,12 +36,100 @@ class PageTileView(CanvasView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        # Immagine della pagina com'è sullo schermo: (misura e zoom, immagine, foto che chiedono la versione nitida)
+        self._image = None
+        self._changed_at = 0.0  # Ultima modifica della pagina
+
+    # ---------- Immagine pronta: spostando la griglia si copia quella ----------
+    def _image_key(self) -> tuple:
+        return self.grid.scale, self.width(), self.height(), self.devicePixelRatioF()
+
+    def image_ready(self) -> bool:
+        return self._image is not None and self._image[0] == self._image_key()
+
+    def image_pixels(self) -> int:
+        return round(self.width() * self.height() * self.devicePixelRatioF() ** 2)
+
+    def forget_image(self):
+        self._image = None
+        self._changed_at = time.monotonic()
+
+    def make_image(self) -> bool:
+        """
+        Prepara l'immagine della pagina, se non c'è già e se non è troppo grande. Mai mentre la pagina si sta
+        disegnando: Qt chiuderebbe il disegno in corso e la pagina resterebbe vuota.
+        """
+        if self.image_ready():
+            return True
+        self._image = None
+        if not self.grid.room_for(self):
+            return False
+        # Disegnandola non si caricano versioni nitide (la pagina può essere fuori dallo schermo): si segna
+        # quali servirebbero, e si chiedono solo quando la pagina si vede
+        sc = self.scene()
+        hold, wanted = sc.hires_on_hold, sc.hires_wanted
+        sc.hires_on_hold, sc.hires_wanted = True, set()
+        self._making = True
+        try:
+            pm = self.viewport().grab()
+        finally:
+            self._making = False
+            missing = sc.hires_wanted
+            sc.hires_on_hold, sc.hires_wanted = hold, wanted
+        self._image = (self._image_key(), pm, missing)
+        return True
+
+    def _ready_image(self):
+        return (self._image[1], self.viewportTransform()) if self.image_ready() else None
+
+    def _take_snap(self, visible):
+        # Tutta la pagina, non solo la parte visibile: rimpicciolendo il resto entra nello schermo
+        return self._ready_image() if self.make_image() else super()._take_snap(visible)
+
+    def _drop_snap(self):
+        # Lo zoom finisce per tutte le pagine insieme: una sola ancora «in zoom» lo farebbe ricominciare alle altre
+        for tile in self.grid.tiles:
+            tile._snap_timer.stop()
+            CanvasView._drop_snap(tile)
+
+    def is_changing(self) -> bool:
+        """La pagina è appena cambiata (o c'è un video in riproduzione): la sua immagine durerebbe un attimo."""
+        return time.monotonic() - self._changed_at <= 0.3
+
+    def on_screen(self) -> bool:
+        return not self.viewport().visibleRegion().isEmpty()
+
+    def start_snap(self):
+        """Pagina entrata nello schermo durante uno zoom continuo: da qui in poi si ingrandisce la sua immagine."""
+        if self._snap is None and self.make_image():
+            self._snap = self._ready_image()
+            self._snap_timer.start()
+
+    _making = False
+
+    def viewportEvent(self, event):
+        # Griglia in movimento: ogni pagina che entra si copia dalla sua immagine invece di ridisegnarla.
+        # L'immagine si usa solo se c'è già: prepararla qui, a disegno iniziato, lascerebbe la pagina vuota
+        # (vedi PageGridView.prepare_visible)
+        if event.type() == QEvent.Type.Paint and not self._making and not self.hold_paint and self._snap is None \
+                and self.grid.moving() and self.image_ready():
+            sc = self.scene()
+            if sc.frame_meter is not None:
+                sc.frame_meter.painted()
+            sc.hires_wanted |= self._image[2]
+            painter = QPainter(self.viewport())
+            painter.setClipRegion(event.region())
+            painter.drawPixmap(0, 0, self._image[1])
+            painter.end()
+            return True
+        return super().viewportEvent(event)
 
     def page_rect(self) -> QRectF:
         sc = self.scene()
         return QRectF(self.index * sc.frame_w, 0, sc.frame_w, sc.frame_h)
 
     def apply_scale(self, s: float):
+        self._image = None  # Era della misura di prima: non serve più, e occuperebbe memoria
         rect = self.page_rect().adjusted(-SIDE_PX / s, -TOP_PX / s, SIDE_PX / s, BOTTOM_PX / s)
         self.setSceneRect(rect)
         self.resetTransform()
@@ -70,6 +161,17 @@ class PageTileView(CanvasView):
 
     def _only_page(self):
         return self.index
+
+    def _paint_uncovered(self, region: QRegion):
+        # Attorno alla pagina c'è solo lo sfondo (i margini restano di pochi pixel a ogni zoom)
+        page = self.viewportTransform().mapRect(self.page_rect()).toAlignedRect().adjusted(2, 2, -2, -2)
+        if not region.intersects(page):
+            painter = QPainter(self.viewport())
+            painter.setClipRegion(region)
+            painter.fillRect(region.boundingRect(), QColor(THEME["backdrop"]))
+            painter.end()
+            return
+        super()._paint_uncovered(region)
 
     def drawForeground(self, painter: QPainter, rect: QRectF):
         super().drawForeground(painter, rect)
@@ -247,6 +349,84 @@ class PageGridView(QScrollArea):
         self._layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWidget(self._container)
         scene.changed.connect(self._refresh_controls)
+        scene.changed.connect(self._forget_images)
+        self._images_timer = QTimer(self)
+        self._images_timer.setSingleShot(True)
+        self._images_timer.timeout.connect(self._prepare_images)
+        for bar in (self.horizontalScrollBar(), self.verticalScrollBar()):
+            bar.sliderMoved.connect(lambda _v: self.prepare_visible())
+
+    # ---------- Immagini delle pagine ----------
+    def moving(self) -> bool:
+        """La griglia si sta spostando (o si è appena fermata)."""
+        return self._scene.hires_on_hold or self.horizontalScrollBar().isSliderDown() \
+            or self.verticalScrollBar().isSliderDown()
+
+    def zooming(self) -> bool:
+        """Zoom continuo in corso."""
+        return any(t._snap is not None for t in self.tiles)
+
+    def prepare_visible(self):
+        """La griglia si è appena spostata o ingrandita: immagini delle pagine entrate nello schermo, prima che si disegnino."""
+        if CanvasView.hold_paint or not self.moving():
+            return
+        zooming = self.zooming()
+        for tile in self.tiles:
+            if tile._snap is not None or not tile.on_screen():
+                continue
+            if zooming:
+                tile.start_snap()
+            elif not tile.is_changing():
+                tile.make_image()
+
+    def _forget_images(self, rects):
+        """La tela è cambiata lì: le immagini di quelle pagine non valgono più."""
+        if not self.tiles:
+            return
+        for tile in self.tiles:
+            area = tile.sceneRect()
+            if any(area.intersects(r) for r in rects):
+                tile.forget_image()
+        self._images_timer.start(IMAGES_IDLE_MS)
+
+    def _by_distance(self) -> list:
+        """Pagine dalla più vicina al centro della finestra alla più lontana."""
+        center = self._container.mapFrom(self.viewport(), self.viewport().rect().center())
+        return sorted(self.tiles, key=lambda t: (t.geometry().center() - center).manhattanLength())
+
+    def room_for(self, tile: PageTileView) -> bool:
+        """C'è posto per l'immagine di quella pagina; se serve si buttano quelle più lontane."""
+        need = tile.image_pixels()
+        vp = self.viewport()
+        if need > 1.5 * vp.width() * vp.height() * self.devicePixelRatioF() ** 2:
+            return False  # Zoom forte: se ne vede solo un pezzo
+        used = sum(t.image_pixels() for t in self.tiles if t.image_ready())
+        for other in reversed(self._by_distance()):
+            if used + need <= IMAGES_MAX_PX or other is tile:
+                break
+            if other.image_ready():
+                used -= other.image_pixels()
+                other._image = None
+        return used + need <= IMAGES_MAX_PX
+
+    def _prepare_images(self):
+        """A tela ferma prepara le immagini una alla volta, dalle pagine più vicine: il primo spostamento è già fluido."""
+        sc = self._scene
+        if not self.tiles or not self.isVisible():
+            return
+        if self.moving() or CanvasView.hold_paint or sc.is_exporting or sc.clean_render \
+                or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self._images_timer.start(IMAGES_IDLE_MS)
+            return
+        used = 0
+        for tile in self._by_distance():
+            used += tile.image_pixels()
+            if used > IMAGES_MAX_PX:
+                return
+            if not tile.image_ready():
+                if tile.make_image():
+                    self._images_timer.start(15)  # La prossima dopo aver ascoltato mouse e tastiera
+                return
 
     def _refresh_controls(self, *_):
         """Ridisegna solo i pulsanti tra le pagine (pagine unite, aggiunte o tolte, bloccate)."""
@@ -278,6 +458,7 @@ class PageGridView(QScrollArea):
         """Toglie le viste dalla tela (in modalità «in fila» non devono restare collegate alla scena)."""
         for tile in self.tiles:
             self._layout.removeWidget(tile)
+            tile.hide()  # Sparisce subito: deleteLater aspetta il ciclo eventi, e intanto coprirebbe i pulsanti
             tile.setScene(None)
             tile.deleteLater()
         self.tiles = []
@@ -295,6 +476,7 @@ class PageGridView(QScrollArea):
         """Zoom: stesse colonne, cambia solo la misura delle pagine (senza toglierle e rimetterle)."""
         for tile in self.tiles:
             tile.apply_scale(self.scale)
+        self._container.update()  # I pulsanti tra le pagine si spostano
 
     # ---------- Spazio attorno alla griglia ----------
     def _center_in_grid(self, vp_size: Optional[QSize] = None) -> QPointF:
@@ -372,6 +554,7 @@ class PageGridView(QScrollArea):
     def set_scale(self, s: float):
         s = max(self.MIN_SCALE, min(self.MAX_SCALE, s))
         f = self._center_in_grid()  # Mantiene al centro lo stesso punto della griglia
+        self._quick_zoom()
         self.scale = s
         self._rescale()
         self._resize_now()
@@ -391,6 +574,12 @@ class PageGridView(QScrollArea):
         self._container.resize(size.expandedTo(self.viewport().size()))
         self._layout.activate()
 
+    def _quick_zoom(self):
+        """Zoom continuo: ogni pagina ingrandisce un'immagine già pronta (vedi CanvasView.quick_zoom)."""
+        for tile in self.tiles:
+            tile.quick_zoom()
+        self._images_timer.start(IMAGES_IDLE_MS)
+
     def zoom_by(self, factor: float, under_mouse: bool = True):
         self.set_scale(self.scale * factor)
 
@@ -403,6 +592,7 @@ class PageGridView(QScrollArea):
         if abs(s - self.scale) < 1e-9:
             return
         hold_hires(self)
+        self._quick_zoom()
         g = global_pos.toPoint()
         in_view = self.viewport().mapFromGlobal(g)
         in_grid = self._container.mapFromGlobal(g)
@@ -419,6 +609,7 @@ class PageGridView(QScrollArea):
             target = QPoint(round(fx * self._container.width()), round(fy * self._container.height()))
         self.horizontalScrollBar().setValue(target.x() - in_view.x())
         self.verticalScrollBar().setValue(target.y() - in_view.y())
+        self.prepare_visible()
         self.zoom_changed.emit(self.scale)
 
     def wheelEvent(self, event):

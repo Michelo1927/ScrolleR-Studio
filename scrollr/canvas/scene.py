@@ -4,7 +4,8 @@ from typing import Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import Qt, QRectF, QPointF, pyqtSignal
 from PyQt6.QtGui import (
-    QPixmap, QPainter, QPen, QColor, QBrush, QFont, QFontMetricsF, QPainterPath, QPolygonF, QTransform, QLinearGradient
+    QPixmap, QPainter, QPen, QColor, QBrush, QFont, QFontMetricsF, QPainterPath, QPolygonF, QRegion, QTransform,
+    QLinearGradient
 )
 from PyQt6.QtWidgets import QGraphicsScene
 from PIL import ImageEnhance, ImageFilter
@@ -12,6 +13,7 @@ from PIL import ImageEnhance, ImageFilter
 from scrollr.canvas.photo_item import PhotoItem
 from scrollr.canvas.shape_item import ShapeItem
 from scrollr.canvas.text_item import TextItem
+from scrollr.config import VIDEO_SUPPORTED
 from scrollr.icons import icon_pixmap
 from scrollr.imaging import IMAGE_CACHE, pil_to_qimage, qimage_to_pil
 from scrollr.keys import kb
@@ -44,7 +46,6 @@ class CollageScene(QGraphicsScene):
     lo sfondo, i frame multipli del carosello e le linee guida.
     La scena è più grande della tela, così si può fare pan/zoom e recuperare foto finite fuori.
     """
-    DOT_SPACING = 24
     LABEL_HEIGHT = 26  # Pixel sullo schermo sopra la pagina in cui sta la sua etichetta (cliccabile)
     CTRL_PX = 18       # Lato dei pulsanti delle pagine disegnati sulla tela, in pixel dello schermo
     NOTE_GAP = 5       # Stacco tra gli altri pulsanti e quello della nota (accanto c'è «Elimina»)
@@ -123,21 +124,16 @@ class CollageScene(QGraphicsScene):
         # Spostamento o zoom in corso: le versioni nitide si chiedono quando la vista si ferma (vedi view.py)
         self.hires_on_hold = False
         self.hires_wanted: set = set()
+        self.frame_meter = None          # Contatore di fluidità, se la finestra ne ha uno (menu Vista)
+        self._empty_pages: Optional[set] = None  # Calcolate una volta e tenute finché la tela non cambia
+        self.changed.connect(self._forget_empty_pages)
         self.last_click_page: Optional[int] = None  # Pagina dell'ultimo clic sulla tela (dove incollare)
         self._snap_x: List[float] = []
         self._snap_y: List[float] = []
-        self._dot_tile = self._make_dot_tile()
         self._empty_icon_dark = icon_pixmap("image", "#555555", 44)
         self._lock_icon = None  # Lucchetto accanto all'etichetta delle pagine bloccate (creato al primo uso)
         self._empty_icon_light = icon_pixmap("image", "#C8C8C8", 44)
         self.update_canvas_rect()
-
-    def _make_dot_tile(self) -> QPixmap:
-        # Area di lavoro (pasteboard) a tinta unita, grigio neutro come negli editor professionali
-        s = self.DOT_SPACING
-        tile = QPixmap(s, s)
-        tile.fill(QColor(THEME["backdrop"]))
-        return tile
 
     def canvas_rect(self) -> QRectF:
         return QRectF(0, 0, self.frame_w * self.num_frames, self.frame_h)
@@ -248,23 +244,32 @@ class CollageScene(QGraphicsScene):
                 page_rect = QRectF(k * self.frame_w, 0, self.frame_w, self.frame_h)
                 self._paint_background(painter, page_rect, self.page_background(k))
 
+    def _opaque_background(self) -> bool:
+        """Lo sfondo comune copre del tutto ciò che sta sotto la tela (niente trasparenze)."""
+        return (self.bg_mode == "solid" and self.bg_color.alpha() == 255) or (
+            self.bg_mode == "gradient" and self.bg_color.alpha() == self.bg_color2.alpha() == 255)
+
     def drawBackground(self, painter: QPainter, rect: QRectF):
         if self.skip_background:
             return
         canvas_rect = self.canvas_rect()
-        # A scacchiera la vista della pagina copre tutto ciò che sta fuori dalla pagina: puntini e ombra non servono
+        # A scacchiera la vista della pagina copre tutto ciò che sta fuori dalla pagina: fondo e ombra non servono
         if not (self.is_exporting or self.clean_render or self.grid_mode):
             t = painter.worldTransform()
             painter.save()
             painter.resetTransform()
-            # Puntini ancorati alla tela, così scorrono insieme al pan
-            brush = QBrush(self._dot_tile)
-            origin = t.map(QPointF(0, 0))
-            brush.setTransform(QTransform.fromTranslate(origin.x() % self.DOT_SPACING, origin.y() % self.DOT_SPACING))
-            painter.fillRect(t.mapRect(rect), brush)
+            view_dev = t.mapRect(rect)
+            canvas_dev = t.mapRect(canvas_rect)
+            if self._opaque_background():
+                # Sotto le pagine non si vede niente: fondo e ombra solo attorno (coprire due volte tutta la
+                # finestra è tra le cose che costano di più a ogni ridisegno)
+                inner = canvas_dev.toRect().adjusted(2, 2, -2, -2)
+                if inner.isValid():
+                    painter.setClipRegion(QRegion(view_dev.toAlignedRect()) - QRegion(inner),
+                                          Qt.ClipOperation.IntersectClip)
+            painter.fillRect(view_dev, QColor(THEME["backdrop"]))  # Grigio neutro, come negli editor professionali
 
             # Ombra netta e corta sotto il documento, con filo scuro di contorno
-            canvas_dev = t.mapRect(canvas_rect)
             painter.setPen(Qt.PenStyle.NoPen)
             for i in range(1, 7):
                 painter.setBrush(QColor(0, 0, 0, 22))
@@ -322,7 +327,7 @@ class CollageScene(QGraphicsScene):
         font = QFont(painter.font())
         font.setWeight(QFont.Weight.DemiBold if current else QFont.Weight.Normal)
         painter.setFont(font)
-        painter.setPen(QColor(THEME["accent"] if current else THEME["muted"]))
+        painter.setPen(QColor(THEME["accent_text"] if current else THEME["muted"]))
         fm = QFontMetricsF(font)
         number = str(i + 1)
         if self.page_locked(i) and width >= 16 + fm.horizontalAdvance(number):
@@ -456,6 +461,21 @@ class CollageScene(QGraphicsScene):
         body = html.escape(text).replace("\n", "<br>")
         return f"<b>Nota della pagina {k + 1}</b><br>{body}<br><i>Clicca per modificarla</i>"
 
+    def update_page_marks(self, pages, outline: bool = True):
+        """
+        Ridisegna solo ciò che sta attorno a quelle pagine (nome, pulsanti, «+», catena e, con `outline`, il
+        contorno della pagina corrente): cambiare pagina, o passarci sopra col mouse, non tocca le foto.
+        """
+        px = 1.0 / max(1e-6, self.display_scale)  # Un pixel dello schermo, in unità della tela
+        side, top, bottom = 16 * px, 36 * px, 56 * px
+        for k in {max(0, min(self.num_frames - 1, k)) for k in pages}:  # Il «+» dopo l'ultima ha il numero seguente
+            x, w, h = k * self.frame_w, self.frame_w, self.frame_h
+            self.update(QRectF(x - side, -top, w + 2 * side, top + 2 * px))
+            self.update(QRectF(x - side, h - 2 * px, w + 2 * side, bottom))
+            if outline:
+                self.update(QRectF(x - side, 0, side + 2 * px, h))
+                self.update(QRectF(x + w - 2 * px, 0, side + 2 * px, h))
+
     def set_hover(self, t: Optional[QTransform], pos: Optional[QPointF], only: Optional[int] = None):
         """Mouse sopra una vista della tela: pagina e pulsante sotto il mouse (None = uscito dalla vista)."""
         page = ctrl = None
@@ -472,8 +492,9 @@ class CollageScene(QGraphicsScene):
         elif only is not None and self.hover_page != only:
             return None  # Uscito da una pagina della griglia già entrando in un'altra
         if (page, ctrl) != (self.hover_page, self.hover_ctrl):
+            touched = {self.hover_page, page} | {c[1] for c in (self.hover_ctrl, ctrl) if c}
             self.hover_page, self.hover_ctrl = page, ctrl
-            self.update()
+            self.update_page_marks(touched - {None}, outline=False)
         return ctrl
 
     def ctrl_icon(self, name: str, color: str, size: int = 14) -> QPixmap:
@@ -522,9 +543,12 @@ class CollageScene(QGraphicsScene):
         painter.drawPixmap(QPointF(r.center().x() - size / 2, r.center().y() - size / 2), pm)
         painter.restore()
 
-    def paint_page_controls(self, painter: QPainter, t: QTransform, only: Optional[int] = None):
-        """Disegna i pulsanti delle pagine; il painter è già in pixel dello schermo."""
+    def paint_page_controls(self, painter: QPainter, t: QTransform, only: Optional[int] = None,
+                            area: Optional[QRectF] = None):
+        """Disegna i pulsanti delle pagine (con `area` solo quelli lì dentro); il painter è già in pixel dello schermo."""
         for kind, k, r, enabled in self.page_controls(t, only):
+            if area is not None and not area.intersects(r):
+                continue
             self.paint_control(painter, kind, k, r, enabled, self.hover_ctrl == (kind, k))
 
     def label_room(self, i: int, page_w: float) -> float:
@@ -538,6 +562,14 @@ class CollageScene(QGraphicsScene):
 
     def empty_pages(self) -> set:
         """Pagine senza nessun elemento (per l'invito a trascinarci le foto)."""
+        if self._empty_pages is None:
+            self._empty_pages = self._find_empty_pages()
+        return self._empty_pages
+
+    def _forget_empty_pages(self, *_):
+        self._empty_pages = None
+
+    def _find_empty_pages(self) -> set:
         full = set()
         for it in self.items():
             if isinstance(it, (PhotoItem, TextItem, ShapeItem)):
@@ -558,7 +590,8 @@ class CollageScene(QGraphicsScene):
         painter.setFont(ui_font(11))
         painter.drawText(QRectF(page_dev.left() + 8, c.y() + 2, page_dev.width() - 16, 40),
                          Qt.AlignmentFlag.AlignHCenter.value | Qt.TextFlag.TextWordWrap.value,
-                         "Trascina qui foto dalla libreria o dal computer")
+                         ("Trascina qui foto e video" if VIDEO_SUPPORTED else "Trascina qui foto")
+                         + " dalla libreria o dal computer")
         painter.restore()
 
     def page_at(self, pos: QPointF) -> Optional[int]:
@@ -787,13 +820,16 @@ class CollageScene(QGraphicsScene):
             page_dev = t.mapRect(QRectF(self.active_page * self.frame_w, 0, self.frame_w, self.frame_h))
             self.paint_current_outline(painter, page_dev)
         if not self.grid_mode:
+            area = t.mapRect(rect).adjusted(-4, -4, 4, 4)  # Parte da ridisegnare: ciò che ne resta fuori si salta
             for i in range(self.num_frames):
                 top_left = t.map(QPointF(i * self.frame_w, 0))
                 page_w = t.map(QPointF((i + 1) * self.frame_w, 0)).x() - top_left.x()
+                if not area.intersects(QRectF(top_left.x(), top_left.y() - self.LABEL_HEIGHT, page_w, self.LABEL_HEIGHT)):
+                    continue
                 painter.setFont(ui_font(11))
                 self.draw_page_label(painter, QPointF(top_left.x() + 1, top_left.y() - 10), i,
                                      self.label_room(i, page_w))
-            self.paint_page_controls(painter, t)
+            self.paint_page_controls(painter, t, area=area)
             if has_photos and self.num_frames > 1:
                 for k in sorted(self.empty_pages()):
                     self.paint_empty_page(painter, t.mapRect(QRectF(k * self.frame_w, 0, self.frame_w, self.frame_h)), k)
@@ -807,9 +843,10 @@ class CollageScene(QGraphicsScene):
                 painter.setPen(QColor("#3A3A3A") if light_bg else QColor(THEME["text"]))
                 painter.setFont(ui_font(19, QFont.Weight.DemiBold, "display"))
                 painter.drawText(QRectF(canvas_dev.left(), c.y() - 4, canvas_dev.width(), 30),
-                                 Qt.AlignmentFlag.AlignHCenter, "Trascina qui le tue foto")
+                                 Qt.AlignmentFlag.AlignHCenter, "Trascina qui foto e video" if VIDEO_SUPPORTED else "Trascina qui le tue foto")
                 painter.setPen(QColor("#7A7A7A") if light_bg else QColor(THEME["muted"]))
                 painter.setFont(ui_font(13))
                 painter.drawText(QRectF(canvas_dev.left(), c.y() + 28, canvas_dev.width(), 24),
-                                 Qt.AlignmentFlag.AlignHCenter, kb("oppure usa Aggiungi foto (Ctrl+O)"))
+                                 Qt.AlignmentFlag.AlignHCenter, kb("oppure usa Aggiungi foto e video (Ctrl+O)" if VIDEO_SUPPORTED
+                                                                      else "oppure usa Aggiungi foto (Ctrl+O)"))
         painter.restore()

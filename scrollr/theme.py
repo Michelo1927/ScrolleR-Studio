@@ -28,7 +28,14 @@ THEME = {
     "accent": "#2680EB",
     "accent_hover": "#378EF0",
     "accent_ink": "#FFFFFF",
+    "accent_fill": "#1F6FD6",        # Blu sotto le scritte bianche (pulsante principale, voci scelte): si legge bene
+    "accent_fill_hover": "#2374DC",
+    "accent_text": "#4B9CF5",        # Scritte blu sui fondi scuri (nome della pagina corrente)
     "danger": "#E34850",
+    "danger_text": "#F57C83",        # Scritte rosse sui pannelli
+    "placeholder": "#8F8F8F",        # Suggerimento nei campi vuoti
+    "outline": "#707070",            # Contorno dei pulsanti
+    "outline_hover": "#9A9A9A",
     "guide": "#29D5F5",
     "snap": "#FF3DCB",
     "checker_light": "#CACACA",  # Scacchiera della trasparenza (anteprima dello scontorno): casella chiara
@@ -68,6 +75,21 @@ def ui_font(px: int, weight: QFont.Weight = QFont.Weight.Normal, role: str = "te
 
 def is_light(color: QColor) -> bool:
     return (0.299 * color.red() + 0.587 * color.green() + 0.114 * color.blue()) > 150
+
+
+def _arrow_file(name: str, color: str) -> str:
+    """Freccina delle tendine: disegnata al volo e salvata come immagine temporanea per il QSS."""
+    path = os.path.join(tempfile.gettempdir(), name)
+    arrow = QPixmap(18, 18)
+    arrow.fill(Qt.GlobalColor.transparent)
+    ap = QPainter(arrow)
+    ap.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    ap.setPen(Qt.PenStyle.NoPen)
+    ap.setBrush(QColor(color))
+    ap.drawPolygon(QPolygonF([QPointF(2, 5), QPointF(16, 5), QPointF(9, 13)]))
+    ap.end()
+    arrow.save(path, "PNG")
+    return path.replace("\\", "/")
 
 
 def build_stylesheet() -> str:
@@ -119,7 +141,7 @@ def build_stylesheet() -> str:
             background: transparent;
         }
         QMenu::item:selected {
-            background-color: @accent;
+            background-color: @accent_fill;
             color: @accent_ink;
         }
         QMenu::item:disabled {
@@ -163,6 +185,11 @@ def build_stylesheet() -> str:
             font-size: 11px;
             padding: 0 16px;
             border-right: 1px solid @line;
+        }
+        #FpsLabel {
+            color: @muted;
+            font-size: 11px;
+            padding: 0 12px;
         }
         #PanelScroll, #PanelScroll > QWidget {
             background: transparent;
@@ -228,13 +255,18 @@ def build_stylesheet() -> str:
             font-size: 11px;
             qproperty-alignment: AlignCenter;
         }
+        #ValueChip:disabled {
+            background-color: transparent;
+            border-color: @hover;
+            color: @faint;
+        }
         #StatusText {
             color: @muted;
             font-size: 11px;
             padding: 0 6px;
         }
         #StatusText[warn="true"] {
-            color: @danger;
+            color: @danger_text;
         }
         QStatusBar {
             background-color: @frame;
@@ -246,18 +278,18 @@ def build_stylesheet() -> str:
             border: none;
         }
 
-        /* ---- Pulsanti (pillole con contorno; azione primaria blu piena) ---- */
+        /* ---- Pulsanti (con contorno; azione primaria blu piena). Tutti con lo stesso angolo, anche i riquadri ---- */
         QPushButton {
             background-color: transparent;
-            border: 1px solid #707070;
-            border-radius: 12px;
+            border: 1px solid @outline;
+            border-radius: 4px;
             padding: 4px 12px;
             min-height: 16px;
             font-weight: 600;
         }
         QPushButton:hover {
             background-color: @hover;
-            border-color: #9A9A9A;
+            border-color: @outline_hover;
         }
         QPushButton:pressed {
             background-color: @field;
@@ -270,13 +302,13 @@ def build_stylesheet() -> str:
             outline: none;
         }
         QPushButton#Primary {
-            background-color: @accent;
-            border: 1px solid @accent;
+            background-color: @accent_fill;
+            border: 1px solid @accent_fill;
             color: @accent_ink;
             padding: 4px 16px;
         }
         QPushButton#Primary:hover {
-            background-color: @accent_hover;
+            background-color: @accent_fill_hover;
             border-color: @accent_hover;
         }
         QPushButton#Primary:disabled, QPushButton#Ghost:disabled, QPushButton#Danger:disabled {
@@ -295,11 +327,11 @@ def build_stylesheet() -> str:
         }
         QPushButton#Ghost:hover {
             color: @text;
-            border-color: #8A8A8A;
+            border-color: @outline_hover;
         }
         QPushButton#Danger {
             border-color: @edge;
-            color: @danger;
+            color: @danger_text;
         }
         QPushButton#Danger:hover {
             background-color: rgba(227, 72, 80, 0.14);
@@ -337,6 +369,23 @@ def build_stylesheet() -> str:
         }
         QToolButton#IconButton:pressed {
             background-color: @field;
+        }
+        QToolButton#IconButton:disabled, QToolButton#ToggleButton:disabled {
+            color: @faint;
+        }
+        /* Titolo di una sezione del pannello: un clic la chiude o la riapre */
+        QPushButton#FoldButton {
+            background-color: transparent;
+            border: 1px solid transparent;
+            border-radius: 4px;
+            padding: 2px 6px 2px 0;
+            text-align: left;
+            font-size: 11px;
+            font-weight: 700;
+            color: @text;
+        }
+        QPushButton#FoldButton:hover {
+            background-color: @hover;
         }
         #SelectionBar {
             background-color: @panel;
@@ -401,7 +450,7 @@ def build_stylesheet() -> str:
         QToolButton#SoftButton {
             background-color: @raised;
             border: 1px solid @line;
-            border-radius: 2px;
+            border-radius: 4px;
             padding: 4px 6px;
             color: @text;
             font-size: 11px;
@@ -418,6 +467,8 @@ def build_stylesheet() -> str:
             color: @text;
         }
         QToolButton#SoftButton:disabled {
+            background-color: transparent;
+            border-color: @hover;
             color: @faint;
         }
         QToolButton#SegTab {
@@ -469,7 +520,7 @@ def build_stylesheet() -> str:
         QToolButton#LayoutTile {
             background-color: @field;
             border: 1px solid @line;
-            border-radius: 2px;
+            border-radius: 4px;
             padding: 4px 2px 3px 2px;
             color: @muted;
             font-size: 11px;
@@ -484,9 +535,27 @@ def build_stylesheet() -> str:
             color: @text;
             font-weight: 600;
         }
+        QToolButton#LayoutTile:disabled {
+            background-color: transparent;
+            border-color: @hover;
+            color: @faint;
+        }
+
+        /* ---- Pulsante raggiunto con la tastiera (Tab): contorno blu. Con il mouse non compare (vedi InputGuard) ---- */
+        QPushButton[kbfocus="true"], QPushButton#Primary[kbfocus="true"], QPushButton#Ghost[kbfocus="true"],
+        QPushButton#Danger[kbfocus="true"], QToolButton[kbfocus="true"], QToolButton#IconButton[kbfocus="true"],
+        QToolButton#ToggleButton[kbfocus="true"], QToolButton#SoftButton[kbfocus="true"],
+        QToolButton#LayoutTile[kbfocus="true"], QToolButton#FormatTile[kbfocus="true"],
+        QToolButton#SegTab[kbfocus="true"], QToolButton#ColorChip[kbfocus="true"],
+        QPushButton#FoldButton[kbfocus="true"] {
+            border: 1px solid @accent_text;
+        }
+        QPushButton#Primary[kbfocus="true"] {
+            border-color: @accent_ink;
+        }
 
         /* ---- Campi ---- */
-        QComboBox, QSpinBox {
+        QComboBox, QSpinBox, QLineEdit#TextField {
             background-color: @field;
             border: 1px solid @line;
             border-radius: 2px;
@@ -494,14 +563,18 @@ def build_stylesheet() -> str:
             min-height: 18px;
             selection-background-color: @accent;
         }
-        QComboBox:hover, QSpinBox:hover {
+        QComboBox:hover, QSpinBox:hover, QLineEdit#TextField:hover {
             border-color: @edge;
         }
-        QComboBox:focus, QSpinBox:focus {
+        QComboBox:focus, QSpinBox:focus, QLineEdit#TextField:focus {
             border-color: @accent;
         }
-        QSpinBox:disabled, #FieldLabel:disabled {
+        QSpinBox:disabled, QComboBox:disabled, QLineEdit#TextField:disabled, #FieldLabel:disabled {
             color: @faint;
+        }
+        QSpinBox:disabled, QComboBox:disabled, QLineEdit#TextField:disabled {
+            background-color: transparent;
+            border: 1px solid @hover;
         }
         QComboBox::drop-down {
             border: none;
@@ -513,12 +586,15 @@ def build_stylesheet() -> str:
             height: 9px;
             margin-right: 4px;
         }
+        QComboBox::down-arrow:disabled {
+            image: url(@arrow_off);
+        }
         QComboBox QAbstractItemView {
             background-color: @panel;
             border: 1px solid @line;
             padding: 2px 0;
             outline: none;
-            selection-background-color: @accent;
+            selection-background-color: @accent_fill;
             selection-color: @accent_ink;
         }
 
@@ -568,8 +644,11 @@ def build_stylesheet() -> str:
         QSlider::handle:horizontal:pressed {
             border-color: @accent;
         }
-        QSlider::sub-page:horizontal:disabled {
-            background: @faint;
+        QSlider::sub-page:horizontal:disabled, QSlider::groove:horizontal:disabled {
+            background: @hover;
+        }
+        QSlider::handle:horizontal:disabled {
+            border-color: @hover;
         }
         QSlider#Signed::sub-page:horizontal {
             background: #5C5C5C;
@@ -635,19 +714,9 @@ def build_stylesheet() -> str:
             border-radius: 1px;
         }
     """
-    # Freccina delle tendine: disegnata al volo e salvata come immagine temporanea per il QSS
-    arrow_path = os.path.join(tempfile.gettempdir(), "scrl_studio_arrow.png")
-    arrow = QPixmap(18, 18)
-    arrow.fill(Qt.GlobalColor.transparent)
-    ap = QPainter(arrow)
-    ap.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    ap.setPen(Qt.PenStyle.NoPen)
-    ap.setBrush(QColor(THEME["muted"]))
-    ap.drawPolygon(QPolygonF([QPointF(2, 5), QPointF(16, 5), QPointF(9, 13)]))
-    ap.end()
-    arrow.save(arrow_path, "PNG")
     tokens = dict(THEME, font=font_family("text"), display=font_family("display"),
-                  arrow=arrow_path.replace("\\", "/"))
+                  arrow=_arrow_file("scrl_studio_arrow.png", THEME["muted"]),
+                  arrow_off=_arrow_file("scrl_studio_arrow_off.png", THEME["faint"]))
     for key in sorted(tokens, key=len, reverse=True):
         qss = qss.replace("@" + key, tokens[key])
     return qss
@@ -665,11 +734,11 @@ def apply_app_style(app: QApplication):
         QPalette.ColorRole.Text: THEME["text"],
         QPalette.ColorRole.Button: THEME["raised"],
         QPalette.ColorRole.ButtonText: THEME["text"],
-        QPalette.ColorRole.Highlight: THEME["accent"],
+        QPalette.ColorRole.Highlight: THEME["accent_fill"],
         QPalette.ColorRole.HighlightedText: THEME["accent_ink"],
         QPalette.ColorRole.ToolTipBase: THEME["raised"],
         QPalette.ColorRole.ToolTipText: THEME["text"],
-        QPalette.ColorRole.PlaceholderText: THEME["faint"],
+        QPalette.ColorRole.PlaceholderText: THEME["placeholder"],
     }
     for role, color in roles.items():
         pal.setColor(role, QColor(color))

@@ -56,9 +56,11 @@ grid: big, wide, tall and small), Rows, Columns, Polaroid, Film strip and **Cove
 the page's other photos move to the next page). Click a page to make it the current one (it is outlined): the
 **Page** panel on the left changes only that page (layout, style, spacing, margin, straddle with the next page,
 clear the page), and **Apply to all** gives its settings to every page that is not locked. Photos stay on their page
-until you drag them to another one. Under **Whole project**, Straddle (continuous rows across all the page seams) and
+until you drag them to another one. The sections of the left panel open and close with a click on their title.
+Under **Whole project**, Straddle (continuous rows across all the page seams) and
 **Stair** (overlapping photos stepping down diagonally, the last one of each page spilling into the next) span every
-page, and **Redistribute** splits all the photos again among the pages, in equal parts or N per page.
+page (switch them off and every photo goes back to the page it was on), and **Redistribute** splits all the photos
+again among the pages, in equal parts or N per page.
 The **Background** (solid, gradient or blurred photo) also belongs to the current page (*Background* in the Page
 panel, or right-click the page), with *Apply to all pages*.
 
@@ -71,9 +73,13 @@ confirmation: Ctrl+Z brings it back). The last one opens the page's **note**, a 
 project but never exported. Hovering any of these buttons explains it at once. Clicking a page, or its
 label, makes it the current one; it is outlined a few pixels outside its edge.
 
-Selecting photos, texts or shapes shows a small **bar** just above them (below, if there is no room): rotate 90°,
+*View > Mostra fluidità (fps)* shows a frame counter above the canvas: frames per second and time per frame of the
+last pan or zoom, handy to see how a heavy project runs on your computer.
+
+Selecting photos, texts or shapes shows a small **bar** next to them, outside the page when it fits: rotate 90°,
 straighten, bring to front, send to back, crop or cut out, free photo, **Swap** (with two photos selected), lock,
-duplicate and delete. *Text* and *Shape* are in the top bar, *Shuffle* in the Page panel; the right-click menu keeps
+duplicate and delete. *Undo*, *Redo*, *Text* and *Shape* are in the top bar, *Shuffle* in the Page panel; the
+right-click menu keeps
 the less frequent actions (flip, reset framing, copy and paste style, move to another page) and everything is also in
 the Edit, Insert and Pages menus.
 

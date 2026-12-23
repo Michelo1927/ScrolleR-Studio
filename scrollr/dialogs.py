@@ -15,11 +15,12 @@ from PyQt6.QtWidgets import (
 )
 
 from scrollr.crashlog import log_handled
-from scrollr.icons import make_icon, ratio_icon, rounded_thumb, swatch_icon
+from scrollr.icons import make_icon, photo_icon, ratio_icon, rounded_thumb, swatch_icon
 from scrollr.keys import SHORTCUTS, kb
 from scrollr.imaging import IMAGE_CACHE
 from scrollr.theme import THEME
 from scrollr.video import VIDEO_FPS
+from scrollr.widgets import LibraryCheckDelegate
 
 if TYPE_CHECKING:
     from scrollr.window.main_window import MainWindow
@@ -746,8 +747,9 @@ class PageOrderDialog(QDialog):
         self.list.setGridSize(QSize(side + 24, side + 44))
         self.list.setSpacing(6)
         self.list.setUniformItemSizes(True)
+        self.list.setItemDelegate(LibraryCheckDelegate(self.list, badge=False))
         for i, (pm, label) in enumerate(zip(thumbs, labels)):
-            item = QListWidgetItem(QIcon(pm), label.split("  ·  ")[0] if len(labels) > 1 else label)
+            item = QListWidgetItem(photo_icon(pm), label.split("  ·  ")[0] if len(labels) > 1 else label)
             item.setData(Qt.ItemDataRole.UserRole, i)
             item.setToolTip(label)
             self.list.addItem(item)
@@ -861,10 +863,11 @@ class ExportDialog(QDialog):
         self.list.setSpacing(6)
         self.list.setUniformItemSizes(True)
         self.list.setToolTip("Clicca le pagine da esportare (di nuovo per toglierle)")
+        self.list.setItemDelegate(LibraryCheckDelegate(self.list))  # Segno di spunta sulle pagine scelte
         chosen = set(range(self.n_pages) if pages is None else pages)
         for i, (pm, label) in enumerate(zip(thumbs, labels)):
             text = f"Pagina {i + 1}" + ("  ·  video" if i in self.video_pages else "")
-            item = QListWidgetItem(QIcon(pm), text)
+            item = QListWidgetItem(photo_icon(pm), text)
             item.setData(Qt.ItemDataRole.UserRole, i)
             item.setToolTip(label)
             self.list.addItem(item)
@@ -944,6 +947,7 @@ class ExportDialog(QDialog):
         field(1, "Risoluzione", self.scale_bar)
 
         self.edit_name = QLineEdit(name)
+        self.edit_name.setObjectName("TextField")
         self.edit_name.setToolTip("Per esempio «viaggio»: le pagine diventano viaggio_01, viaggio_02…\n"
                                   "Il nome resta salvato nel progetto.")
         self.edit_name.textChanged.connect(self._refresh)
@@ -1094,7 +1098,7 @@ class ExportDialog(QDialog):
                 text += "\nI video compaiono col loro fotogramma di copertina (le pagine separate li esportano in MP4)."
             ok, tip = True, ""
         else:
-            self.edit_name.setPlaceholderText("frame")
+            self.edit_name.setPlaceholderText("pagina")
             pages = self.pages()
             n = len(pages)
             total = self.n_pages
@@ -1103,7 +1107,7 @@ class ExportDialog(QDialog):
             self.btn_all.setEnabled(n < total)
             self.btn_none.setEnabled(n > 0)
             first = pages[0] + 1 if pages else 1
-            example = f"{base or 'frame'}_{first:02d}{ext}" + (", …" if n > 1 else "")
+            example = f"{base or 'pagina'}_{first:02d}{ext}" + (", …" if n > 1 else "")
             size = f"{fw * scale}×{fh * scale} px"
             text = (f"Un'immagine di {size}: {example}" if n == 1 else f"{n} immagini di {size}: {example}") \
                 if n else "Scegli almeno una pagina da esportare"

@@ -324,6 +324,18 @@ def icon_pixmap(name: str, color: str, size: int) -> QPixmap:
         poly((14.5, 6), (8.5, 12), (14.5, 18))
     elif name == "chevron_right":
         poly((9.5, 6), (15.5, 12), (9.5, 18))
+    elif name == "chevron_down":
+        poly((6, 9.5), (12, 15.5), (18, 9.5))
+    elif name in ("undo", "redo"):
+        if name == "redo":
+            p.translate(24, 0)
+            p.scale(-1, 1)
+        poly((8.5, 5), (4, 9.5), (8.5, 14))
+        path = QPainterPath(QPointF(4, 9.5))
+        path.lineTo(14.5, 9.5)
+        path.arcTo(QRectF(9.5, 9.5, 10, 10), 90, -180)
+        path.lineTo(9.5, 19.5)
+        p.drawPath(path)
     elif name == "fit_cover":
         rr(4, 4, 16, 16, 1.4, brush=tint)
         poly((4, 15), (9, 10), (13, 14), (16, 12), (20, 16))
@@ -431,7 +443,15 @@ def make_icon(name: str, color: str = THEME["muted"], size: int = 18, on_color: 
     icon = QIcon()
     icon.addPixmap(icon_pixmap(name, color, size), QIcon.Mode.Normal, QIcon.State.Off)
     icon.addPixmap(icon_pixmap(name, on_color or color, size), QIcon.Mode.Normal, QIcon.State.On)
-    icon.addPixmap(icon_pixmap(name, THEME["faint"], size), QIcon.Mode.Disabled, QIcon.State.Off)
+    for state in (QIcon.State.Off, QIcon.State.On):
+        icon.addPixmap(icon_pixmap(name, THEME["faint"], size), QIcon.Mode.Disabled, state)
+    return icon
+
+
+def photo_icon(pm: QPixmap) -> QIcon:
+    """Icona di una miniatura: scelta resta con i suoi colori (Qt altrimenti la tinge di blu)."""
+    icon = QIcon(pm)
+    icon.addPixmap(pm, QIcon.Mode.Selected)
     return icon
 
 

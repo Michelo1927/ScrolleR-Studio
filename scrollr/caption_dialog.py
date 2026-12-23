@@ -310,7 +310,7 @@ class TimelineStrip(QWidget):
         while t < self.t0 + self.span:
             x = self.x_of(t)
             p.drawLine(QPointF(x, 0), QPointF(x, 5))
-            p.drawText(QPointF(x + 3, 12), format_clock(t)[:-3])
+            p.drawText(QPointF(x + 3, 12), format_clock(t)[:-1 if step < 1 else -3])  # Mezzi secondi: «0:01,5»
             t += step
         # Forma d'onda
         mid = 18 + (h - 18) / 2.0
@@ -664,6 +664,7 @@ class CaptionsDialog(QDialog):
         lang = QHBoxLayout()
         lang.addWidget(self._label("Lingua della traduzione"))
         self.edit_tr_lang = QLineEdit(self.tr_lang)
+        self.edit_tr_lang.setObjectName("TextField")
         self.edit_tr_lang.setMaxLength(8)
         self.edit_tr_lang.setFixedWidth(60)
         self.edit_tr_lang.setToolTip("Sigla della lingua (en, es, fr…): serve al nome del file .srt della traduzione")
@@ -715,8 +716,9 @@ class CaptionsDialog(QDialog):
         self.combo_speed.currentIndexChanged.connect(lambda _i: self.player.set_tempo(self.combo_speed.currentData()))
         transport.addWidget(self.combo_speed)
         transport.addStretch()
-        transport.addWidget(self._soft("Tempi dall'audio", "Ridistribuisce tutte le frasi sui tratti di parlato, "
-                                       "anche quelle ritoccate a mano", self._auto_all))
+        self.btn_auto = self._soft("Tempi dall'audio", "Ridistribuisce tutte le frasi sui tratti di parlato, "
+                                   "anche quelle ritoccate a mano", self._auto_all)
+        transport.addWidget(self.btn_auto)
         root.addLayout(transport)
 
         hint = self._label("I tempi si mettono da soli sui tratti di parlato (blocchi tratteggiati). Per correggerli "
@@ -734,13 +736,14 @@ class CaptionsDialog(QDialog):
         root.addWidget(self.timeline)
 
         bottom = QHBoxLayout()
-        self.btn_undo = self._soft("Annulla", "Annulla l'ultima modifica nella finestra (Ctrl+Z)", self._undo_step)
+        self.btn_undo = self._soft("Annulla modifica", "Annulla l'ultima modifica nella finestra (Ctrl+Z)", self._undo_step)
         self.btn_redo = self._soft("Ripeti", "Ripeti (Ctrl+Y)", self._redo_step)
         bottom.addWidget(self.btn_undo)
         bottom.addWidget(self.btn_redo)
         self.lbl_status = self._label("", "Hint")
         bottom.addWidget(self.lbl_status, 1)
-        cancel = QPushButton("Annulla")
+        cancel = QPushButton("Chiudi senza salvare")
+        cancel.setToolTip("Le modifiche fatte in questa finestra si perdono")
         cancel.setObjectName("Ghost")
         cancel.setAutoDefault(False)
         cancel.clicked.connect(self.reject)
@@ -823,6 +826,9 @@ class CaptionsDialog(QDialog):
                 self._show_time(self.player.position())
             else:
                 self.audio_status = "Il video non ha audio" if "none" in result else "Audio non leggibile"
+                self.btn_auto.setText("Tempi automatici")
+                self.btn_auto.setToolTip(f"{self.audio_status}: tutte le frasi si dividono il video in base a quanto "
+                                         "sono lunghe,\nanche quelle ritoccate a mano")
             self.timeline.update()
 
         self._audio_poll = QTimer(self)

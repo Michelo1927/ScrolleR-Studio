@@ -2,7 +2,7 @@
 import random
 from typing import List, Optional, Tuple
 
-from PyQt6.QtCore import Qt, QPointF, QTimer
+from PyQt6.QtCore import Qt, QEvent, QPointF, QTimer
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication, QMainWindow, QColorDialog
 
@@ -13,7 +13,7 @@ from scrollr.dialogs import BackgroundDialog
 from scrollr.icons import app_icon
 from scrollr.imaging import IMAGE_CACHE, image_paths_from_mime
 from scrollr.theme import build_stylesheet
-from scrollr.widgets import WheelGuard
+from scrollr.widgets import InputGuard
 from scrollr.window.captions import CaptionsMixin
 from scrollr.window.export import ExportMixin
 from scrollr.window.history import HistoryMixin
@@ -109,6 +109,8 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         self._layout_seed = random.randrange(1 << 30)
         # Pagine aggiunte in automatico da "A cavallo": (pagine di prima, pagine impostate dal layout)
         self._seam_added_frames: Optional[Tuple[int, int]] = None
+        # Pagina di ogni foto prima di «A cavallo» o «Scala»: (numero di pagine, [(uid, pagina)])
+        self._pages_before_cross: Optional[tuple] = None
         self._updating_inspector = False
         self._restoring = False
         self.project_path: Optional[str] = None
@@ -181,9 +183,10 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         self._recovery_lock = None                     # Blocco della copia di recupero di questa finestra (QLockFile)
         self._recovery_file = ""                       # Percorso di quella copia
 
-        # Rotella sopra tendine, slider e caselle numeriche: scorre il pannello, non cambia il valore
-        self._wheel_guard = WheelGuard(self)
-        QApplication.instance().installEventFilter(self._wheel_guard)
+        # Rotella sopra tendine, slider e caselle numeriche: scorre il pannello, non cambia il valore.
+        # Segna anche i pulsanti raggiunti con Tab
+        self._input_guard = InputGuard(self)
+        QApplication.instance().installEventFilter(self._input_guard)
 
         self._apply_theme()
         self._build_ui()
@@ -302,6 +305,10 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
             self._schedule_commit()
 
     def _open_background_dialog(self):
+        k = self._current_page()
+        if self.scene.page_locked(k):
+            self.statusBar().showMessage(f"La pagina {k + 1} è bloccata: sbloccala prima", 5000)
+            return
         before = self._snapshot()["canvas"]
         BackgroundDialog(self).exec()
         if self._snapshot()["canvas"] != before:
@@ -405,6 +412,12 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
             self.fit_canvas_in_view()
         self.scene.update()
 
+    def event(self, event):
+        done = super().event(event)
+        if event.type() == QEvent.Type.UpdateRequest and getattr(self, "frame_meter", None) is not None:
+            self.frame_meter.frame_done()  # Tutto ciò che era da ridisegnare è sullo schermo
+        return done
+
     def _active_view(self):
         return self.page_grid if self._grid_mode() else self.view
 
@@ -450,6 +463,12 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
 
     def _on_zoom_changed(self, scale: float):
         self.lbl_zoom.setText(f"{round(scale * 100)}%")
+        if self._active_view().zooming():
+            # Zoom continuo: si sta ingrandendo un'immagine, e a zoom fermo la vista si ridisegna tutta.
+            # Avvisare ora ogni elemento farebbe disegnare due volte ogni scatto
+            self.scene.display_scale = scale
+            self._update_doc_tab()
+            return
         # Prima si avvisa la scena (riquadro con lo zoom vecchio), poi si cambia lo zoom
         for it in self._all_elements():
             it.view_scale_changed()

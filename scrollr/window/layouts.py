@@ -126,7 +126,7 @@ class LayoutMixin:
         seed = random.randrange(1 << 30)
         if self._canvas_mode():
             # Si torna alle pagine separate: ognuna con la sua disposizione, la corrente con quella scelta
-            self.current_layout_mode = self.page_default_mode
+            self._leave_canvas_mode()
             name = self.scene.layout_names.get(mode, mode)
             self.apply_auto_layout()
             self.statusBar().showMessage(f"Pagine di nuovo separate: la pagina {k + 1} è in «{name}»", 6000)
@@ -304,6 +304,8 @@ class LayoutMixin:
             self.chk_page_join.setEnabled(can_join or sc.joined(k) and not locked and not cross)
             self.chk_page_join.update()
             self.btn_apply_all.setEnabled(not locked and not joined and n > 1)
+            self.btn_bg_color.setEnabled(not locked)
+            self._update_replace_button()  # Le foto delle pagine bloccate non si sostituiscono
             self.btn_clear_page.setEnabled(not locked)
             self.btn_shuffle.setEnabled(not locked)
             self.per_page_box.setEnabled(not cross)
@@ -327,14 +329,41 @@ class LayoutMixin:
     def _on_canvas_mode_button(self, mode: str):
         """«A cavallo» o «Scala» su tutto il progetto; di nuovo sullo stesso pulsante si torna alle pagine."""
         if self.current_layout_mode == mode:
-            self.current_layout_mode = self.page_default_mode
+            self._leave_canvas_mode()
             self.statusBar().showMessage("Pagine di nuovo separate: ognuna con la sua disposizione", 5000)
         else:
+            if not self._canvas_mode():
+                self._remember_photo_pages()
             self._layout_seed = random.randrange(1 << 30)
             self.current_layout_mode = mode
         self._relayout_keep()
         self._sync_page_panel()
         self._schedule_commit()
+
+    def _remember_photo_pages(self):
+        """Prima di «A cavallo» o «Scala»: in quale pagina sta ogni foto, per rimetterla lì quando si torna indietro."""
+        photos = sorted(self._layout_photos(), key=lambda p: (p.layout_index, p.uid))
+        self._pages_before_cross = (self.scene.num_frames, [(p.uid, self._photo_page(p)) for p in photos])
+
+    def _leave_canvas_mode(self):
+        """
+        Torna alle pagine separate, con le foto divise tra le pagine com'erano prima. Se intanto le foto o le
+        pagine sono cambiate, ogni foto resta nella pagina in cui si trova.
+        """
+        self.current_layout_mode = self.page_default_mode
+        saved, self._pages_before_cross = self._pages_before_cross, None
+        if saved is None:
+            return
+        frames, places = saved
+        photos = sorted(self._layout_photos(), key=lambda p: (p.layout_index, p.uid))
+        if frames != self.scene.num_frames or {p.uid for p in photos} != {uid for uid, _ in places} \
+                or any(self.scene.page_locked(page) for _, page in places):
+            return
+        # Per posizione nell'ordine e non per foto: uno scambio fatto nel frattempo resta
+        chunks: Dict[int, List[PhotoItem]] = {}
+        for p, (_, page) in zip(photos, places):
+            chunks.setdefault(page, []).append(p)
+        self._place_in_pages(chunks)
 
     def _relayout_keep(self, *_):
         """Ridispone tutte le pagine (ognuna con le sue impostazioni)."""
@@ -667,8 +696,10 @@ class LayoutMixin:
         self.spin_frames.setValue(frames)
         self.spin_frames.blockSignals(False)
         self.scene.num_frames = frames
+        self.scene.active_page = min(self.scene.active_page, frames - 1)
         self.scene.update_canvas_rect()
         self.fit_canvas_in_view()
+        self._sync_page_panel()  # «Pagina 1 di 4», le frecce e «Applica a tutte» seguono il numero di pagine
 
     @staticmethod
     def _safe_rect(r: QRectF) -> QRectF:

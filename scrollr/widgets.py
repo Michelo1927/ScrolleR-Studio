@@ -2,9 +2,9 @@
 from PyQt6.QtCore import Qt, QEvent, QObject, QPoint, QRect, QRectF, QPointF, pyqtSignal, QSize
 from PyQt6.QtGui import QPainter, QPen, QColor, QFont, QIcon, QPolygonF, QFontMetricsF, QTextCursor, QValidator
 from PyQt6.QtWidgets import (
-    QFrame, QCheckBox, QStyledItemDelegate, QStyle, QListWidget, QWidget, QGridLayout, QToolButton,
+    QFrame, QAbstractButton, QCheckBox, QStyledItemDelegate, QStyleOptionViewItem, QStyle, QListWidget, QWidget, QGridLayout, QToolButton,
     QButtonGroup, QColorDialog, QApplication, QComboBox, QAbstractSlider, QAbstractSpinBox, QScrollBar,
-    QAbstractScrollArea, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout
+    QAbstractScrollArea, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout
 )
 
 from scrollr.config import LIBRARY_MIME, VIDEO_SUPPORTED, is_video
@@ -14,15 +14,33 @@ from scrollr.theme import SWATCHES, THEME, ui_font
 
 
 # ================= ROTELLA DEL MOUSE =================
-class WheelGuard(QObject):
+class InputGuard(QObject):
     """
     La rotella non cambia menu a tendina, slider e caselle numeriche passandoci sopra (così scorrendo
     il pannello non si cambiano per sbaglio pagine o impostazioni): fa scorrere il pannello che li contiene.
     I valori si cambiano con clic, trascinamento o tastiera.
+    I pulsanti raggiunti con la tastiera si segnano (proprietà «kbfocus») e il foglio di stile li contorna di blu:
+    con il mouse il contorno non serve.
     """
+    KEYBOARD = (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason, Qt.FocusReason.ShortcutFocusReason)
+
+    @classmethod
+    def _mark_focus(cls, button: QAbstractButton, event):
+        on = event.type() == QEvent.Type.FocusIn and event.reason() in cls.KEYBOARD
+        if bool(button.property("kbfocus")) != on:
+            button.setProperty("kbfocus", on)
+            button.style().unpolish(button)
+            button.style().polish(button)
+            button.update()
 
     def eventFilter(self, obj, event):
-        if event.type() != QEvent.Type.Wheel or not isinstance(obj, (QComboBox, QAbstractSlider, QAbstractSpinBox))                 or isinstance(obj, QScrollBar):
+        kind = event.type()
+        if kind in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            if isinstance(obj, QAbstractButton):
+                self._mark_focus(obj, event)
+            return False
+        if kind != QEvent.Type.Wheel or not isinstance(obj, (QComboBox, QAbstractSlider, QAbstractSpinBox)) \
+                or isinstance(obj, QScrollBar):
             return False
         parent = obj.parentWidget()
         while parent is not None and not isinstance(parent, QAbstractScrollArea):
@@ -72,7 +90,7 @@ class ToggleSwitch(QCheckBox):
             border = fill
         else:
             fill = QColor(THEME["field"])
-            border = QColor(THEME["text"] if self._hover else "#8A8A8A")
+            border = QColor(THEME["text"] if self._hover else THEME["outline_hover"])
         if not self.isEnabled():
             fill.setAlphaF(0.4)
             border.setAlphaF(0.4)
@@ -136,20 +154,63 @@ class LibraryListWidget(QListWidget):
 
 
 class LibraryCheckDelegate(QStyledItemDelegate):
-    """Miniatura della libreria con un segno di spunta blu ben visibile quando è selezionata."""
+    """
+    Miniatura (libreria, pagine da esportare o riordinare). Quando è scelta ha un contorno blu disegnato sopra
+    il suo bordo e, con `badge`, un segno di spunta: lo sfondo della casella resterebbe nascosto dietro la foto.
+    """
 
-    def __init__(self, parent=None, on_canvas=None):
+    def __init__(self, parent=None, on_canvas=None, badge: bool = True):
         super().__init__(parent)
         self._on_canvas = on_canvas
+        self._badge = badge
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        if not option.text:  # Solo la foto (libreria): al centro della casella, non addossata a sinistra
+            option.decorationPosition = QStyleOptionViewItem.Position.Top
+            option.decorationAlignment = Qt.AlignmentFlag.AlignCenter
+
+    def sizeHint(self, option, index) -> QSize:
+        view = self.parent()
+        if isinstance(view, LibraryListWidget):
+            return view.gridSize()  # La casella segue la larghezza del pannello, e la foto con lei
+        return super().sizeHint(option, index)
+
+    def _photo_rect(self, option, index) -> QRectF:
+        """Dove sta la miniatura dentro la casella."""
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        style = opt.widget.style() if opt.widget is not None else QApplication.style()
+        area = style.subElementRect(QStyle.SubElement.SE_ItemViewItemDecoration, opt, opt.widget)
+        size = opt.icon.actualSize(opt.decorationSize)
+        return QRectF(QStyle.alignedRect(opt.direction, opt.decorationAlignment, size, area))
 
     def paint(self, painter: QPainter, option, index):
-        super().paint(painter, option, index)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        plain = QStyleOptionViewItem(option)
+        plain.state &= ~(QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_MouseOver)
+        super().paint(painter, plain, index)
+        r = self._photo_rect(option, index)
+        if selected or hover:
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            width = 3.0 if selected else 1.5
+            painter.setPen(QPen(QColor(THEME["accent"] if selected else THEME["outline_hover"]), width))
+            half = width / 2.0
+            painter.drawRoundedRect(r.adjusted(half, half, -half, -half), 2, 2)
+            if selected:  # Filo scuro tra il contorno e la foto: si stacca anche su un cielo blu
+                painter.setPen(QPen(QColor(THEME["field"]), 1.0))
+                painter.drawRect(r.adjusted(3.5, 3.5, -3.5, -3.5))
+            painter.restore()
         path = index.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(path, str):
+            path = None  # Elenchi di pagine (Esporta): lì c'è il numero della pagina
         if path and is_video(path):
             # Video: pallino scuro con il triangolo «play» in alto a sinistra
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            r = QRectF(option.rect)
             dot = QRectF(r.left() + 6, r.top() + 6, 18, 18)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 175))
@@ -162,7 +223,6 @@ class LibraryCheckDelegate(QStyledItemDelegate):
             # Etichetta "sulla tela" per le foto già usate nel collage
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            r = QRectF(option.rect)
             font = ui_font(9, QFont.Weight.DemiBold)
             painter.setFont(font)
             label = "sulla tela"
@@ -174,12 +234,11 @@ class LibraryCheckDelegate(QStyledItemDelegate):
             painter.setPen(QColor("#FFFFFF"))
             painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, label)
             painter.restore()
-        if not option.state & QStyle.StateFlag.State_Selected:
+        if not selected or not self._badge:
             return
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        r = QRectF(option.rect)
-        badge = QRectF(r.right() - 22, r.top() + 5, 17, 17)
+        badge = QRectF(r.right() - 23, r.top() + 6, 17, 17)
         painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
         painter.setBrush(QColor(THEME["accent"]))
         painter.drawEllipse(badge)
@@ -191,6 +250,103 @@ class LibraryCheckDelegate(QStyledItemDelegate):
         x, y = badge.x(), badge.y()
         painter.drawPolyline(QPolygonF([QPointF(x + 4.5, y + 8.8), QPointF(x + 7.4, y + 11.6), QPointF(x + 12.6, y + 5.8)]))
         painter.restore()
+
+
+class PanelScroll(QScrollArea):
+    """
+    Pannello laterale che scorre in verticale. Non diventa mai più stretto del suo contenuto (più la barra di
+    scorrimento): così niente resta tagliato a destra, qualunque siano il carattere e lo zoom dello schermo.
+    """
+
+    def __init__(self, content: QWidget, width: int, max_width: int, parent=None):
+        super().__init__(parent)
+        self._base = width
+        self.setMaximumWidth(max_width)
+        self.setMinimumWidth(width)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setWidget(content)
+        content.installEventFilter(self)
+
+    def fit_width(self):
+        need = self.widget().minimumSizeHint().width() + self.verticalScrollBar().sizeHint().width()
+        width = min(self.maximumWidth(), max(self._base, need))
+        if width != self.minimumWidth():
+            self.setMinimumWidth(width)
+
+    def eventFilter(self, obj, event):
+        if obj is self.widget() and event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Show, QEvent.Type.Resize):
+            self.fit_width()
+        return super().eventFilter(obj, event)
+
+
+class OptionsBar(QWidget):
+    """Barra in alto. Se la finestra è stretta i pulsanti di `compact` restano con la sola icona, e niente si taglia."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.compact: list = []   # Pulsanti che possono perdere la scritta (il nome resta nel suggerimento)
+        self._saved = 0           # Larghezza guadagnata togliendo le scritte (0 = scritte in vista)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit()
+
+    def event(self, event):
+        done = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest:
+            self.fit()
+        return done
+
+    def _set_style(self, style: Qt.ToolButtonStyle):
+        for b in self.compact:
+            b.setToolButtonStyle(style)
+        self.layout().invalidate()
+
+    def fit(self):
+        if self.layout() is None or not self.compact:
+            return
+        now = self.layout().sizeHint().width()
+        narrow = now + self._saved > self.width()
+        if narrow and not self._saved:
+            self._set_style(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            self._saved = max(1, now - self.layout().sizeHint().width())
+        elif not narrow and self._saved:
+            self._saved = 0
+            self._set_style(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+
+
+class StatusHint(QLabel):
+    """
+    Suggerimento della barra di stato, fatto di frasi separate da tre spazi: con poco posto si vedono solo le frasi
+    che ci stanno per intero, senza parole tagliate. Tutto il testo resta nel suggerimento al passaggio del mouse.
+    """
+    GAP = "   "
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("StatusText")
+        self.setMinimumWidth(1)
+        self._full = ""
+
+    def setText(self, text: str):
+        self._full = text
+        self._fit()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self):
+        parts = self._full.split(self.GAP)
+        fm = self.fontMetrics()
+        room = self.width() - 14  # Margini della scritta nella barra (vedi #StatusText)
+        while len(parts) > 1 and fm.horizontalAdvance(self.GAP.join(parts)) > room:
+            parts.pop()
+        shown = fm.elidedText(self.GAP.join(parts), Qt.TextElideMode.ElideRight, max(0, room))
+        super().setText(shown)
+        self.setToolTip(self._full if shown != self._full else "")
 
 
 class DropZone(QFrame):

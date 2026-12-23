@@ -3,8 +3,7 @@ import os
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from typing import Callable, List, Optional, Tuple
 
-from PyQt6.QtCore import Qt, QFileSystemWatcher, QRectF, QPointF, QSize, QTimer
-from PyQt6.QtGui import QIcon
+from PyQt6.QtCore import Qt, QFileSystemWatcher, QRectF, QPointF, QTimer
 from PyQt6.QtWidgets import QApplication, QFileDialog, QListWidgetItem, QMessageBox, QMenu, QProgressDialog
 
 from scrollr.canvas.caption_item import CaptionItem
@@ -13,8 +12,9 @@ from scrollr.canvas.shape_item import ShapeItem
 from scrollr.canvas.text_item import TextItem
 from scrollr.canvas.video_item import VideoItem
 from scrollr.config import IMAGE_EXTS, MEDIA_EXTS, VIDEO_EXTS, is_video
-from scrollr.icons import make_icon, rounded_thumb
+from scrollr.icons import make_icon, photo_icon, rounded_thumb
 from scrollr.imaging import IMAGE_CACHE, ImageCache, normalize_path
+from scrollr.keys import kb
 from scrollr.theme import THEME
 
 
@@ -102,10 +102,9 @@ class LibraryMixin:
                 if p not in self.loaded_library:
                     self.loaded_library.append(p)
                     # Più grande delle caselle di partenza: resta nitida anche allargando il pannello
-                    item = QListWidgetItem(QIcon(rounded_thumb(pixmap, 120)), "")
+                    item = QListWidgetItem(photo_icon(rounded_thumb(pixmap, 120)), "")
                     item.setData(Qt.ItemDataRole.UserRole, p)
                     item.setToolTip(os.path.basename(p))
-                    item.setSizeHint(QSize(86, 86))
                     self.list_library.addItem(item)
                 loaded.append(p)
         finally:
@@ -180,16 +179,27 @@ class LibraryMixin:
         if n_sel:
             sel_video = sum(1 for p in self._library_selected_paths() if is_video(p))
             self.lbl_library_sel.setText(selection_text(n_sel - sel_video, sel_video))
-            self.btn_add_all.setText("Metti la selezione")
-            self.btn_add_all.setToolTip("Sostituisce quello che c'è sulla tela con la selezione e lo dispone")
-            self.btn_add_all.setObjectName("Primary")
         else:
             self.lbl_library_sel.setText("Clicca le miniature per sceglierle")
+        self._update_replace_button()
+
+    def _update_replace_button(self):
+        """
+        Pulsante che mette sulla tela la selezione (o tutta la libreria). Se sulla tela ci sono già delle foto le
+        sostituisce, e il nome lo dice; per aggiungerle c'è «Aggiungi alla tela».
+        """
+        selected = bool(self.list_library.selectedItems())
+        replaces = any(not p.page_locked for p in self.get_canvas_photos())
+        what = "la selezione" if selected else "tutta la libreria"
+        if replaces:
+            self.btn_add_all.setText("Sostituisci le foto")
+            self.btn_add_all.setToolTip(kb(f"Toglie le foto che ci sono sulla tela e mette {what}, divisa tra le "
+                                           "pagine.\nCtrl+Z per tornare indietro"))
+        else:
             self.btn_add_all.setText("Metti tutto sulla tela")
-            self.btn_add_all.setToolTip("Sostituisce quello che c'è sulla tela con tutta la libreria")
-            self.btn_add_all.setObjectName("Ghost")
-        self.btn_add_all.style().unpolish(self.btn_add_all)
-        self.btn_add_all.style().polish(self.btn_add_all)
+            self.btn_add_all.setToolTip(f"Mette sulla tela {what}, divisa tra le pagine")
+        # Tela senza foto e una selezione: basta «Aggiungi alla tela»
+        self.btn_add_all.setVisible(replaces or not selected)
 
     def _update_canvas_count(self):
         self._update_tool_states()
@@ -207,6 +217,7 @@ class LibraryMixin:
             text += f"  ·  {missing} mancant" + ("e" if missing == 1 else "i")
         self.lbl_count.setText(text)
         self.btn_clear_canvas.setEnabled(n > 0 or others)
+        self._update_replace_button()
 
     def load_images_from_paths(self, paths: List[str]):
         loaded, errors = self._load_into_library(paths, "Caricamento foto…")
@@ -519,12 +530,16 @@ class LibraryMixin:
         paths = [p for p in paths if IMAGE_CACHE.has(p)]
         if not paths:
             return
+        replaced = sum(1 for p in self.get_canvas_photos() if not p.page_locked)
         self._remove_all_photos(keep_locked=True)
         new = [self._spawn_photo_item(path) for path in paths]
         if self._canvas_mode():
             self.apply_auto_layout()
         else:
             self._distribute(new, 0)
+        if replaced:
+            self.statusBar().showMessage(kb(f"Foto sulla tela sostituite: {replaced} tolte, {len(new)} messe · "
+                                            "Ctrl+Z per tornare indietro"), 8000)
         self._schedule_commit()
 
     def _remove_all_photos(self, keep_locked: bool = False):

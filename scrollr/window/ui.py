@@ -12,12 +12,13 @@ from PyQt6.QtWidgets import (
 
 from scrollr import __version__
 from scrollr.config import REPO_URL, VIDEO_SUPPORTED
+from scrollr.canvas.frame_meter import FrameMeter
 from scrollr.canvas.photo_item import PhotoItem
 from scrollr.dialogs import ShortcutsDialog
 from scrollr.icons import icon_pixmap, make_icon
 from scrollr.keys import HISTORY_KEY, kb
 from scrollr.theme import THEME
-from scrollr.widgets import FollowEnabled, SelectionBar, ValueSpin
+from scrollr.widgets import FollowEnabled, OptionsBar, PanelScroll, SelectionBar, StatusHint, ValueSpin
 
 
 class UiMixin:
@@ -28,6 +29,8 @@ class UiMixin:
     def _label(text: str, obj: str = "FieldLabel") -> QLabel:
         lbl = QLabel(text)
         lbl.setObjectName(obj)
+        if obj == "SectionTitle":
+            lbl.setIndent(0)  # Il foglio di stile la rientrerebbe di qualche pixel rispetto al resto del pannello
         return lbl
 
     @staticmethod
@@ -65,7 +68,7 @@ class UiMixin:
         if obj:
             btn.setObjectName(obj)
         if icon:
-            color = THEME["accent_ink"] if obj == "Primary" else THEME["danger"] if obj == "Danger" else THEME["text"]
+            color = THEME["accent_ink"] if obj == "Primary" else THEME["danger_text"] if obj == "Danger" else THEME["text"]
             btn.setIcon(make_icon(icon, color, 16))
             btn.setIconSize(QSize(16, 16))
         if tooltip:
@@ -83,16 +86,63 @@ class UiMixin:
             row.addWidget(trailing)
         layout.addLayout(row)
 
+    # Sezioni del pannello sinistro chiuse la prima volta (poi restano come le lascia l'utente)
+    CLOSED_SECTIONS = ("numbers",)
+
+    def _fold_section(self, layout: QVBoxLayout, key: str, title: str, trailing=(), stretch: int = 0):
+        """
+        Sezione del pannello che si chiude e si riapre con un clic sul titolo (lo stato si ricorda).
+        `trailing`: widget a destra del titolo, sempre in vista; None = da lì in poi allineati a destra.
+        Ritorna (pulsante del titolo, layout del contenuto).
+        """
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(2)
+        btn = QPushButton(title)
+        btn.setObjectName("FoldButton")
+        btn.setIconSize(QSize(12, 12))
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        head.addWidget(btn)
+        for w in trailing or (None,):
+            if w is None:
+                head.addStretch()
+            else:
+                head.addWidget(w)
+        layout.addLayout(head)
+        body = QWidget()
+        inner = QVBoxLayout(body)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(8)
+        layout.addWidget(body, stretch)
+        if not hasattr(self, "_folds"):
+            self._folds = {}
+        self._folds[key] = (btn, body)
+        btn.clicked.connect(lambda: self._set_section_open(key, not self._section_open(key), save=True))
+        self._set_section_open(key, key not in self._closed_sections())
+        return btn, inner
+
+    def _closed_sections(self) -> list:
+        saved = self._settings().value("panel_closed")
+        if saved is None:
+            return list(self.CLOSED_SECTIONS)
+        return [k for k in ([saved] if isinstance(saved, str) else list(saved)) if k]
+
+    def _section_open(self, key: str) -> bool:
+        return not self._folds[key][1].isHidden()
+
+    def _set_section_open(self, key: str, on: bool, save: bool = False):
+        btn, body = self._folds[key]
+        body.setVisible(on)
+        btn.setIcon(make_icon("chevron_down" if on else "chevron_right", THEME["muted"], 12))
+        btn.setToolTip("Clic per chiudere la sezione" if on else "Clic per aprire la sezione")
+        if save:
+            # Una stringa vuota al posto dell'elenco vuoto: QSettings lo rileggerebbe come «mai salvato»
+            self._settings().setValue("panel_closed", [k for k in self._folds if not self._section_open(k)] or "")
+
     def _scroll_panel(self, content: QWidget, width: int, max_width: int) -> QScrollArea:
         """Pannello laterale che scorre in verticale; trascinandone il bordo si allarga da `width` a `max_width`."""
-        scroll = QScrollArea()
+        scroll = PanelScroll(content, width, max_width)
         scroll.setObjectName("PanelScroll")
-        scroll.setWidget(content)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setMinimumWidth(width)
-        scroll.setMaximumWidth(max_width)
         scroll.viewport().setAutoFillBackground(False)
         content.setObjectName("Panel")
         content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -121,8 +171,8 @@ class UiMixin:
         hl.addStretch()
         lay.addWidget(header)
         lay.addWidget(content, 1)
-        # Il pannello non va oltre il suo contenuto: allargandolo non resta una fascia vuota a lato
-        dock.setMinimumWidth(content.minimumWidth())
+        # Il pannello non va oltre il suo contenuto: allargandolo non resta una fascia vuota a lato.
+        # La larghezza minima la dà il contenuto (vedi PanelScroll)
         dock.setMaximumWidth(content.maximumWidth())
         return dock
 
@@ -151,7 +201,7 @@ class UiMixin:
         bar.add("lock", make_icon("unlock", t), "",
                 lambda: (self._toggle_lock_selected(), self._update_tool_states()), checkable=True)
         bar.add("duplicate", make_icon("duplicate", t), kb("Duplica (Ctrl+D)"), self._duplicate_selected)
-        bar.add("trash", make_icon("trash", THEME["danger"]), kb("Elimina dalla tela (Canc)"), self._delete_selected)
+        bar.add("trash", make_icon("trash", THEME["danger_text"]), kb("Elimina dalla tela (Canc)"), self._delete_selected)
         bar.pointer_released.connect(self._queue_selection_bar)
         self.sel_bar = bar
         self._selbar_timer = QTimer(self)
@@ -206,8 +256,31 @@ class UiMixin:
             rect = rect.united(r)
         return rect
 
+    # Quanto «costa» alla barra stare sopra un'altra foto, in pixel di distanza dalla selezione: sotto questa
+    # distanza preferisce uscire dalla pagina
+    BAR_ON_PAGE_COST = 120
+
+    def _page_areas(self, area: QWidget):
+        """Pagine e comandi delle pagine (nome, pulsanti, «+» e catena) nei pixel di `area`."""
+        sc = self.scene
+        pages, controls = [], []
+        views = self.page_grid.tiles if self._grid_mode() else [self.view] * sc.num_frames
+        for k, view in enumerate(views[:sc.num_frames]):
+            page = QRectF(k * sc.frame_w, 0, sc.frame_w, sc.frame_h)
+            a, b = (view.viewport().mapTo(area, view.mapFromScene(pt)) for pt in (page.topLeft(), page.bottomRight()))
+            r = QRect(a, b)
+            pages.append(r)
+            controls.append(QRect(r.left(), r.top() - 28, r.width(), 26))
+            if not self._grid_mode():
+                controls += [QRect(x - 13, r.bottom() + 4, 26, 48) for x in (r.left(), r.right())]
+        return pages, controls
+
     def _place_selection_bar(self):
-        """Mette la barra sopra la selezione (sotto, se sopra non c'è posto); nascosta mentre si trascina."""
+        """
+        Mette la barra accanto alla selezione, nel posto che copre meno: mai sui nomi e sui pulsanti delle
+        pagine e, se basta spostarla di poco, fuori dalla pagina invece che sulle altre foto. Nascosta mentre
+        si trascina.
+        """
         bar = getattr(self, "sel_bar", None)
         if bar is None:
             return
@@ -241,14 +314,28 @@ class UiMixin:
         w, h = bar.width(), bar.height()
         # Le forme hanno il pallino per ruotare sopra: lì la barra sta più in alto
         gap_above = 34 if any(not isinstance(it, PhotoItem) for it in elements) else 14
-        y = sel.top() - gap_above - h
-        if y < visible.top() + 6:
-            y = sel.bottom() + 14
-            if y + h > visible.bottom() - 6:
-                y = visible.top() + 6  # Selezione più alta della finestra: in cima alla vista
         x = sel.center().x() - w // 2
         x = max(visible.left() + 6, min(visible.right() - 6 - w, x))
-        bar.move(x, y)
+        pages, controls = self._page_areas(area)
+        near = [r for r in pages if r.intersects(sel)]
+        places = [sel.top() - gap_above - h, sel.bottom() + 14]
+        if near:
+            places += [min(r.top() for r in near) - 32 - h,
+                       max(r.bottom() for r in near) + (8 if self._grid_mode() else 54)]
+        best = None
+        for y in places:
+            if y < visible.top() + 6 or y + h > visible.bottom() - 6:
+                continue
+            r = QRect(x, y, w, h)
+            cost = sel.top() - (y + h) if y < sel.top() else y - sel.bottom()
+            if any(r.intersects(c) for c in controls):
+                cost += 10000
+            if any(r.intersects(p) for p in pages):
+                cost += self.BAR_ON_PAGE_COST
+            if best is None or cost < best[0]:
+                best = (cost, y)
+        # Nessun posto (selezione più alta della finestra): in cima alla vista
+        bar.move(x, best[1] if best else visible.top() + 6)
         bar.show()
         bar.raise_()
 
@@ -267,6 +354,15 @@ class UiMixin:
         self.lbl_doc_tab.setFixedHeight(28)
         tl.addWidget(self.lbl_doc_tab)
         tl.addStretch()
+        self.lbl_fps = self._label("", "FpsLabel")
+        self.lbl_fps.setToolTip("Fotogrammi al secondo e tempo di ogni fotogramma mentre sposti o ingrandisci la tela.\n"
+                                "Sotto i 17 ms è fluido. Con movimenti lenti gli fps scendono perché c'è meno da\n"
+                                "disegnare: in quel caso conta il tempo di ogni fotogramma.")
+        self.lbl_fps.hide()
+        tl.addWidget(self.lbl_fps)
+        self.frame_meter = FrameMeter(self)
+        self.frame_meter.text_changed.connect(self.lbl_fps.setText)
+        self.scene.frame_meter = self.frame_meter
         lay.addWidget(tabs)
         # In fila (una sola vista sulla striscia) oppure a scacchiera (una vista per pagina)
         self.canvas_stack = QStackedWidget()
@@ -276,13 +372,19 @@ class UiMixin:
         self._build_selection_bar(area)
         return area
 
+    def _set_fps_shown(self, on: bool):
+        """Contatore di fluidità sopra la tela (menu Vista)."""
+        self._settings().setValue("show_fps", bool(on))
+        self.lbl_fps.setVisible(bool(on))
+        self.frame_meter.set_enabled(bool(on))
+
     def _update_doc_tab(self):
         if not hasattr(self, "lbl_doc_tab"):
             return
         name = os.path.basename(self.project_path) if self.project_path else "Senza titolo"
         star = "*" if self._history and self._is_dirty() else ""
         zoom = round(self._current_zoom() * 100)
-        self.lbl_doc_tab.setText(f"{name} @ {zoom}% (RGB/8){star}")
+        self.lbl_doc_tab.setText(f"{name} · {zoom}%{star}")
 
     def _refresh_bg_swatches(self):
         """Il campione del pulsante Sfondo mostra il tipo di sfondo: colore, sfumatura o foto."""
@@ -309,11 +411,12 @@ class UiMixin:
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        options = self._styled(QWidget(), "OptionsBar")
+        options = self._styled(OptionsBar(), "OptionsBar")
         options.setLayout(self._build_top_bar())
+        options.compact = [self.chk_guides, self.chk_snap, self.chk_grid_pages, self.btn_preview]
         root.addWidget(options)
 
-        # Da sinistra: Libreria | documento | Proprietà. Gli strumenti sugli elementi stanno nella barra
+        # Da sinistra: Libreria e pagine | documento | Proprietà. Gli strumenti sugli elementi stanno nella barra
         # che compare sopra la selezione; Testo e Forma nella barra in alto
         workspace = QWidget()
         ws = QHBoxLayout(workspace)
@@ -325,7 +428,7 @@ class UiMixin:
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setHandleWidth(3)
         splitter.setChildrenCollapsible(False)
-        splitter.addWidget(self._dock("Libreria", self._scroll_panel(self._build_left_panel(), 296, 640)))
+        splitter.addWidget(self._dock("Libreria e pagine", self._scroll_panel(self._build_left_panel(), 296, 640)))
         splitter.addWidget(workspace)
         # Proprietà: compare solo quando c'è qualcosa di selezionato (vedi _update_props_panel)
         self.props_dock = self._dock("Proprietà", self._scroll_panel(self._build_inspector(), 286, 520))
@@ -464,8 +567,13 @@ class UiMixin:
         tool = QLabel()
         tool.setPixmap(icon_pixmap("ratio", THEME["text"], 18))
         tool.setToolTip("Impostazioni del documento")
-        bar.addWidget(tool)
+        self.btn_undo = self._icon_button("undo", kb("Annulla l'ultima modifica (Ctrl+Z)"), lambda: self.undo())
+        self.btn_redo = self._icon_button("redo", kb("Ripeti la modifica annullata (Ctrl+Y)"), lambda: self.redo())
+        for b in (self.btn_undo, self.btn_redo):
+            b.setEnabled(False)  # Li accende _update_undo_actions
+            bar.addWidget(b)
         bar.addWidget(self._vsep())
+        bar.addWidget(tool)
 
         # Formato della pagina (3:4 di default)
         bar.addWidget(self._label("Formato"))
@@ -490,7 +598,7 @@ class UiMixin:
             spin.setToolTip(tip)
             spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
             spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            spin.setFixedWidth(78)
+            spin.setFixedWidth(84)
             spin.valueChanged.connect(lambda _v: self._custom_ratio_timer.start())
         custom_l.addWidget(self.spin_custom_w)
         custom_l.addWidget(self._label("×"))
@@ -527,8 +635,8 @@ class UiMixin:
         bar.addSpacing(4)
 
         # Guide e Snap come interruttori con icona
-        self.chk_guides = self._icon_button("guides", "Mostra le linee di centro delle pagine e, sulle pagine 9:16, la zona sicura dei reel", self._toggle_guides, "Guide", "ToggleButton")
-        self.chk_snap = self._icon_button("magnet", "Aggancia le foto a bordi e centri mentre le trascini", self._toggle_snap, "Aggancio", "ToggleButton")
+        self.chk_guides = self._icon_button("guides", "Guide: mostra le linee di centro delle pagine e, sulle pagine 9:16, la zona sicura dei reel", self._toggle_guides, "Guide", "ToggleButton")
+        self.chk_snap = self._icon_button("magnet", "Aggancio: porta le foto su bordi e centri mentre le trascini", self._toggle_snap, "Aggancio", "ToggleButton")
         for btn, icon in ((self.chk_guides, "guides"), (self.chk_snap, "magnet")):
             btn.setCheckable(True)
             btn.setChecked(True)
@@ -544,7 +652,7 @@ class UiMixin:
 
         # Pagine in fila (come sempre) oppure a scacchiera, in griglia
         self.chk_grid_pages = self._icon_button(
-            "grid", "Mostra le pagine a scacchiera, in righe e colonne, invece che tutte in fila.\n"
+            "grid", "Scacchiera: mostra le pagine in griglia, in righe e colonne, invece che tutte in fila.\n"
             "Cambia solo la vista: la tela e l'esportazione restano uguali.", lambda: None, "Scacchiera", "ToggleButton")
         self.chk_grid_pages.setCheckable(True)
         self.chk_grid_pages.setIcon(make_icon("grid", THEME["muted"], 18, on_color=THEME["accent"]))
@@ -553,9 +661,9 @@ class UiMixin:
 
         bar.addStretch()
 
-        btn_preview = self._icon_button("phone", "Guarda le pagine una alla volta, come nel carosello (F5)",
-                                        self.show_carousel_preview, "Anteprima")
-        bar.addWidget(btn_preview)
+        self.btn_preview = self._icon_button("phone", "Anteprima: guarda le pagine una alla volta, come nel "
+                                                      "carosello (F5)", self.show_carousel_preview, "Anteprima")
+        bar.addWidget(self.btn_preview)
         bar.addSpacing(4)
 
         # Formato, qualità, pagine e cartella si scelgono tutti nella finestra Esporta
@@ -567,7 +675,7 @@ class UiMixin:
     def _build_status_bar(self):
         sb = self.statusBar()
         sb.setSizeGripEnabled(False)
-        self.lbl_hint = self._label("", "StatusText")
+        self.lbl_hint = StatusHint()
         sb.addWidget(self.lbl_hint, 1)
 
         # Stato del salvataggio: «Salvato», «Modifiche non salvate», ... (vedi _update_save_status)
@@ -606,6 +714,7 @@ class UiMixin:
                                       lambda: slider.setValue(value))
             reset.setIconSize(QSize(14, 14))
             row.addWidget(reset)
+            FollowEnabled(slider, reset)
         slider.setRange(lo, hi)
         slider.setValue(value)
         slider.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -699,7 +808,7 @@ class UiMixin:
         make("Duplica", self._duplicate_selected, QKeySequence("Ctrl+D"), m_edit)
         make("Reimposta zoom e posizione", self._reset_selected_framing, QKeySequence("Ctrl+R"), m_edit)
         make("Ritaglia foto…", self._crop_photo, QKeySequence("Ctrl+Shift+R"), m_edit)
-        make("Seleziona tutte", self._select_all, QKeySequence.StandardKey.SelectAll, m_edit)
+        make("Seleziona tutto", self._select_all, QKeySequence.StandardKey.SelectAll, m_edit)
         m_edit.addSeparator()
         make("Copia stile", self._copy_style, QKeySequence("Ctrl+Shift+C"), m_edit)
         make("Incolla stile", self._paste_style, QKeySequence("Ctrl+Shift+V"), m_edit)
@@ -748,6 +857,10 @@ class UiMixin:
         make("Cronologia…", self.show_history_panel, QKeySequence(HISTORY_KEY), m_view)
         self.act_grid_pages = make("Pagine a scacchiera", lambda on: self._set_page_view(on), None, m_view)
         self.act_grid_pages.setCheckable(True)
+        self.act_fps = make("Mostra fluidità (fps)", lambda on: self._set_fps_shown(on), None, m_view)
+        self.act_fps.setCheckable(True)
+        self.act_fps.setChecked(self._settings().value("show_fps", False, type=bool))
+        self._set_fps_shown(self.act_fps.isChecked())
         m_view.addSeparator()
         make("Zoom avanti", lambda: self._zoom_view(1.25), [QKeySequence("Ctrl++"), QKeySequence("Ctrl+=")], m_view)
         make("Zoom indietro", lambda: self._zoom_view(1 / 1.25), QKeySequence("Ctrl+-"), m_view)

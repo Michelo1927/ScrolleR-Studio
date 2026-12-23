@@ -1,9 +1,10 @@
 """Vista della tela: zoom, pan e trascinamento file."""
 import math
+import time
 from typing import Optional
 
-from PyQt6.QtCore import Qt, QEvent, QPoint, QRectF, QPointF, QTimer, pyqtSignal
-from PyQt6.QtGui import QPainter
+from PyQt6.QtCore import Qt, QEvent, QPoint, QRect, QRectF, QPointF, QTimer, pyqtSignal
+from PyQt6.QtGui import QPainter, QPaintEvent, QRegion, QTransform
 from PyQt6.QtWidgets import QGraphicsView, QFrame, QToolTip
 
 from scrollr.canvas.photo_item import PhotoItem
@@ -26,6 +27,8 @@ def pan_quantum(widget) -> int:
     return 1
 
 
+ZOOM_REPEAT_S = 0.3   # Scatti di zoom più vicini di così: è uno zoom continuo, si usa l'immagine pronta
+ZOOM_SETTLE_MS = 140  # Zoom fermo da tanto: si ridisegna tutto nitido
 HIRES_IDLE_MS = 400  # Vista ferma da tanto: si caricano le versioni nitide delle foto visibili
 
 
@@ -91,6 +94,8 @@ def pan_bars_by(owner, h_bar, v_bar, dx: float, dy: float):
     Sposta le barre di (dx, dy) pixel a multipli di pan_quantum(); il resto si tiene in `owner` per il
     passo dopo, così la vista non resta indietro rispetto al mouse.
     """
+    started = time.perf_counter()
+    before = h_bar.value(), v_bar.value()
     hold_hires(owner)
     q = pan_quantum(owner)
     rx, ry = getattr(owner, "_pan_rest", (0.0, 0.0))
@@ -101,6 +106,12 @@ def pan_bars_by(owner, h_bar, v_bar, dx: float, dy: float):
         h_bar.setValue(h_bar.value() + sx)
     if sy:
         v_bar.setValue(v_bar.value() + sy)
+    prepare = getattr(owner, "prepare_visible", None)
+    if prepare is not None:
+        prepare()  # Scacchiera: le immagini delle pagine appena entrate, prima che si disegnino
+    meter = getattr(_owner_scene(owner), "frame_meter", None)
+    if meter is not None and (h_bar.value(), v_bar.value()) != before:
+        meter.begin(started)
 
 
 def is_trackpad_scroll(event) -> bool:
@@ -187,6 +198,99 @@ class CanvasView(QGraphicsView):
         # Finché è acceso, ridimensionando resta fermo il bordo sinistro (pannello Proprietà che compare o sparisce).
         # Lo spegne la finestra: i ridimensionamenti sono più di uno (il pannello, poi il bordo da trascinare)
         self.keep_left_on_resize = False
+        # Zoom continuo: (immagine della vista, trasformazione tela → immagine); vedi quick_zoom
+        self._snap = None
+        self._snap_moved = False  # C'è uno scatto di zoom non ancora disegnato
+        self._last_zoom = 0.0
+        self._snap_timer = QTimer(self)
+        self._snap_timer.setSingleShot(True)
+        self._snap_timer.setInterval(ZOOM_SETTLE_MS)
+        self._snap_timer.timeout.connect(self._drop_snap)
+
+    # ---------- Zoom continuo: si ingrandisce un'immagine già pronta ----------
+    def quick_zoom(self):
+        """
+        Da chiamare prima di ogni scatto di zoom. Ridisegnare foto e testi a ogni scatto costa troppo per
+        essere fluido: dal secondo scatto ravvicinato si ingrandisce o riduce un'immagine della vista, e si
+        ridisegna davvero solo la parte che l'immagine non copre. Quando lo zoom si ferma torna tutto nitido.
+        """
+        meter = getattr(self.scene(), "frame_meter", None)
+        if meter is not None:
+            meter.begin()
+        now = time.monotonic()
+        repeated = now - self._last_zoom < ZOOM_REPEAT_S
+        self._last_zoom = now
+        if self._snap is None:
+            self._snap = self._ready_image()
+        if self.hold_paint or not (repeated or self._snap):
+            return
+        visible = self.viewport().visibleRegion().boundingRect()
+        if visible.isEmpty():
+            if self._snap is None:
+                return
+        elif self._snap is None or not self._snap_fits(visible):
+            self._snap = None  # L'immagine si prende dal disegno vero
+            self._snap = self._take_snap(visible)
+        self._snap_moved = True
+        self._snap_timer.start()
+
+    def zooming(self) -> bool:
+        """Zoom continuo in corso: si vede l'immagine ingrandita, non il disegno vero."""
+        return self._snap is not None
+
+    def _ready_image(self):
+        """Immagine della vista già pronta per lo zoom, se c'è (le pagine della scacchiera ne tengono una)."""
+        return None
+
+    def _take_snap(self, visible: QRect):
+        """Immagine della parte visibile, disegnata adesso."""
+        t = self.viewportTransform() * QTransform.fromTranslate(-visible.x(), -visible.y())
+        return self.viewport().grab(visible), t
+
+    def _snap_to_view(self) -> QTransform:
+        """Dall'immagine pronta alla vista com'è adesso."""
+        return self._snap[1].inverted()[0] * self.viewportTransform()
+
+    def _snap_rect(self) -> QRect:
+        """Parte della vista coperta dall'immagine pronta (senza i bordi sfumati)."""
+        size = self._snap[0].deviceIndependentSize()
+        r = self._snap_to_view().mapRect(QRectF(0, 0, size.width(), size.height()))
+        return QRect(QPoint(math.ceil(r.left()), math.ceil(r.top())),
+                     QPoint(math.floor(r.right()) - 1, math.floor(r.bottom()) - 1))
+
+    def _snap_fits(self, visible: QRect) -> bool:
+        """L'immagine va ancora bene: non troppo ingrandita, e copre almeno metà di ciò che si vede."""
+        if self._snap_to_view().m11() > 2.0:
+            return False
+        shown = self._snap_rect().intersected(visible)
+        return shown.width() * shown.height() * 2 >= visible.width() * visible.height()
+
+    def _drop_snap(self):
+        """Zoom fermo: via l'immagine, si ridisegna davvero."""
+        if self._snap is not None:
+            self._snap = None
+            self.viewport().update()
+
+    def _paint_snap(self, event):
+        covered = self._snap_rect()
+        rest = event.region() - QRegion(covered)
+        if not rest.isEmpty():
+            self._paint_uncovered(rest)
+        painter = QPainter(self.viewport())
+        painter.setClipRegion(event.region() & QRegion(covered))
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.setTransform(self._snap_to_view())
+        painter.drawPixmap(0, 0, self._snap[0])
+        painter.end()
+        if self._snap_moved:
+            # L'attesa si conta da quando lo scatto si vede: su un PC lento, altrimenti, il ridisegno completo
+            # si infilerebbe tra uno scatto e l'altro
+            self._snap_moved = False
+            self._snap_timer.start()
+
+    def _paint_uncovered(self, region: QRegion):
+        """Parte che l'immagine pronta non copre (rimpicciolendo): si disegna davvero."""
+        super().viewportEvent(QPaintEvent(region))
 
     def update_pan_area(self, center: Optional[QPointF] = None):
         """
@@ -240,6 +344,7 @@ class CanvasView(QGraphicsView):
         target = self.current_scale() * factor
         if not (self.MIN_SCALE <= target <= self.MAX_SCALE):
             return
+        self.quick_zoom()
         if not under_mouse:
             self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.scale(factor, factor)
@@ -253,6 +358,7 @@ class CanvasView(QGraphicsView):
         if not (self.MIN_SCALE <= target <= self.MAX_SCALE):
             return
         hold_hires(self)
+        self.quick_zoom()
         anchor = self.mapToScene(view_pos.toPoint())
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
         self.scale(factor, factor)
@@ -313,8 +419,15 @@ class CanvasView(QGraphicsView):
                     grid.widget().update()
 
     def viewportEvent(self, event):
-        if self.hold_paint and event.type() == QEvent.Type.Paint:
-            return True
+        if event.type() == QEvent.Type.Paint:
+            if self.hold_paint:
+                return True
+            meter = getattr(self.scene(), "frame_meter", None)
+            if meter is not None:
+                meter.painted()
+            if self._snap is not None:
+                self._paint_snap(event)
+                return True
         if event.type() == QEvent.Type.ToolTip:
             hit = self._control_at(QPointF(event.pos()))
             if hit:  # Spiegazione dei pulsanti delle pagine

@@ -38,10 +38,11 @@ class PagesMixin:
     def _set_active_page(self, k: int, show: bool = False):
         """Rende k la pagina corrente; con `show` la porta anche in vista se è fuori dallo schermo."""
         k = max(0, min(self.scene.num_frames - 1, k))
-        changed = k != self.scene.active_page
+        before = self.scene.active_page
+        changed = k != before
         self.scene.active_page = k
         if changed:
-            self.scene.update()
+            self.scene.update_page_marks({before, k})
             self._sync_page_panel()
             self._refresh_bg_swatches()
         if show:
@@ -261,7 +262,9 @@ class PagesMixin:
         self.combo_pn_pos.setEnabled(self.scene.page_numbers)
         self.edit_swipe_text.setEnabled(self.scene.swipe_hint)
         self.combo_swipe_pos.setEnabled(self.scene.swipe_hint)
-        self.combo_overlay_style.setEnabled(self.scene.page_numbers or self.scene.swipe_hint)
+        on = self.scene.page_numbers or self.scene.swipe_hint
+        self.combo_overlay_style.setEnabled(on)
+        self.lbl_overlay_state.setText("attivi" if on else "")
 
     def _on_overlay_changed(self, *_):
         sc = self.scene
@@ -475,7 +478,7 @@ class PagesMixin:
             self.statusBar().showMessage(f"La pagina {k + 1} è bloccata: sbloccala prima", 5000)
             return
         if self._canvas_mode():
-            self.current_layout_mode = self.page_default_mode  # Si torna alle pagine separate
+            self._leave_canvas_mode()  # Si torna alle pagine separate
             self.apply_auto_layout()
         if mode is None:
             a, b = self._page_group(k)

@@ -321,8 +321,8 @@ class ExportMixin:
         return re.sub(r"\.(png|jpe?g)$", "", name, flags=re.IGNORECASE).strip()
 
     def _page_file_name(self, k: int, ext: str) -> str:
-        """Nome del file della pagina k: «viaggio_01.jpg» col nome scelto, altrimenti «frame_01.jpg»."""
-        return f"{self._clean_file_name(self.export_name) or 'frame'}_{k + 1:02d}{ext}"
+        """Nome del file della pagina k: «viaggio_01.jpg» col nome scelto, altrimenti «pagina_01.jpg»."""
+        return f"{self._clean_file_name(self.export_name) or 'pagina'}_{k + 1:02d}{ext}"
 
     def _set_export_name(self, name: str):
         name = self._clean_file_name(name)

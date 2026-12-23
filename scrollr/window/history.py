@@ -240,6 +240,7 @@ class HistoryMixin:
 
     def _reset_history(self, label: str):
         """Cronologia nuova (progetto aperto o nuovo): il primo passaggio è lo stato attuale."""
+        self._pages_before_cross = None
         self._history = []
         self._history_labels = []
         self._history_index = -1
@@ -446,6 +447,8 @@ class HistoryMixin:
         if hasattr(self, "act_undo"):
             self.act_undo.setEnabled(self._history_index > 0)
             self.act_redo.setEnabled(self._history_index < len(self._history) - 1)
+            self.btn_undo.setEnabled(self.act_undo.isEnabled())
+            self.btn_redo.setEnabled(self.act_redo.isEnabled())
 
     def _is_dirty(self) -> bool:
         if not self._history:

@@ -23,13 +23,14 @@ class PanelsMixin:
 
     def _build_left_panel(self) -> QWidget:
         panel = QWidget()
-        lay = QVBoxLayout(panel)
-        lay.setContentsMargins(12, 10, 12, 12)
-        lay.setSpacing(8)
+        outer = QVBoxLayout(panel)
+        outer.setContentsMargins(12, 10, 12, 12)
+        outer.setSpacing(8)
 
         # --- Foto ---
         self.lbl_library_count = self._label("", "Hint")
-        self._section_header(lay, "Foto e video" if VIDEO_SUPPORTED else "Foto", self.lbl_library_count)
+        _btn, lay = self._fold_section(outer, "library", "Foto e video" if VIDEO_SUPPORTED else "Foto",
+                                       (None, self.lbl_library_count), stretch=1)
 
         add_row = QHBoxLayout()
         add_row.setSpacing(6)
@@ -81,7 +82,7 @@ class PanelsMixin:
         self.list_library.setItemDelegate(LibraryCheckDelegate(self.list_library, lambda path: path in self._canvas_paths))
         self.list_library.setMinimumHeight(100)
         self.list_library.setToolTip("Clic su una miniatura per sceglierla (di nuovo per toglierla),\n"
-                                     "poi «Metti la selezione».\nTrascina una miniatura per cambiare l'ordine.\n"
+                                     "poi «Aggiungi alla tela».\nTrascina una miniatura per cambiare l'ordine.\n"
                                      "Clic destro per altre opzioni.")
         self.list_library.itemSelectionChanged.connect(self._update_library_selection_ui)
         self.list_library.itemDoubleClicked.connect(self._on_library_item_double_clicked)
@@ -115,6 +116,7 @@ class PanelsMixin:
         act_row.setContentsMargins(0, 0, 0, 0)
         act_row.setSpacing(4)
         self.btn_library_add = self._button("Aggiungi alla tela", self._add_selected_library_to_canvas, "plus",
+                                            "Primary",
                                             tooltip="Aggiunge la selezione a quello che c'è già sulla tela e ridispone tutto")
         self.btn_library_remove = self._button("Rimuovi dalla libreria", self._remove_selected_from_library, "trash",
                                                "Danger", tooltip="Toglie la selezione dalla libreria\n"
@@ -132,26 +134,17 @@ class PanelsMixin:
         lib_btns.addWidget(self.btn_clear_canvas)
         lay.addLayout(lib_btns)
 
-        lay.addSpacing(2)
-        lay.addWidget(self._divider())
-        lay.addSpacing(2)
+        outer.addWidget(self._divider())
 
         # --- Pagina corrente: disposizione, spaziatura e margine valgono solo per lei ---
-        head = QHBoxLayout()
-        head.setContentsMargins(0, 0, 0, 0)
-        head.setSpacing(2)
-        self.lbl_page_title = self._label("Pagina 1", "SectionTitle")
-        head.addWidget(self.lbl_page_title)
         self.lbl_page_of = self._label("", "Hint")
-        head.addWidget(self.lbl_page_of)
-        head.addStretch()
         self.btn_page_prev = self._icon_button("chevron_left", "Pagina precedente", lambda: self._step_active_page(-1))
         self.btn_page_next = self._icon_button("chevron_right", "Pagina successiva", lambda: self._step_active_page(1))
         self.btn_page_lock = self._icon_button("lock", "", lambda: self._toggle_page_lock(self._current_page()))
         for b in (self.btn_page_prev, self.btn_page_next, self.btn_page_lock):
             b.setIconSize(QSize(16, 16))
-            head.addWidget(b)
-        lay.addLayout(head)
+        self.lbl_page_title, lay = self._fold_section(outer, "page", "Pagina 1", (
+            self.lbl_page_of, None, self.btn_page_prev, self.btn_page_next, self.btn_page_lock))
         self.lbl_page_note = self._label("", "Hint")
         self.lbl_page_note.setWordWrap(True)
         self.lbl_page_note.setVisible(False)
@@ -278,12 +271,10 @@ class PanelsMixin:
                                                   "per tutte le pagine (non quelle bloccate)")
         lay.addWidget(self.btn_apply_all)
 
-        lay.addSpacing(2)
-        lay.addWidget(self._divider())
-        lay.addSpacing(2)
+        outer.addWidget(self._divider())
 
         # --- Tutto il progetto: disposizioni che attraversano le pagine e ridistribuzione delle foto ---
-        self._section_header(lay, "Tutto il progetto")
+        _btn, lay = self._fold_section(outer, "project", "Tutto il progetto")
         lay.addWidget(self._label("Su tutta la tela, attraverso le pagine", "FieldLabel"))
         cross = QHBoxLayout()
         cross.setSpacing(4)
@@ -326,10 +317,9 @@ class PanelsMixin:
                                                      "Le pagine bloccate restano come sono (Ctrl+Z per annullare)")
         lay.addWidget(self.btn_redistribute)
 
-        lay.addSpacing(2)
-        lay.addWidget(self._divider())
-        lay.addSpacing(2)
-        self._build_overlay_block(lay)
+        outer.addWidget(self._divider())
+        self._build_overlay_block(outer)
+        outer.addStretch()  # Con la libreria chiusa le altre sezioni restano in alto
         return panel
 
     def _layout_tile(self, mode: str, text: str, tip: str) -> QToolButton:
@@ -348,9 +338,11 @@ class PanelsMixin:
         tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         return tile
 
-    def _build_overlay_block(self, lay: QVBoxLayout):
+    def _build_overlay_block(self, outer: QVBoxLayout):
         """Numero di pagina e indicatore «scorri»: si aggiornano da soli quando cambiano le pagine."""
-        self._section_header(lay, "Numeri di pagina")
+        self.lbl_overlay_state = self._label("", "Hint")  # «attivi»: si capisce anche con la sezione chiusa
+        _btn, lay = self._fold_section(outer, "numbers", "Numeri di pagina e «scorri»",
+                                       (None, self.lbl_overlay_state))
 
         def combo(items, tip):
             c = QComboBox()
@@ -385,6 +377,7 @@ class PanelsMixin:
         self.chk_swipe.toggled.connect(self._on_overlay_changed)
         lay.addWidget(self.chk_swipe)
         self.edit_swipe_text = QLineEdit()
+        self.edit_swipe_text.setObjectName("TextField")
         self.edit_swipe_text.setPlaceholderText("Scorri →")
         self.edit_swipe_text.setToolTip("Testo dell'indicatore, per esempio «Scorri →» o «Swipe →»")
         self.edit_swipe_text.textEdited.connect(self._on_overlay_changed)
