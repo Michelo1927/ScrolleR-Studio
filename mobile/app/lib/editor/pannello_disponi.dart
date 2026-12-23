@@ -133,18 +133,14 @@ class PannelloAllinea extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Testi.of(context);
     final ctrl = ref.read(editorProvider.notifier);
-    Widget voce(
-      Allineamento a,
-      IconData icona,
-      String nome, {
-      String? breve,
-    }) => _VoceInRiga(
-      chiave: ValueKey('allinea-${a.name}'),
-      icona: icona,
-      etichetta: nome,
-      breve: breve,
-      onTap: () => ctrl.allineaSelezione(a),
-    );
+    Widget voce(Allineamento a, IconData icona, String nome, {String? breve}) =>
+        _VoceInRiga(
+          chiave: ValueKey('allinea-${a.name}'),
+          icona: icona,
+          etichetta: nome,
+          breve: breve,
+          onTap: () => ctrl.allineaSelezione(a),
+        );
     return Intelaiatura(
       nome: t.strAllinea,
       contenuto: Padding(

@@ -626,9 +626,9 @@ void main() {
       // La tela non cambia misura quando compare
       expect(tester.getRect(find.byType(TelaEditor)), tela);
       // In Esporta non resta e non ne arrivano altri
-      _contenitore(
-        tester,
-      ).read(editorProvider.notifier).vaiAlPasso(PassoEditor.esporta);
+      _contenitore(tester)
+          .read(editorProvider.notifier)
+          .vaiAlPasso(PassoEditor.esporta);
       await tester.pumpAndSettle();
       expect(find.text(t.suggerimentoTocca), findsNothing);
       await tester.pump(attesaSuggerimento * 3);
