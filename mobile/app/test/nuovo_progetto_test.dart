@@ -110,7 +110,7 @@ void main() {
           reason: 'si vede senza scorrere',
         );
       }
-      await tester.tap(find.text('4:5 Instagram'));
+      await tester.tap(find.bySemanticsLabel(RegExp('4:5 Instagram')));
       await tester.pump();
       await tester.tap(find.text('Continua'));
       await tester.pumpAndSettle();

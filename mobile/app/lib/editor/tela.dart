@@ -1365,7 +1365,8 @@ class _PitturaSelezione extends CustomPainter {
   bool shouldRepaint(_PitturaSelezione old) => true;
 }
 
-/// Etichetta sopra la pagina («Pagina 2 · Bloccata · A cavallo 2–4 · 3 foto») e invito se la pagina è vuota.
+/// Etichetta sopra la pagina («Bloccata · A cavallo 2–4 · 3 foto»; il numero della pagina è già nella barra in alto)
+/// e invito se la pagina è vuota.
 class _Etichetta extends StatelessWidget {
   const _Etichetta({
     required this.geo,
@@ -1388,7 +1389,7 @@ class _Etichetta extends StatelessWidget {
       builder: (context, _) {
         final c = snapshot.canvas;
         final k = pos.value.round().clamp(0, c.numFrames - 1);
-        final parti = <String>[t.etichettaPagina(k + 1)];
+        final parti = <String>[];
         if (c.pageLocked(k)) parti.add(t.etichettaBloccata);
         final g = c.seamGroups().firstWhere((g) => g.$1 <= k && k <= g.$2);
         if (g.$2 > g.$1) parti.add(t.etichettaACavallo(g.$1 + 1, g.$2 + 1));

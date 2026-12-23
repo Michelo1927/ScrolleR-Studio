@@ -113,6 +113,7 @@ class HomePage extends ConsumerWidget {
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(MisureScrl.pulsanteGrande),
               textStyle: const TextStyle(
+                fontFamily: TestoScrl.famiglia,
                 fontSize: TestoScrl.grande + 1,
                 fontWeight: FontWeight.w700,
               ),

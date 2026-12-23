@@ -40,12 +40,14 @@ class ContestoSuggerimenti {
     required this.haSelezione,
     required this.strumentoAperto,
     required this.pagine,
+    required this.passo,
   });
 
   final bool haElementi;
   final bool haSelezione;
   final bool strumentoAperto;
   final int pagine;
+  final PassoEditor passo;
 
   @override
   bool operator ==(Object other) =>
@@ -53,27 +55,31 @@ class ContestoSuggerimenti {
       other.haElementi == haElementi &&
       other.haSelezione == haSelezione &&
       other.strumentoAperto == strumentoAperto &&
-      other.pagine == pagine;
+      other.pagine == pagine &&
+      other.passo == passo;
 
   @override
   int get hashCode =>
-      Object.hash(haElementi, haSelezione, strumentoAperto, pagine);
+      Object.hash(haElementi, haSelezione, strumentoAperto, pagine, passo);
 }
 
 /// Il suggerimento giusto adesso, o null. Mai quelli già [visti]; mai con uno strumento aperto.
 ///
-/// - «Tocca una foto»: c'è qualcosa sulla tela e niente è selezionato.
+/// - «Tocca una foto»: c'è qualcosa sulla tela e niente è selezionato, nei passi Impagina e Modifica.
 /// - «Tieni premuto»: qualcosa è selezionato (le azioni del menu sono lì).
 /// - «Scorri»: il carosello ha più pagine e niente è selezionato.
+/// - Nel passo Esporta non compare niente.
 Suggerimento? suggerimentoGiusto(
   Set<Suggerimento> visti,
   ContestoSuggerimenti c,
 ) {
-  if (c.strumentoAperto) return null;
+  if (c.strumentoAperto || c.passo == PassoEditor.esporta) return null;
   if (c.haSelezione) {
     return visti.contains(Suggerimento.premuto) ? null : Suggerimento.premuto;
   }
-  if (c.haElementi && !visti.contains(Suggerimento.tocca)) {
+  final siTocca =
+      c.passo == PassoEditor.impagina || c.passo == PassoEditor.modifica;
+  if (siTocca && c.haElementi && !visti.contains(Suggerimento.tocca)) {
     return Suggerimento.tocca;
   }
   if (c.pagine > 1 && !visti.contains(Suggerimento.scorri)) {
@@ -102,8 +108,17 @@ Future<Set<Suggerimento>> suggerimentiVisti(PreferenzeApp p) async {
 Future<void> azzeraSuggerimenti(PreferenzeApp p) =>
     p.scrivi(chiaveSuggerimentiVisti, null);
 
-/// Il suggerimento sulla tela. Sta nello stack dell'editor, in basso, sopra la tela ma sotto le dita: non
-/// intercetta i tocchi se non sul suo stesso riquadro.
+/// Quello che serve a scegliere il suggerimento, letto dallo stato dell'editor.
+ContestoSuggerimenti _contestoDi(StatoEditor s) => ContestoSuggerimenti(
+  haElementi: s.snapshot.allElements.isNotEmpty,
+  haSelezione: s.selezione.isNotEmpty || s.selezionePiu,
+  strumentoAperto: s.strumento != Strumento.nessuno,
+  pagine: s.snapshot.canvas.numFrames,
+  passo: s.passo,
+);
+
+/// Il suggerimento in vista. L'editor lo mette sopra la striscia delle pagine, così per qualche secondo copre
+/// quella e non la pagina; non intercetta i tocchi se non sul suo stesso riquadro.
 class SuggerimentiEditor extends ConsumerStatefulWidget {
   const SuggerimentiEditor({super.key});
 
@@ -142,15 +157,7 @@ class _SuggerimentiEditorState extends ConsumerState<SuggerimentiEditor> {
     super.dispose();
   }
 
-  ContestoSuggerimenti _contesto() {
-    final s = ref.read(editorProvider);
-    return ContestoSuggerimenti(
-      haElementi: s.snapshot.allElements.isNotEmpty,
-      haSelezione: s.selezione.isNotEmpty || s.selezionePiu,
-      strumentoAperto: s.strumento != Strumento.nessuno,
-      pagine: s.snapshot.canvas.numFrames,
-    );
-  }
+  ContestoSuggerimenti _contesto() => _contestoDi(ref.read(editorProvider));
 
   /// Rivede cosa mostrare: parte l'attesa del suggerimento giusto, oppure quello in vista si toglie se non è più
   /// il momento (per esempio perché l'utente ha già toccato una foto: l'ha imparato da solo).
@@ -214,18 +221,8 @@ class _SuggerimentiEditorState extends ConsumerState<SuggerimentiEditor> {
 
   @override
   Widget build(BuildContext context) {
-    // Il contesto cambia con la selezione, gli strumenti, le pagine e gli elementi
-    ref.listen(
-      editorProvider.select(
-        (s) => ContestoSuggerimenti(
-          haElementi: s.snapshot.allElements.isNotEmpty,
-          haSelezione: s.selezione.isNotEmpty || s.selezionePiu,
-          strumentoAperto: s.strumento != Strumento.nessuno,
-          pagine: s.snapshot.canvas.numFrames,
-        ),
-      ),
-      (_, _) => _valuta(),
-    );
+    // Il contesto cambia con la selezione, gli strumenti, il passo, le pagine e gli elementi
+    ref.listen(editorProvider.select(_contestoDi), (_, _) => _valuta());
     // Cambiare pagina da soli = aver imparato a scorrere
     ref.listen(editorProvider.select((s) => s.pagina), (prima, adesso) {
       if (prima != adesso && _caricati) _ricorda(Suggerimento.scorri);
@@ -235,19 +232,20 @@ class _SuggerimentiEditorState extends ConsumerState<SuggerimentiEditor> {
       alignment: Alignment.bottomCenter,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
-          MisureScrl.spazio,
-          0,
-          MisureScrl.spazio,
           MisureScrl.spazioPiccolo,
+          0,
+          MisureScrl.spazioPiccolo,
+          4,
         ),
         child: AnimatedSwitcher(
           duration: MotoScrl.durata(context, MotoScrl.breve),
           child: m == null
               ? const SizedBox.shrink(key: ValueKey('nessun-suggerimento'))
-              : _Fumetto(
+              // Fuori dallo Scaffold: il Material dà al testo lo stile del tema
+              : Material(
                   key: ValueKey('suggerimento-${m.name}'),
-                  suggerimento: m,
-                  onChiudi: _nascondi,
+                  type: MaterialType.transparency,
+                  child: _Fumetto(suggerimento: m, onChiudi: _nascondi),
                 ),
         ),
       ),
@@ -256,11 +254,7 @@ class _SuggerimentiEditorState extends ConsumerState<SuggerimentiEditor> {
 }
 
 class _Fumetto extends StatelessWidget {
-  const _Fumetto({
-    super.key,
-    required this.suggerimento,
-    required this.onChiudi,
-  });
+  const _Fumetto({required this.suggerimento, required this.onChiudi});
 
   final Suggerimento suggerimento;
   final VoidCallback onChiudi;

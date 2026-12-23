@@ -446,6 +446,10 @@
   "@deseleziona": {
     "description": "Toglie la selezione"
   },
+  "inDisposizioneBreve": "Rimetti",
+  "@inDisposizioneBreve": {
+    "description": "Nome corto: rimette le foto libere nella disposizione"
+  },
   "inDisposizione": "In disposizione",
   "@inDisposizione": {
     "description": "Rimette la foto libera nella disposizione"
@@ -470,11 +474,15 @@
   "@parDisposizione": {
     "description": "Parametro: la disposizione"
   },
+  "parProgettoBreve": "Progetto",
+  "@parProgettoBreve": {
+    "description": "Nome corto della tessera «Tutto il progetto»"
+  },
   "parProgetto": "Tutto il progetto",
   "@parProgetto": {
     "description": "Scheda di Impagina con le disposizioni che attraversano le pagine (A cavallo, Scala)"
   },
-  "pagineSeparate": "Pagine separate",
+  "pagineSeparate": "Separate",
   "@pagineSeparate": {
     "description": "Valore della scheda «Tutto il progetto» quando ogni pagina ha la sua disposizione"
   },
@@ -517,10 +525,6 @@
   "alberoAureo": "Aureo",
   "@alberoAureo": {
     "description": "Stile dell'Albero (come TREE_STYLES del desktop): spirale aurea"
-  },
-  "parPagine": "Pagine",
-  "@parPagine": {
-    "description": "Parametro: numero di pagine"
   },
   "parSpaziatura": "Spaziatura",
   "@parSpaziatura": {
@@ -591,6 +595,10 @@
         "example": "3"
       }
     }
+  },
+  "pagNumero": "Numero",
+  "@pagNumero": {
+    "description": "Pannello Pagine: scheda con il numero delle pagine"
   },
   "menoPagine": "Una pagina in meno",
   "@menoPagine": {
@@ -768,9 +776,17 @@
   "@svuotaTela": {
     "description": "Azione della libreria"
   },
+  "fotoOVideoBreve": "Foto o video",
+  "@fotoOVideoBreve": {
+    "description": "Nome corto: aggiungi foto o video"
+  },
   "fotoOVideo": "Foto o video",
   "@fotoOVideo": {
     "description": "Voce del pannello ＋"
+  },
+  "paginaNuovaBreve": "Pagina",
+  "@paginaNuovaBreve": {
+    "description": "Nome corto: aggiungi una pagina"
   },
   "paginaNuova": "Pagina nuova",
   "@paginaNuova": {
@@ -1170,6 +1186,10 @@
   "@azApplicaATutte": {
     "description": "Azione che copia le impostazioni su tutte le foto"
   },
+  "azFotoPaginaBreve": "Nella pagina",
+  "@azFotoPaginaBreve": {
+    "description": "Nome corto: applica alle foto della pagina"
+  },
   "azFotoPagina": "Foto della pagina",
   "@azFotoPagina": {
     "description": "«Applica a…»: alle foto della pagina della foto scelta (non quelle delle pagine bloccate)"
@@ -1186,17 +1206,29 @@
   "@azFotoIntera": {
     "description": "Inquadra e Ritaglio: tutta la foto, senza tagli"
   },
+  "azSoloRiquadroBreve": "Riquadro",
+  "@azSoloRiquadroBreve": {
+    "description": "Nome corto: modifica solo il riquadro"
+  },
   "azSoloRiquadro": "Solo riquadro",
   "@azSoloRiquadro": {
     "description": "Inquadra: le maniglie dei lati cambiano solo il riquadro, senza stirare la foto (come Shift sul desktop)"
   },
   "azReimposta": "Reimposta",
   "@azReimposta": {
-    "description": "Inquadra: zoom e posizione al valore iniziale"
+    "description": "Rimette il valore iniziale (Inquadra: zoom e posizione; Regola: i colori, come nome corto)"
+  },
+  "azProporzioniFotoBreve": "Proporzioni",
+  "@azProporzioniFotoBreve": {
+    "description": "Nome corto: riquadro con le proporzioni della foto"
   },
   "azProporzioniFoto": "Proporzioni foto",
   "@azProporzioniFoto": {
     "description": "Inquadra: il riquadro prende la forma della foto"
+  },
+  "azRiquadroDiPrimaBreve": "Di prima",
+  "@azRiquadroDiPrimaBreve": {
+    "description": "Nome corto: riquadro di prima"
   },
   "azRiquadroDiPrima": "Riquadro di prima",
   "@azRiquadroDiPrima": {
@@ -1214,9 +1246,17 @@
   "@azDritta": {
     "description": "Ruota: angolo a zero"
   },
+  "azSpecchiaOrizzBreve": "Specchia",
+  "@azSpecchiaOrizzBreve": {
+    "description": "Nome corto: specchia in orizzontale"
+  },
   "azSpecchiaOrizz": "Specchia orizz.",
   "@azSpecchiaOrizz": {
     "description": "Specchia da sinistra a destra"
+  },
+  "azSpecchiaVertBreve": "Capovolgi",
+  "@azSpecchiaVertBreve": {
+    "description": "Nome corto: specchia in verticale"
   },
   "azSpecchiaVert": "Specchia vert.",
   "@azSpecchiaVert": {
@@ -1386,9 +1426,17 @@
   "@strModifica": {
     "description": "Strumento Testo: scrivere il testo"
   },
+  "catSenzaGrazieBreve": "Sans",
+  "@catSenzaGrazieBreve": {
+    "description": "Nome corto del gruppo di caratteri"
+  },
   "catSenzaGrazie": "Senza grazie",
   "@catSenzaGrazie": {
     "description": "Gruppo di caratteri"
+  },
+  "catConGrazieBreve": "Serif",
+  "@catConGrazieBreve": {
+    "description": "Nome corto del gruppo di caratteri"
   },
   "catConGrazie": "Con grazie",
   "@catConGrazie": {
@@ -1401,6 +1449,10 @@
   "catAMano": "A mano",
   "@catAMano": {
     "description": "Gruppo di caratteri"
+  },
+  "catMonospazioBreve": "Mono",
+  "@catMonospazioBreve": {
+    "description": "Nome corto del gruppo di caratteri"
   },
   "catMonospazio": "Monospazio",
   "@catMonospazio": {
@@ -1516,6 +1568,10 @@
   "@strTipo": {
     "description": "Strumento Forme: cambia il tipo di forma"
   },
+  "strRiempimentoBreve": "Colore",
+  "@strRiempimentoBreve": {
+    "description": "Nome corto: riempimento della forma"
+  },
   "strRiempimento": "Riempimento",
   "@strRiempimento": {
     "description": "Strumento Forme"
@@ -1622,9 +1678,17 @@
       }
     }
   },
+  "stileNumeriBreve": "Numeri",
+  "@stileNumeriBreve": {
+    "description": "Nome corto della tessera «Numeri di pagina»"
+  },
   "stileNumeri": "Numeri di pagina",
   "@stileNumeri": {
     "description": "Stile: numeri di pagina"
+  },
+  "stileScorriBreve": "Scorri",
+  "@stileScorriBreve": {
+    "description": "Nome corto della tessera «Indicatore scorri»"
   },
   "stileScorri": "Indicatore «scorri»",
   "@stileScorri": {
@@ -1806,6 +1870,10 @@
   "@allSinistra": {
     "description": "Allinea a sinistra"
   },
+  "allCentroBreve": "Centro",
+  "@allCentroBreve": {
+    "description": "Nome corto: Allinea: centro (l’icona dice in che verso)"
+  },
   "allCentroOrizz": "Centro orizzontale",
   "@allCentroOrizz": {
     "description": "Allinea al centro in orizzontale"
@@ -1895,6 +1963,10 @@
   "menuSelezionaTutto": "Seleziona tutto",
   "@menuSelezionaTutto": {
     "description": "Menu della pressione lunga sul vuoto"
+  },
+  "menuSpostaInPaginaBreve": "Sposta in…",
+  "@menuSpostaInPaginaBreve": {
+    "description": "Nome corto: barra di selezione, sposta in un’altra pagina"
   },
   "menuSpostaInPagina": "Sposta in pagina…",
   "@menuSpostaInPagina": {
@@ -2600,7 +2672,7 @@
   "@espNomeFile": {
     "description": "Esportazione: etichetta del nome dei file"
   },
-  "espNomeSuggerimento": "frame",
+  "espNomeSuggerimento": "pagina",
   "@espNomeSuggerimento": {
     "description": "Esportazione: nome predefinito dei file"
   },
@@ -2610,7 +2682,7 @@
     "placeholders": {
       "nome": {
         "type": "String",
-        "example": "frame_01.jpg"
+        "example": "pagina_01.jpg"
       }
     }
   },
@@ -2852,7 +2924,7 @@
     "placeholders": {
       "nomi": {
         "type": "String",
-        "example": "frame_02.jpg"
+        "example": "pagina_02.jpg"
       }
     }
   },
@@ -3854,6 +3926,10 @@
   "avvisoSagomaNonSalvata": "Non riesco a salvare la sagoma",
   "@avvisoSagomaNonSalvata": {
     "description": "Messaggio breve"
+  },
+  "strTogliSagomaBreve": "Via sagoma",
+  "@strTogliSagomaBreve": {
+    "description": "Nome corto: togli la sagoma"
   },
   "strTogliSagoma": "Togli sagoma",
   "@strTogliSagoma": {

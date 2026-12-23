@@ -330,6 +330,9 @@ class TestiEn extends Testi {
   String get deseleziona => 'Deselect';
 
   @override
+  String get inDisposizioneBreve => 'In layout';
+
+  @override
   String get inDisposizione => 'In layout';
 
   @override
@@ -348,10 +351,13 @@ class TestiEn extends Testi {
   String get parDisposizione => 'Layout';
 
   @override
+  String get parProgettoBreve => 'Project';
+
+  @override
   String get parProgetto => 'Whole project';
 
   @override
-  String get pagineSeparate => 'Separate pages';
+  String get pagineSeparate => 'Separate';
 
   @override
   String get parMosaico => 'Mosaic';
@@ -382,9 +388,6 @@ class TestiEn extends Testi {
 
   @override
   String get alberoAureo => 'Golden';
-
-  @override
-  String get parPagine => 'Pages';
 
   @override
   String get parSpaziatura => 'Spacing';
@@ -433,6 +436,9 @@ class TestiEn extends Testi {
     );
     return '$_temp0';
   }
+
+  @override
+  String get pagNumero => 'Number';
 
   @override
   String get menoPagine => 'One page less';
@@ -576,7 +582,13 @@ class TestiEn extends Testi {
   String get svuotaTela => 'Clear canvas';
 
   @override
+  String get fotoOVideoBreve => 'Media';
+
+  @override
   String get fotoOVideo => 'Photo or video';
+
+  @override
+  String get paginaNuovaBreve => 'Page';
 
   @override
   String get paginaNuova => 'New page';
@@ -860,6 +872,9 @@ class TestiEn extends Testi {
   String get azApplicaATutte => 'Apply to all';
 
   @override
+  String get azFotoPaginaBreve => 'On page';
+
+  @override
   String get azFotoPagina => 'Photos on page';
 
   @override
@@ -872,13 +887,22 @@ class TestiEn extends Testi {
   String get azFotoIntera => 'Whole photo';
 
   @override
+  String get azSoloRiquadroBreve => 'Frame only';
+
+  @override
   String get azSoloRiquadro => 'Frame only';
 
   @override
   String get azReimposta => 'Reset';
 
   @override
+  String get azProporzioniFotoBreve => 'Ratio';
+
+  @override
   String get azProporzioniFoto => 'Photo ratio';
+
+  @override
+  String get azRiquadroDiPrimaBreve => 'Previous';
 
   @override
   String get azRiquadroDiPrima => 'Previous frame';
@@ -893,7 +917,13 @@ class TestiEn extends Testi {
   String get azDritta => 'Straighten';
 
   @override
+  String get azSpecchiaOrizzBreve => 'Mirror';
+
+  @override
   String get azSpecchiaOrizz => 'Flip horizontally';
+
+  @override
+  String get azSpecchiaVertBreve => 'Flip';
 
   @override
   String get azSpecchiaVert => 'Flip vertically';
@@ -1015,7 +1045,13 @@ class TestiEn extends Testi {
   String get strModifica => 'Edit';
 
   @override
+  String get catSenzaGrazieBreve => 'Sans';
+
+  @override
   String get catSenzaGrazie => 'Sans serif';
+
+  @override
+  String get catConGrazieBreve => 'Serif';
 
   @override
   String get catConGrazie => 'Serif';
@@ -1025,6 +1061,9 @@ class TestiEn extends Testi {
 
   @override
   String get catAMano => 'Handwriting';
+
+  @override
+  String get catMonospazioBreve => 'Mono';
 
   @override
   String get catMonospazio => 'Monospace';
@@ -1107,6 +1146,9 @@ class TestiEn extends Testi {
   String get strTipo => 'Type';
 
   @override
+  String get strRiempimentoBreve => 'Fill';
+
+  @override
   String get strRiempimento => 'Fill';
 
   @override
@@ -1185,7 +1227,13 @@ class TestiEn extends Testi {
   }
 
   @override
+  String get stileNumeriBreve => 'Numbers';
+
+  @override
   String get stileNumeri => 'Page numbers';
+
+  @override
+  String get stileScorriBreve => 'Swipe';
 
   @override
   String get stileScorri => '“Swipe” hint';
@@ -1324,6 +1372,9 @@ class TestiEn extends Testi {
   String get allSinistra => 'Left';
 
   @override
+  String get allCentroBreve => 'Centre';
+
+  @override
   String get allCentroOrizz => 'Centre horizontally';
 
   @override
@@ -1387,6 +1438,9 @@ class TestiEn extends Testi {
 
   @override
   String get menuSelezionaTutto => 'Select all';
+
+  @override
+  String get menuSpostaInPaginaBreve => 'Move to…';
 
   @override
   String get menuSpostaInPagina => 'Move to page…';
@@ -1889,7 +1943,7 @@ class TestiEn extends Testi {
   String get espNomeFile => 'File name';
 
   @override
-  String get espNomeSuggerimento => 'frame';
+  String get espNomeSuggerimento => 'pagina';
 
   @override
   String espEsempioNome(String nome) {
@@ -2766,6 +2820,9 @@ class TestiEn extends Testi {
 
   @override
   String get avvisoSagomaNonSalvata => 'I can\'t save the shape';
+
+  @override
+  String get strTogliSagomaBreve => 'No shape';
 
   @override
   String get strTogliSagoma => 'Remove shape';

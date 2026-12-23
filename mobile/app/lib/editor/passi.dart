@@ -115,6 +115,8 @@ class _SchedaPasso extends StatelessWidget {
             ),
           ),
           alignment: Alignment.center,
+          // Il margine tiene staccate due schede vicine anche quando la scritta si rimpicciolisce per starci
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Row(
@@ -127,7 +129,7 @@ class _SchedaPasso extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
                 Text(nome.toUpperCase(), style: stile),
               ],
             ),
@@ -197,10 +199,12 @@ class PannelloPasso extends ConsumerWidget {
     String etichetta,
     VoidCallback onTap, {
     bool attiva = false,
+    String? breve,
   }) => TesseraVoce(
     key: ValueKey(chiave),
     icona: icona,
     etichetta: etichetta,
+    breve: breve,
     attiva: attiva,
     larghezza: null,
     margine: false,
@@ -230,15 +234,6 @@ class PannelloPasso extends ConsumerWidget {
         () => ctrl.apriStrumento(Strumento.pagine),
       ),
       _tessera(
-        'passo-spazi',
-        Icons.space_bar_rounded,
-        t.parSpaziatura,
-        () => ctrl.apriStrumento(
-          Strumento.disposizione,
-          scheda: 'disp-scheda-spaziatura',
-        ),
-      ),
-      _tessera(
         'stile-sfondo',
         Icons.wallpaper_rounded,
         t.stileSfondo,
@@ -255,6 +250,7 @@ class PannelloPasso extends ConsumerWidget {
         Icons.pin_outlined,
         t.stileNumeri,
         () => ctrl.apriStrumento(Strumento.numeriPagina),
+        breve: t.stileNumeriBreve,
       ),
       if (!reel)
         _tessera(
@@ -275,6 +271,7 @@ class PannelloPasso extends ConsumerWidget {
         Icons.swipe_rounded,
         t.stileScorri,
         () => ctrl.apriStrumento(Strumento.scorri),
+        breve: t.stileScorriBreve,
       ),
       _tessera(
         'passo-formato',
@@ -328,12 +325,14 @@ class PannelloPasso extends ConsumerWidget {
         Icons.add_photo_alternate_outlined,
         t.fotoOVideo,
         () => unawaited(aggiungiFotoDalTelefono(context, ref)),
+        breve: t.fotoOVideoBreve,
       ),
       _tessera(
         'aggiungi-pagina',
         Icons.note_add_outlined,
         t.paginaNuova,
         ctrl.aggiungiPagina,
+        breve: t.paginaNuovaBreve,
       ),
       // Un filtro per tutte le foto del progetto, senza sceglierle una per una
       if (ref.watch(editorProvider.select(_conFoto)))

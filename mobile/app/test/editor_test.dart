@@ -337,11 +337,13 @@ void main() {
       'disp-scheda-spaziatura',
       'disp-scheda-margine',
       'disp-scheda-progetto',
-      'disp-scheda-pagine',
     ]) {
       expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
     }
     expect(find.byKey(const ValueKey('scheda-indietro')), findsNothing);
+    // Il numero di pagine sta in Pagine, e «Rimescola» è la tessera del passo: niente doppioni nel pannello
+    expect(find.byKey(const ValueKey('disp-scheda-pagine')), findsNothing);
+    expect(find.byKey(const ValueKey('disp-rimescola')), findsNothing);
     // Il cursore segue il dito: niente passi (lo Slider li animerebbe, restando indietro)
     await tester.tap(find.byKey(const ValueKey('disp-scheda-spaziatura')));
     await tester.pumpAndSettle();
@@ -614,15 +616,15 @@ void main() {
     expect(b.passi, 2);
   });
 
-  testWidgets('Disposizione: pagine e spaziatura con anteprima dal vivo', (
+  testWidgets('Pagine → Numero: ogni pagina in più è un passo di Annulla', (
     tester,
   ) async {
     final b = _Banco(tester);
     await b.apri(foto: 6);
-    await apriDisposizione(tester);
+    await apriPagine(tester);
     await toccaNelPannello(
       tester,
-      find.byKey(const ValueKey('disp-scheda-pagine')),
+      find.byKey(const ValueKey('pagine-scheda-numero')),
       settle: false,
     );
     await tester.tap(find.byIcon(Icons.add_rounded));
@@ -630,11 +632,18 @@ void main() {
     await tester.tap(find.byIcon(Icons.add_rounded));
     await tester.pump();
     expect(b.snapshot.canvas.numFrames, 3);
-    expect(b.passi, 1);
+    expect(b.passi, 3);
+    await tester.tap(find.byIcon(Icons.remove_rounded));
+    await tester.pump();
+    expect(b.snapshot.canvas.numFrames, 2);
+    b.controllo.annulla();
+    await tester.pump();
+    expect(b.snapshot.canvas.numFrames, 3);
+    // ✓ chiude soltanto: i passi ci sono già
     await tester.tap(find.byIcon(Icons.check_rounded));
     await tester.pumpAndSettle();
     expect(b.snapshot.canvas.numFrames, 3);
-    expect(b.passi, 2);
+    expect(b.stato.strumento, Strumento.nessuno);
     // La striscia delle pagine mostra 3 pagine
     expect(find.text('PAGINA 1 DI 3'), findsOneWidget);
   });
@@ -851,7 +860,7 @@ void main() {
       b.stato.elementiSelezionati.whereType<PhotoItem>().single.free,
       isTrue,
     );
-    expect(find.text('In disposizione'), findsOneWidget);
+    expect(find.text('Rimetti'), findsOneWidget);
     await toccaVoceBarra(tester, 'Elimina', settle: false);
     expect(b.snapshot.items.length, 4);
     expect(b.stato.selezione, isEmpty);
@@ -926,8 +935,8 @@ void main() {
       await vaiAlPasso(tester, 3);
       await tester.pumpAndSettle();
       expect(find.text('Foto o video'), findsOneWidget);
-      expect(find.text('Pagina nuova'), findsOneWidget);
-      await tester.tap(find.text('Pagina nuova'));
+      expect(find.byKey(const ValueKey('aggiungi-pagina')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('aggiungi-pagina')));
       await tester.pumpAndSettle();
       expect(b.snapshot.canvas.numFrames, 3);
       expect(b.stato.strumento, Strumento.nessuno);
@@ -1026,16 +1035,19 @@ void mainPercorso() {
       expect(contenitore.read(editorProvider).snapshot.items.length, 12);
 
       // 5 pagine, poi il mosaico
-      await apriDisposizione(tester);
+      await apriPagine(tester);
       await toccaNelPannello(
         tester,
-        find.byKey(const ValueKey('disp-scheda-pagine')),
+        find.byKey(const ValueKey('pagine-scheda-numero')),
         settle: false,
       );
       for (var i = 0; i < 4; i++) {
         await tester.tap(find.byIcon(Icons.add_rounded));
         await tester.pump();
       }
+      await tester.tap(find.byIcon(Icons.check_rounded));
+      await tester.pumpAndSettle();
+      await apriDisposizione(tester);
       await toccaNelPannello(
         tester,
         find.byKey(const ValueKey('disp-scheda-disposizione')),
@@ -1049,7 +1061,8 @@ void mainPercorso() {
       expect(fatto.canvas.numFrames, 5);
       expect(_modo(fatto), LayoutModes.mosaic, reason: 'la pagina in vista');
       expect(fatto.items.length, 12);
-      expect(contenitore.read(editorProvider).cronologia.states.length, 2);
+      // Quattro pagine aggiunte (un passo ciascuna) e il mosaico
+      expect(contenitore.read(editorProvider).cronologia.states.length, 6);
 
       // Esce: il salvataggio parte subito. Altri «indietro» mentre si salva (freccia e gesto di sistema) non
       // devono chiudere anche la Home (resterebbe uno schermo nero)

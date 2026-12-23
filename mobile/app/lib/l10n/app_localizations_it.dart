@@ -329,6 +329,9 @@ class TestiIt extends Testi {
   String get deseleziona => 'Deseleziona';
 
   @override
+  String get inDisposizioneBreve => 'Rimetti';
+
+  @override
   String get inDisposizione => 'In disposizione';
 
   @override
@@ -347,10 +350,13 @@ class TestiIt extends Testi {
   String get parDisposizione => 'Disposizione';
 
   @override
+  String get parProgettoBreve => 'Progetto';
+
+  @override
   String get parProgetto => 'Tutto il progetto';
 
   @override
-  String get pagineSeparate => 'Pagine separate';
+  String get pagineSeparate => 'Separate';
 
   @override
   String get parMosaico => 'Mosaico';
@@ -381,9 +387,6 @@ class TestiIt extends Testi {
 
   @override
   String get alberoAureo => 'Aureo';
-
-  @override
-  String get parPagine => 'Pagine';
 
   @override
   String get parSpaziatura => 'Spaziatura';
@@ -432,6 +435,9 @@ class TestiIt extends Testi {
     );
     return '$_temp0';
   }
+
+  @override
+  String get pagNumero => 'Numero';
 
   @override
   String get menoPagine => 'Una pagina in meno';
@@ -575,7 +581,13 @@ class TestiIt extends Testi {
   String get svuotaTela => 'Svuota tela';
 
   @override
+  String get fotoOVideoBreve => 'Foto o video';
+
+  @override
   String get fotoOVideo => 'Foto o video';
+
+  @override
+  String get paginaNuovaBreve => 'Pagina';
 
   @override
   String get paginaNuova => 'Pagina nuova';
@@ -861,6 +873,9 @@ class TestiIt extends Testi {
   String get azApplicaATutte => 'Applica a tutte';
 
   @override
+  String get azFotoPaginaBreve => 'Nella pagina';
+
+  @override
   String get azFotoPagina => 'Foto della pagina';
 
   @override
@@ -873,13 +888,22 @@ class TestiIt extends Testi {
   String get azFotoIntera => 'Foto intera';
 
   @override
+  String get azSoloRiquadroBreve => 'Riquadro';
+
+  @override
   String get azSoloRiquadro => 'Solo riquadro';
 
   @override
   String get azReimposta => 'Reimposta';
 
   @override
+  String get azProporzioniFotoBreve => 'Proporzioni';
+
+  @override
   String get azProporzioniFoto => 'Proporzioni foto';
+
+  @override
+  String get azRiquadroDiPrimaBreve => 'Di prima';
 
   @override
   String get azRiquadroDiPrima => 'Riquadro di prima';
@@ -894,7 +918,13 @@ class TestiIt extends Testi {
   String get azDritta => 'Dritta';
 
   @override
+  String get azSpecchiaOrizzBreve => 'Specchia';
+
+  @override
   String get azSpecchiaOrizz => 'Specchia orizz.';
+
+  @override
+  String get azSpecchiaVertBreve => 'Capovolgi';
 
   @override
   String get azSpecchiaVert => 'Specchia vert.';
@@ -1017,7 +1047,13 @@ class TestiIt extends Testi {
   String get strModifica => 'Modifica';
 
   @override
+  String get catSenzaGrazieBreve => 'Sans';
+
+  @override
   String get catSenzaGrazie => 'Senza grazie';
+
+  @override
+  String get catConGrazieBreve => 'Serif';
 
   @override
   String get catConGrazie => 'Con grazie';
@@ -1027,6 +1063,9 @@ class TestiIt extends Testi {
 
   @override
   String get catAMano => 'A mano';
+
+  @override
+  String get catMonospazioBreve => 'Mono';
 
   @override
   String get catMonospazio => 'Monospazio';
@@ -1109,6 +1148,9 @@ class TestiIt extends Testi {
   String get strTipo => 'Tipo';
 
   @override
+  String get strRiempimentoBreve => 'Colore';
+
+  @override
   String get strRiempimento => 'Riempimento';
 
   @override
@@ -1187,7 +1229,13 @@ class TestiIt extends Testi {
   }
 
   @override
+  String get stileNumeriBreve => 'Numeri';
+
+  @override
   String get stileNumeri => 'Numeri di pagina';
+
+  @override
+  String get stileScorriBreve => 'Scorri';
 
   @override
   String get stileScorri => 'Indicatore «scorri»';
@@ -1326,6 +1374,9 @@ class TestiIt extends Testi {
   String get allSinistra => 'A sinistra';
 
   @override
+  String get allCentroBreve => 'Centro';
+
+  @override
   String get allCentroOrizz => 'Centro orizzontale';
 
   @override
@@ -1389,6 +1440,9 @@ class TestiIt extends Testi {
 
   @override
   String get menuSelezionaTutto => 'Seleziona tutto';
+
+  @override
+  String get menuSpostaInPaginaBreve => 'Sposta in…';
 
   @override
   String get menuSpostaInPagina => 'Sposta in pagina…';
@@ -1892,7 +1946,7 @@ class TestiIt extends Testi {
   String get espNomeFile => 'Nome dei file';
 
   @override
-  String get espNomeSuggerimento => 'frame';
+  String get espNomeSuggerimento => 'pagina';
 
   @override
   String espEsempioNome(String nome) {
@@ -2773,6 +2827,9 @@ class TestiIt extends Testi {
 
   @override
   String get avvisoSagomaNonSalvata => 'Non riesco a salvare la sagoma';
+
+  @override
+  String get strTogliSagomaBreve => 'Via sagoma';
 
   @override
   String get strTogliSagoma => 'Togli sagoma';

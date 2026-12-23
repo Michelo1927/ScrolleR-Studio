@@ -171,46 +171,59 @@ class _EditorState extends ConsumerState<_Editor> with WidgetsBindingObserver {
       onPopInvokedWithResult: (esce, _) {
         if (!esce) _indietro();
       },
-      child: Scaffold(
-        backgroundColor: ColoriScrl.fondo,
-        // La tastiera (strumento Testo → Modifica) non copre il pannello: la zona inferiore ci sale sopra e la pagina
-        // si ridimensiona, come per ogni altro pannello
-        resizeToAvoidBottomInset: false,
-        appBar: PreferredSize(
-          preferredSize: const Size.fromHeight(
-            MisureScrl.barraSuperiore + 4 + MisureScrl.schedePassi,
-          ),
-          child: SafeArea(
-            bottom: false,
-            child: Column(
+      child: Stack(
+        children: [
+          Scaffold(
+            backgroundColor: ColoriScrl.fondo,
+            // La tastiera (strumento Testo → Modifica) non copre il pannello: la zona inferiore ci sale sopra e la pagina
+            // si ridimensiona, come per ogni altro pannello
+            resizeToAvoidBottomInset: false,
+            appBar: PreferredSize(
+              preferredSize: const Size.fromHeight(
+                MisureScrl.barraSuperiore + 4 + MisureScrl.schedePassi,
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    _BarraSuperiore(onIndietro: _esci),
+                    const SchedePassi(),
+                  ],
+                ),
+              ),
+            ),
+            body: const Stack(
               children: [
-                _BarraSuperiore(onIndietro: _esci),
-                const SchedePassi(),
+                Positioned.fill(child: TelaEditor()),
+                // Segno «N foto mancanti», in alto a sinistra
+                Positioned(
+                  top: MisureScrl.spazioPiccolo,
+                  left: MisureScrl.spazio,
+                  child: BadgeMancanti(),
+                ),
               ],
             ),
-          ),
-        ),
-        body: const Stack(
-          children: [
-            Positioned.fill(child: TelaEditor()),
-            // Primo avvio: al massimo tre suggerimenti, una volta sola (non bloccano mai la tela)
-            Positioned.fill(child: SuggerimentiEditor()),
-            // Segno «N foto mancanti», in alto a sinistra
-            Positioned(
-              top: MisureScrl.spazioPiccolo,
-              left: MisureScrl.spazio,
-              child: BadgeMancanti(),
+            // Il padding porta la zona inferiore sopra la tastiera; restando un bottomNavigationBar, gli avvisi
+            // continuano a comparire sopra la barra
+            bottomNavigationBar: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: const _ZonaInferiore(),
             ),
-          ],
-        ),
-        // Il padding porta la zona inferiore sopra la tastiera; restando un bottomNavigationBar, gli avvisi
-        // continuano a comparire sopra la barra
-        bottomNavigationBar: Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
-          child: const _ZonaInferiore(),
-        ),
+          // Primo avvio: al massimo tre suggerimenti, una volta sola. Sopra la striscia delle pagine (compaiono solo
+          // senza strumenti aperti, quando sotto la striscia c'è il pannello del passo): la pagina resta libera
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom:
+                MisureScrl.pannelloPasso +
+                MediaQuery.paddingOf(context).bottom +
+                MediaQuery.viewInsetsOf(context).bottom,
+            child: const SuggerimentiEditor(),
+          ),
+        ],
       ),
     );
   }

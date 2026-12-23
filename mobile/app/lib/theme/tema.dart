@@ -90,7 +90,10 @@ ThemeData temaScrl() {
     ),
     snackBarTheme: const SnackBarThemeData(
       backgroundColor: ColoriScrl.rilievo,
-      contentTextStyle: TextStyle(color: ColoriScrl.testo),
+      contentTextStyle: TextStyle(
+        fontFamily: TestoScrl.famiglia,
+        color: ColoriScrl.testo,
+      ),
       actionTextColor: ColoriScrl.accentoTesto,
       behavior: SnackBarBehavior.floating,
     ),

@@ -28,7 +28,7 @@ void main() {
   group('nomi dei file', () {
     final c = CanvasState(frameW: 1080, frameH: 1350, numFrames: 3);
     test('pagine: nome scelto o frame', () {
-      expect(nomeFilePagina('', 0, '.jpg'), 'frame_01.jpg');
+      expect(nomeFilePagina('', 0, '.jpg'), 'pagina_01.jpg');
       expect(nomeFilePagina('viaggio', 9, '.png'), 'viaggio_10.png');
       expect(nomeFilePagina('viaggio.jpg', 1, '.jpg'), 'viaggio_02.jpg');
       expect(nomeFilePagina('x', 99, '.png'), 'x_100.png');

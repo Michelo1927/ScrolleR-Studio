@@ -595,6 +595,12 @@ abstract class Testi {
   /// **'Deseleziona'**
   String get deseleziona;
 
+  /// Nome corto: rimette le foto libere nella disposizione
+  ///
+  /// In it, this message translates to:
+  /// **'Rimetti'**
+  String get inDisposizioneBreve;
+
   /// Rimette la foto libera nella disposizione
   ///
   /// In it, this message translates to:
@@ -631,6 +637,12 @@ abstract class Testi {
   /// **'Disposizione'**
   String get parDisposizione;
 
+  /// Nome corto della tessera «Tutto il progetto»
+  ///
+  /// In it, this message translates to:
+  /// **'Progetto'**
+  String get parProgettoBreve;
+
   /// Scheda di Impagina con le disposizioni che attraversano le pagine (A cavallo, Scala)
   ///
   /// In it, this message translates to:
@@ -640,7 +652,7 @@ abstract class Testi {
   /// Valore della scheda «Tutto il progetto» quando ogni pagina ha la sua disposizione
   ///
   /// In it, this message translates to:
-  /// **'Pagine separate'**
+  /// **'Separate'**
   String get pagineSeparate;
 
   /// Parametro: stile del mosaico
@@ -702,12 +714,6 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Aureo'**
   String get alberoAureo;
-
-  /// Parametro: numero di pagine
-  ///
-  /// In it, this message translates to:
-  /// **'Pagine'**
-  String get parPagine;
 
   /// Parametro (0–80)
   ///
@@ -780,6 +786,12 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'{n, plural, =1{1 foto} other{{n} foto}}'**
   String numeroFoto(int n);
+
+  /// Pannello Pagine: scheda con il numero delle pagine
+  ///
+  /// In it, this message translates to:
+  /// **'Numero'**
+  String get pagNumero;
 
   /// Per i lettori di schermo
   ///
@@ -991,11 +1003,23 @@ abstract class Testi {
   /// **'Svuota tela'**
   String get svuotaTela;
 
+  /// Nome corto: aggiungi foto o video
+  ///
+  /// In it, this message translates to:
+  /// **'Foto o video'**
+  String get fotoOVideoBreve;
+
   /// Voce del pannello ＋
   ///
   /// In it, this message translates to:
   /// **'Foto o video'**
   String get fotoOVideo;
+
+  /// Nome corto: aggiungi una pagina
+  ///
+  /// In it, this message translates to:
+  /// **'Pagina'**
+  String get paginaNuovaBreve;
 
   /// Voce del pannello ＋
   ///
@@ -1441,6 +1465,12 @@ abstract class Testi {
   /// **'Applica a tutte'**
   String get azApplicaATutte;
 
+  /// Nome corto: applica alle foto della pagina
+  ///
+  /// In it, this message translates to:
+  /// **'Nella pagina'**
+  String get azFotoPaginaBreve;
+
   /// «Applica a…»: alle foto della pagina della foto scelta (non quelle delle pagine bloccate)
   ///
   /// In it, this message translates to:
@@ -1465,23 +1495,41 @@ abstract class Testi {
   /// **'Foto intera'**
   String get azFotoIntera;
 
+  /// Nome corto: modifica solo il riquadro
+  ///
+  /// In it, this message translates to:
+  /// **'Riquadro'**
+  String get azSoloRiquadroBreve;
+
   /// Inquadra: le maniglie dei lati cambiano solo il riquadro, senza stirare la foto (come Shift sul desktop)
   ///
   /// In it, this message translates to:
   /// **'Solo riquadro'**
   String get azSoloRiquadro;
 
-  /// Inquadra: zoom e posizione al valore iniziale
+  /// Rimette il valore iniziale (Inquadra: zoom e posizione; Regola: i colori, come nome corto)
   ///
   /// In it, this message translates to:
   /// **'Reimposta'**
   String get azReimposta;
+
+  /// Nome corto: riquadro con le proporzioni della foto
+  ///
+  /// In it, this message translates to:
+  /// **'Proporzioni'**
+  String get azProporzioniFotoBreve;
 
   /// Inquadra: il riquadro prende la forma della foto
   ///
   /// In it, this message translates to:
   /// **'Proporzioni foto'**
   String get azProporzioniFoto;
+
+  /// Nome corto: riquadro di prima
+  ///
+  /// In it, this message translates to:
+  /// **'Di prima'**
+  String get azRiquadroDiPrimaBreve;
 
   /// Inquadra: torna al riquadro di prima
   ///
@@ -1507,11 +1555,23 @@ abstract class Testi {
   /// **'Dritta'**
   String get azDritta;
 
+  /// Nome corto: specchia in orizzontale
+  ///
+  /// In it, this message translates to:
+  /// **'Specchia'**
+  String get azSpecchiaOrizzBreve;
+
   /// Specchia da sinistra a destra
   ///
   /// In it, this message translates to:
   /// **'Specchia orizz.'**
   String get azSpecchiaOrizz;
+
+  /// Nome corto: specchia in verticale
+  ///
+  /// In it, this message translates to:
+  /// **'Capovolgi'**
+  String get azSpecchiaVertBreve;
 
   /// Capovolge dall'alto in basso
   ///
@@ -1741,11 +1801,23 @@ abstract class Testi {
   /// **'Modifica'**
   String get strModifica;
 
+  /// Nome corto del gruppo di caratteri
+  ///
+  /// In it, this message translates to:
+  /// **'Sans'**
+  String get catSenzaGrazieBreve;
+
   /// Gruppo di caratteri
   ///
   /// In it, this message translates to:
   /// **'Senza grazie'**
   String get catSenzaGrazie;
+
+  /// Nome corto del gruppo di caratteri
+  ///
+  /// In it, this message translates to:
+  /// **'Serif'**
+  String get catConGrazieBreve;
 
   /// Gruppo di caratteri
   ///
@@ -1764,6 +1836,12 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'A mano'**
   String get catAMano;
+
+  /// Nome corto del gruppo di caratteri
+  ///
+  /// In it, this message translates to:
+  /// **'Mono'**
+  String get catMonospazioBreve;
 
   /// Gruppo di caratteri
   ///
@@ -1921,6 +1999,12 @@ abstract class Testi {
   /// **'Tipo'**
   String get strTipo;
 
+  /// Nome corto: riempimento della forma
+  ///
+  /// In it, this message translates to:
+  /// **'Colore'**
+  String get strRiempimentoBreve;
+
   /// Strumento Forme
   ///
   /// In it, this message translates to:
@@ -2071,11 +2155,23 @@ abstract class Testi {
   /// **'Sfondo pagina {n}'**
   String sfondoPaginaN(int n);
 
+  /// Nome corto della tessera «Numeri di pagina»
+  ///
+  /// In it, this message translates to:
+  /// **'Numeri'**
+  String get stileNumeriBreve;
+
   /// Stile: numeri di pagina
   ///
   /// In it, this message translates to:
   /// **'Numeri di pagina'**
   String get stileNumeri;
+
+  /// Nome corto della tessera «Indicatore scorri»
+  ///
+  /// In it, this message translates to:
+  /// **'Scorri'**
+  String get stileScorriBreve;
 
   /// Stile: indicatore «scorri»
   ///
@@ -2347,6 +2443,12 @@ abstract class Testi {
   /// **'A sinistra'**
   String get allSinistra;
 
+  /// Nome corto: Allinea: centro (l’icona dice in che verso)
+  ///
+  /// In it, this message translates to:
+  /// **'Centro'**
+  String get allCentroBreve;
+
   /// Allinea al centro in orizzontale
   ///
   /// In it, this message translates to:
@@ -2472,6 +2574,12 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Seleziona tutto'**
   String get menuSelezionaTutto;
+
+  /// Nome corto: barra di selezione, sposta in un’altra pagina
+  ///
+  /// In it, this message translates to:
+  /// **'Sposta in…'**
+  String get menuSpostaInPaginaBreve;
 
   /// Menu della pressione lunga su una foto
   ///
@@ -3148,7 +3256,7 @@ abstract class Testi {
   /// Esportazione: nome predefinito dei file
   ///
   /// In it, this message translates to:
-  /// **'frame'**
+  /// **'pagina'**
   String get espNomeSuggerimento;
 
   /// Esportazione: nome del primo file
@@ -4428,6 +4536,12 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'Non riesco a salvare la sagoma'**
   String get avvisoSagomaNonSalvata;
+
+  /// Nome corto: togli la sagoma
+  ///
+  /// In it, this message translates to:
+  /// **'Via sagoma'**
+  String get strTogliSagomaBreve;
 
   /// Voce della barra: toglie la sagoma dalla foto
   ///

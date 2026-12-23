@@ -1,9 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -13,12 +14,14 @@ import 'package:scrollr_studio/editor/editor_page.dart';
 import 'package:scrollr_studio/editor/semantica_tela.dart';
 import 'package:scrollr_studio/editor/sessione.dart';
 import 'package:scrollr_studio/editor/stato.dart';
+import 'package:scrollr_studio/editor/striscia_pagine.dart';
 import 'package:scrollr_studio/editor/suggerimenti.dart';
 import 'package:scrollr_studio/editor/tela.dart';
 import 'package:scrollr_studio/editor/widget_comuni.dart';
 import 'package:scrollr_studio/export/consegna.dart';
 import 'package:scrollr_studio/export/preferenze.dart';
 import 'package:scrollr_studio/home/home.dart';
+import 'package:scrollr_studio/home/nuovo_progetto.dart';
 import 'package:scrollr_studio/l10n/app_localizations.dart';
 import 'package:scrollr_studio/media/cache_media.dart';
 import 'package:scrollr_studio/media/galleria.dart';
@@ -481,18 +484,41 @@ void main() {
       haSelezione: false,
       strumentoAperto: false,
       pagine: 1,
+      passo: PassoEditor.impagina,
     );
     ContestoSuggerimenti c({
       bool elementi = true,
       bool selezione = false,
       bool strumento = false,
       int pagine = 1,
+      PassoEditor passo = PassoEditor.impagina,
     }) => ContestoSuggerimenti(
       haElementi: elementi,
       haSelezione: selezione,
       strumentoAperto: strumento,
       pagine: pagine,
+      passo: passo,
     );
+
+    test('«tocca» solo in Impagina e Modifica; in Esporta niente', () {
+      expect(
+        suggerimentoGiusto({}, c(passo: PassoEditor.modifica)),
+        Suggerimento.tocca,
+      );
+      expect(suggerimentoGiusto({}, c(passo: PassoEditor.foto)), isNull);
+      expect(
+        suggerimentoGiusto({}, c(passo: PassoEditor.foto, pagine: 3)),
+        Suggerimento.scorri,
+      );
+      expect(
+        suggerimentoGiusto(
+          {},
+          c(passo: PassoEditor.esporta, pagine: 3, selezione: true),
+        ),
+        isNull,
+      );
+      expect(c(passo: PassoEditor.foto), isNot(c()));
+    });
 
     test('tre soli suggerimenti', () {
       expect(Suggerimento.values, hasLength(3));
@@ -583,6 +609,36 @@ void main() {
     }
   });
 
+  testWidgets(
+    'il suggerimento sta sulla striscia delle pagine, non sulla pagina; cambiando passo sparisce',
+    (tester) async {
+      await _apriEditor(tester, pagine: 2);
+      final t = Testi.of(tester.element(find.byType(TelaEditor)));
+      final tela = tester.getRect(find.byType(TelaEditor));
+      await tester.pump(attesaSuggerimento + const Duration(milliseconds: 100));
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      final fumetto = tester.getRect(
+        find.byKey(const ValueKey('suggerimento-tocca')),
+      );
+      final striscia = tester.getRect(find.byType(StrisciaPagine));
+      expect(fumetto.top, greaterThanOrEqualTo(tela.bottom));
+      expect(fumetto.bottom, lessThanOrEqualTo(striscia.bottom));
+      // La tela non cambia misura quando compare
+      expect(tester.getRect(find.byType(TelaEditor)), tela);
+      // In Esporta non resta e non ne arrivano altri
+      _contenitore(
+        tester,
+      ).read(editorProvider.notifier).vaiAlPasso(PassoEditor.esporta);
+      await tester.pumpAndSettle();
+      expect(find.text(t.suggerimentoTocca), findsNothing);
+      await tester.pump(attesaSuggerimento * 3);
+      await tester.pumpAndSettle();
+      for (final s in Suggerimento.values) {
+        expect(find.text(testoSuggerimento(t, s)), findsNothing);
+      }
+    },
+  );
+
   testWidgets('chi cambia pagina da solo non vede «scorri»', (tester) async {
     final pref = PreferenzeApp.inMemoria();
     await pref.scrivi(chiaveSuggerimentiVisti, ['tocca', 'premuto']);
@@ -595,6 +651,83 @@ void main() {
     final t = Testi.of(tester.element(find.byType(TelaEditor)));
     expect(find.text(t.suggerimentoScorri), findsNothing);
     expect(await pref.leggiTesti(chiaveSuggerimentiVisti), contains('scorri'));
+  });
+
+  // ---------- Rifinitura dell'interfaccia ----------
+  testWidgets('schede dei passi: a 360 dp con testo 1,3× restano staccate', (
+    tester,
+  ) async {
+    await _apriEditor(tester, scalaTesto: 1.3);
+    tester.view.physicalSize = const Size(360, 740);
+    await tester.pumpAndSettle();
+    Finder scritte(int n) => find.descendant(
+      of: find.byKey(ValueKey('passo-$n')),
+      matching: find.byType(Text),
+    );
+    for (var n = 1; n < 4; n++) {
+      final fine = tester.getRect(scritte(n).last).right;
+      final inizio = tester.getRect(scritte(n + 1).first).left;
+      expect(inizio - fine, greaterThanOrEqualTo(11.9), reason: 'scheda $n');
+    }
+  });
+
+  testWidgets('formati: la proporzione sopra, le parole mai spezzate', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _casa(scalaTesto: 1.3, child: const NuovoProgettoPage()),
+    );
+    await tester.pumpAndSettle();
+    for (final parola in [
+      'orizzontale',
+      'panoramico',
+      'Instagram',
+      'Personalizzato',
+    ]) {
+      final trovate = find.text(parola, skipOffstage: false);
+      expect(trovate, findsWidgets, reason: parola);
+      for (final e in trovate.evaluate()) {
+        expect((e.widget as Text).maxLines, 1, reason: parola);
+        final riga = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.byWidget(e.widget, skipOffstage: false),
+            matching: find.byType(RichText, skipOffstage: false),
+          ),
+        );
+        expect(riga.didExceedMaxLines, isFalse, reason: parola);
+      }
+    }
+    expect(find.text('4:3', skipOffstage: false), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(partiFormato('2:3 foto verticale'), ('2:3', 'foto verticale'));
+    expect(partiFormato('9:16'), ('9:16', null));
+    expect(partiFormato('Personalizzato'), (null, 'Personalizzato'));
+  });
+
+  testWidgets('sopra la pagina niente «Pagina N»: è già nella barra in alto', (
+    tester,
+  ) async {
+    await _apriEditor(tester);
+    expect(find.text('4 foto'), findsOneWidget);
+    expect(find.text('Pagina 1 · 4 foto'), findsNothing);
+    expect(find.text('PAGINA 1 DI 1'), findsOneWidget);
+  });
+
+  testWidgets('un reel ha una pagina sola: niente scheda «Numero»', (
+    tester,
+  ) async {
+    await _apriEditor(tester);
+    final ctrl = _contenitore(tester).read(editorProvider.notifier);
+    ctrl.apriStrumento(Strumento.pagine);
+    await tester.pumpAndSettle();
+    const numero = ValueKey('pagine-scheda-numero');
+    expect(find.byKey(numero), findsOneWidget);
+    unawaited(ctrl.convertiTipo());
+    await tester.pumpAndSettle();
+    expect(find.byKey(numero), findsNothing);
   });
 
   // ---------- Impostazioni e Gesti ----------

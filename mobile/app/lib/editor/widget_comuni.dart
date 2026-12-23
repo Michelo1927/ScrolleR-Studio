@@ -92,10 +92,14 @@ class VoceBarra extends StatelessWidget {
     this.spenta = false,
     this.colore,
     this.larghezza,
+    this.breve,
   });
 
   final IconData icona;
   final String etichetta;
+
+  /// Nome più corto da scrivere sotto l'icona (se manca, [etichetta], che i lettori di schermo leggono sempre).
+  final String? breve;
   final VoidCallback onTap;
   final bool attiva;
 
@@ -129,7 +133,7 @@ class VoceBarra extends StatelessWidget {
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    etichetta,
+                    breve ?? etichetta,
                     maxLines: 1,
                     style: TextStyle(
                       fontSize: TestoScrl.piccolo,
@@ -161,10 +165,14 @@ class TesseraVoce extends StatelessWidget {
     this.colore,
     this.larghezza = 96,
     this.margine = true,
+    this.breve,
   });
 
   final IconData icona;
   final String etichetta;
+
+  /// Vedi [VoceBarra.breve].
+  final String? breve;
   final VoidCallback onTap;
   final bool attiva;
   final bool spenta;
@@ -189,6 +197,7 @@ class TesseraVoce extends StatelessWidget {
       child: VoceBarra(
         icona: icona,
         etichetta: etichetta,
+        breve: breve,
         onTap: onTap,
         attiva: attiva,
         spenta: spenta,
@@ -825,10 +834,14 @@ class VoceSegmento<T> {
     required this.valore,
     required this.etichetta,
     this.chiave,
+    this.breve,
   });
 
   final T valore;
   final String etichetta;
+
+  /// Vedi [VoceBarra.breve].
+  final String? breve;
 
   /// Chiave del segmento (per le prove).
   final Key? chiave;
@@ -873,7 +886,7 @@ class ControlloSegmentato<T> extends StatelessWidget {
                   child: AnimatedContainer(
                     duration: MotoScrl.durata(context, MotoScrl.breve),
                     alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
                     decoration: BoxDecoration(
                       color: v.valore == scelto
                           ? ColoriScrl.accentoPieno
@@ -883,7 +896,7 @@ class ControlloSegmentato<T> extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        v.etichetta,
+                        v.breve ?? v.etichetta,
                         maxLines: 1,
                         style: TextStyle(
                           fontSize: TestoScrl.normale,

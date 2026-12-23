@@ -30,6 +30,14 @@ String nomeFormato(Testi t, int i) => switch (i) {
   _ => t.formato8,
 };
 
+/// [nomeFormato] diviso al primo spazio: la proporzione («4:3») e la parola che la descrive («orizzontale», «foto
+/// verticale»). Un nome di una parola sola («Personalizzato») è tutto descrizione.
+(String?, String?) partiFormato(String nome) {
+  final i = nome.indexOf(' ');
+  if (i >= 0) return (nome.substring(0, i), nome.substring(i + 1));
+  return nome.contains(':') ? (nome, null) : (null, nome);
+}
+
 /// Ordine in cui si mostrano i formati di `aspectRatios` (Pagine → Formato): prima i più usati su Instagram
 /// (4:5, 9:16, 3:4), poi gli altri, «Personalizzato» per ultimo.
 const List<int> ordineFormati = [2, 4, 0, 3, 1, 5, 6, 7, 8];
@@ -262,6 +270,7 @@ class _NuovoProgettoPageState extends ConsumerState<NuovoProgettoPage> {
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(120, MisureScrl.pulsanteGrande - 4),
                   textStyle: const TextStyle(
+                    fontFamily: TestoScrl.famiglia,
                     fontSize: TestoScrl.grande - 1,
                     fontWeight: FontWeight.w700,
                   ),
@@ -321,12 +330,14 @@ class _TitoloSezione extends StatelessWidget {
               Icon(icona, size: 18, color: ColoriScrl.testoSecondario),
               const SizedBox(width: 6),
             ],
-            Text(
-              titolo,
-              style: const TextStyle(
-                fontSize: TestoScrl.grande,
-                fontWeight: TestoScrl.marcato,
-                color: ColoriScrl.testo,
+            Flexible(
+              child: Text(
+                titolo,
+                style: const TextStyle(
+                  fontSize: TestoScrl.grande,
+                  fontWeight: TestoScrl.marcato,
+                  color: ColoriScrl.testo,
+                ),
               ),
             ),
           ],
@@ -396,6 +407,7 @@ class _TesseraFormato extends StatelessWidget {
   Widget build(BuildContext context) {
     final w = proporzione >= 1 ? _box : _box * proporzione;
     final h = proporzione >= 1 ? _box / proporzione : _box;
+    final (proporzioneScritta, descrizione) = partiFormato(nome);
     return Semantics(
       button: true,
       selected: scelto,
@@ -454,17 +466,44 @@ class _TesseraFormato extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: MisureScrl.spazioPiccolo),
-                Text(
-                  nome,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: TestoScrl.normale,
-                    fontWeight: TestoScrl.marcato,
-                    color: scelto ? ColoriScrl.accentoTesto : ColoriScrl.testo,
+                if (proporzioneScritta != null)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      proporzioneScritta,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: TestoScrl.normale,
+                        fontWeight: TestoScrl.marcato,
+                        color: scelto
+                            ? ColoriScrl.accentoTesto
+                            : ColoriScrl.testo,
+                      ),
+                    ),
                   ),
-                ),
+                if (descrizione != null)
+                  // Va a capo solo tra le parole: una parola che non ci sta si rimpicciolisce, non si spezza.
+                  // (Niente LayoutBuilder: le tessere stanno in un IntrinsicHeight.)
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 3,
+                    children: [
+                      for (final parola in descrizione.split(' '))
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            parola,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: TestoScrl.piccolo,
+                              color: scelto
+                                  ? ColoriScrl.accentoTesto
+                                  : ColoriScrl.testo,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 if (uso != null) ...[
                   const SizedBox(height: 2),
                   Text(

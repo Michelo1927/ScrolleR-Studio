@@ -163,7 +163,6 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
     final schede = _schede(
       t,
       k: k,
-      n: n,
       ombra: ps.shadow,
       rilievo: ps.depth,
       cross: cross,
@@ -182,14 +181,9 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
       schede: schede,
       schedaIniziale: iniziale ?? 0,
       apriDettaglio: iniziale != null,
+      // Sempre la griglia, anche con quattro schede: la nota sulla pagina sta nell'intestazione del dettaglio
+      segmentiMassimi: 3,
       azioni: [
-        AzioneStrumento(
-          chiave: const ValueKey('disp-rimescola'),
-          icona: Icons.shuffle_rounded,
-          etichetta: t.rimescola,
-          spenta: bloccata,
-          onTap: () => _modifica((s, ctx) => shufflePhotos(s, ctx, page: k)),
-        ),
         AzioneStrumento(
           chiave: const ValueKey('disp-svuota-pagina'),
           icona: Icons.delete_sweep_outlined,
@@ -220,7 +214,6 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
   List<SchedaStrumento> _schede(
     Testi t, {
     required int k,
-    required int n,
     required int ombra,
     required int rilievo,
     required String? cross,
@@ -381,6 +374,7 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
     ),
     SchedaStrumento(
       etichetta: t.parProgetto,
+      breve: t.parProgettoBreve,
       chiave: const ValueKey('disp-scheda-progetto'),
       valore: cross == null ? t.pagineSeparate : nomeDisposizione(t, cross),
       modificata: cross != null,
@@ -397,28 +391,6 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
               onTap: () => _modifica((s, ctx) => toggleCanvasMode(s, m, ctx)),
             ),
       ]),
-    ),
-    SchedaStrumento(
-      etichetta: t.parPagine,
-      chiave: const ValueKey('disp-scheda-pagine'),
-      valore: '$n',
-      contenuto: Center(
-        child: Contatore(
-          testo: t.numeroPagine(n),
-          etichettaMeno: t.menoPagine,
-          etichettaPiu: t.piuPagine,
-          onMeno: n > 1
-              ? () => _modifica(
-                  (s, ctx) => setNumFrames(s, s.canvas.numFrames - 1, ctx),
-                )
-              : null,
-          onPiu: n < (reel ? 1 : pagineMassime)
-              ? () => _modifica(
-                  (s, ctx) => setNumFrames(s, s.canvas.numFrames + 1, ctx),
-                )
-              : null,
-        ),
-      ),
     ),
   ];
 

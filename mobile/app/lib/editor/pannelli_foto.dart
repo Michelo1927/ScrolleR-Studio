@@ -149,8 +149,12 @@ class _Par {
     this.leggi,
     this.scrivi, {
     this.unita = '',
+    this.breve,
   });
   final String nome;
+
+  /// Vedi [SchedaStrumento.breve].
+  final String? breve;
   final int minimo, massimo, iniziale;
   final int Function(PhotoItem) leggi;
   final PhotoItem Function(PhotoItem, int) scrivi;
@@ -198,6 +202,7 @@ SchedaStrumento _scheda(_Par p, PhotoItem? foto) {
   final v = foto == null ? null : p.leggi(foto);
   return SchedaStrumento(
     etichetta: p.nome,
+    breve: p.breve,
     valore: v == null
         ? null
         : '${p.minimo < 0 && v > 0 ? '+' : ''}$v${p.unita.trim()}',
@@ -231,6 +236,7 @@ List<AzioneStrumento> _applicaA(
         chiave: const ValueKey('azione-applica-pagina'),
         icona: Icons.crop_portrait_rounded,
         etichetta: t.azFotoPagina,
+        breve: t.azFotoPaginaBreve,
         onTap: () => applica(soloPagina: true),
       ),
     AzioneStrumento(
@@ -286,6 +292,7 @@ class PannelloRegola extends ConsumerWidget {
         AzioneStrumento(
           icona: Icons.restart_alt_rounded,
           etichetta: t.azReimpostaColori,
+          breve: t.azReimposta,
           onTap: () => ctrl.modificaFotoSelezionate(coloriReimpostati),
         ),
         ..._applicaA(t, ref, ctrl.coloriATutteLeFoto),
@@ -529,6 +536,7 @@ class PannelloInquadra extends ConsumerWidget {
           (p) => p.innerRotation.round(),
           (p, v) => conRotazioneInterna(p, v.toDouble()),
           unita: '°',
+          breve: t.strRuota,
         ),
       ],
       azioni: [
@@ -548,6 +556,7 @@ class PannelloInquadra extends ConsumerWidget {
         AzioneStrumento(
           icona: Icons.crop_rounded,
           etichetta: t.azSoloRiquadro,
+          breve: t.azSoloRiquadroBreve,
           attiva: soloRiquadro,
           onTap: () => ctrl.impostaSoloRiquadro(!soloRiquadro),
         ),
@@ -556,6 +565,9 @@ class PannelloInquadra extends ConsumerWidget {
           etichetta: riquadroDiPrima
               ? t.azRiquadroDiPrima
               : t.azProporzioniFoto,
+          breve: riquadroDiPrima
+              ? t.azRiquadroDiPrimaBreve
+              : t.azProporzioniFotoBreve,
           onTap: () => ctrl.modificaFotoSelezionate(
             (p) => alternaProporzioni(p, s.misuraDi(p)),
           ),
@@ -685,6 +697,7 @@ class PannelloRuota extends ConsumerWidget {
         AzioneStrumento(
           icona: Icons.flip_rounded,
           etichetta: t.azSpecchiaOrizz,
+          breve: t.azSpecchiaOrizzBreve,
           attiva: foto?.flipH ?? false,
           onTap: () => ctrl.modificaFotoSelezionate(
             (p) => specchiata(p, orizzontale: true),
@@ -693,6 +706,7 @@ class PannelloRuota extends ConsumerWidget {
         AzioneStrumento(
           icona: Icons.swap_vert_rounded,
           etichetta: t.azSpecchiaVert,
+          breve: t.azSpecchiaVertBreve,
           attiva: foto?.flipV ?? false,
           onTap: () => ctrl.modificaFotoSelezionate(
             (p) => specchiata(p, orizzontale: false),

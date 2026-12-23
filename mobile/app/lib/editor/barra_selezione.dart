@@ -45,6 +45,7 @@ class _Voce {
     this.spenta = false,
     this.colore,
     this.tessera,
+    this.breve,
   });
 
   final String chiave;
@@ -56,6 +57,9 @@ class _Voce {
   final bool spenta;
   final Color? colore;
   final Widget? tessera;
+
+  /// Vedi [VoceBarra.breve].
+  final String? breve;
 
   bool get gruppo => onTap == null && tessera == null;
 }
@@ -199,6 +203,7 @@ class BarraSelezione extends ConsumerWidget {
         key: ValueKey(v.chiave),
         icona: v.icona,
         etichetta: v.etichetta,
+        breve: v.breve,
         attiva: v.attiva,
         spenta: v.spenta,
         colore: v.colore,
@@ -265,10 +270,12 @@ class BarraSelezione extends ConsumerWidget {
       bool attiva = false,
       bool spenta = false,
       Color? colore,
+      String? breve,
     }) => _Voce(
       chiave,
       icona,
       etichetta,
+      breve: breve,
       onTap: onTap,
       attiva: attiva,
       spenta: spenta,
@@ -313,6 +320,7 @@ class BarraSelezione extends ConsumerWidget {
             Icons.drive_file_move_outlined,
             t.menuSpostaInPagina,
             () => unawaited(mostraMenuElemento(context, soloPagina: true)),
+            breve: t.menuSpostaInPaginaBreve,
           ),
       ],
     );
@@ -385,6 +393,7 @@ class BarraSelezione extends ConsumerWidget {
               Icons.hide_image_outlined,
               t.strTogliSagoma,
               ctrl.togliSagoma,
+              breve: t.strTogliSagomaBreve,
             ),
         ],
         if (!multi && inGruppi)
@@ -517,6 +526,7 @@ class BarraSelezione extends ConsumerWidget {
           tutteLibere ? Icons.grid_view_rounded : Icons.open_with_rounded,
           tutteLibere ? t.inDisposizione : t.libera,
           ctrl.liberaSelezione,
+          breve: tutteLibere ? t.inDisposizioneBreve : null,
         ),
       ],
       if (soloSottotitoli) ...[
@@ -653,6 +663,7 @@ class BarraSelezione extends ConsumerWidget {
             Icons.format_color_fill_rounded,
             t.strRiempimento,
             () => apri(Strumento.formaRiempimento),
+            breve: t.strRiempimentoBreve,
           ),
         v(
           'voce-bordo',

@@ -439,7 +439,7 @@ void main() {
       expect((grande.width, grande.height), (1200, 500));
       final bytesGrande = grande.getBytes(order: img.ChannelOrder.rgba);
       for (var k = 0; k < 3; k++) {
-        final pagina = _png(salvati['frame_0${k + 1}.png']!);
+        final pagina = _png(salvati['pagina_0${k + 1}.png']!);
         final b = pagina.getBytes(order: img.ChannelOrder.rgba);
         for (var y = 0; y < 500; y++) {
           final a = ((y * 1200) + k * 400) * 4;
@@ -486,7 +486,7 @@ void main() {
         });
         expect(condiviso.stato, StatoEsito.fatto);
         expect(consegna.condivisi, [
-          ['frame_01.jpg', 'frame_02.jpg'],
+          ['pagina_01.jpg', 'pagina_02.jpg'],
         ]);
         expect(file.stato, StatoEsito.fatto);
         expect(consegna.file, ['collage_400x500_3pagine_1200x500.jpg']);
@@ -717,7 +717,7 @@ void main() {
         final info = tester.widget<Text>(
           find.byKey(const ValueKey('esporta-info')),
         );
-        expect(info.data, contains('Esempio: frame_01.png'));
+        expect(info.data, contains('Esempio: pagina_01.png'));
         expect(info.data, contains('800×1000 px'));
         // La qualità JPG compare solo con il JPG
         expect(find.byKey(const ValueKey('esporta-q92')), findsNothing);
@@ -770,7 +770,7 @@ void main() {
         var info = tester.widget<Text>(
           find.byKey(const ValueKey('esporta-info')),
         );
-        expect(info.data, contains('frame_01.jpg'));
+        expect(info.data, contains('pagina_01.jpg'));
         expect(info.data, contains('400×500 px'));
         // «Nessuna»: non si può esportare
         await tester.tap(find.byKey(const ValueKey('esporta-nessuna')));
@@ -920,7 +920,7 @@ void main() {
         );
         expect(
           [for (final g in b.consegna.galleria) g.nome],
-          ['frame_01.png', 'frame_02.png', 'frame_03.png'],
+          ['pagina_01.png', 'pagina_02.png', 'pagina_03.png'],
         );
         expect(
           tester
@@ -1003,7 +1003,7 @@ void main() {
         final info = tester.widget<Text>(
           find.byKey(const ValueKey('esporta-info')),
         );
-        expect(info.data, contains('frame_02.png'));
+        expect(info.data, contains('pagina_02.png'));
       },
     );
   });

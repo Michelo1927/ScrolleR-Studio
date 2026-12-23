@@ -216,6 +216,24 @@ class _PannelloPagineState extends ConsumerState<PannelloPagine> {
           chiave: const ValueKey('pagine-scheda-misure'),
           contenuto: _misure(t, c),
         ),
+      // Un reel ha una pagina sola: niente numero da scegliere. In fondo, così le altre schede non si spostano
+      // convertendo il progetto
+      if (c.projectType != 'reel')
+        SchedaStrumento(
+          etichetta: t.pagNumero,
+          chiave: const ValueKey('pagine-scheda-numero'),
+          contenuto: Center(
+            child: Contatore(
+              testo: t.numeroPagine(c.numFrames),
+              etichettaMeno: t.menoPagine,
+              etichettaPiu: t.piuPagine,
+              onMeno: c.numFrames > 1 ? () => _numero(c.numFrames - 1) : null,
+              onPiu: c.numFrames < pagineMassime
+                  ? () => _numero(c.numFrames + 1)
+                  : null,
+            ),
+          ),
+        ),
     ];
     final iniziale = indiceScheda(schede, stato.schedaRichiesta);
     return Intelaiatura(
@@ -226,6 +244,15 @@ class _PannelloPagineState extends ConsumerState<PannelloPagine> {
       schede: schede,
     );
   }
+
+  /// Porta il progetto a [n] pagine: come le altre azioni del pannello, subito in cronologia.
+  void _numero(int n) => _ctrl.applica(
+    setNumFrames(
+      ref.read(editorProvider).snapshot,
+      n,
+      ref.read(sessioneProvider).ctx,
+    ),
+  );
 
   Widget _misure(Testi t, CanvasState c) {
     if (_larghezza.text.isEmpty) _larghezza.text = '${c.customW}';

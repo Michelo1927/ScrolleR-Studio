@@ -133,10 +133,16 @@ class PannelloAllinea extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Testi.of(context);
     final ctrl = ref.read(editorProvider.notifier);
-    Widget voce(Allineamento a, IconData icona, String nome) => _VoceInRiga(
+    Widget voce(
+      Allineamento a,
+      IconData icona,
+      String nome, {
+      String? breve,
+    }) => _VoceInRiga(
       chiave: ValueKey('allinea-${a.name}'),
       icona: icona,
       etichetta: nome,
+      breve: breve,
       onTap: () => ctrl.allineaSelezione(a),
     );
     return Intelaiatura(
@@ -157,6 +163,7 @@ class PannelloAllinea extends ConsumerWidget {
                     Allineamento.centroOrizzontale,
                     Icons.align_horizontal_center_rounded,
                     t.allCentroOrizz,
+                    breve: t.allCentroBreve,
                   ),
                   voce(
                     Allineamento.destra,
@@ -179,6 +186,7 @@ class PannelloAllinea extends ConsumerWidget {
                     Allineamento.centroVerticale,
                     Icons.align_vertical_center_rounded,
                     t.allCentroVert,
+                    breve: t.allCentroBreve,
                   ),
                   voce(
                     Allineamento.basso,
@@ -202,11 +210,15 @@ class _VoceInRiga extends StatelessWidget {
     required this.icona,
     required this.etichetta,
     required this.onTap,
+    this.breve,
   });
 
   final Key chiave;
   final IconData icona;
   final String etichetta;
+
+  /// Vedi [VoceBarra.breve].
+  final String? breve;
   final VoidCallback onTap;
 
   @override
@@ -235,7 +247,7 @@ class _VoceInRiga extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        etichetta,
+                        breve ?? etichetta,
                         maxLines: 1,
                         style: const TextStyle(
                           fontSize: TestoScrl.piccolo,

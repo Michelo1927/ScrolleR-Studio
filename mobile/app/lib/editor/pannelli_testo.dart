@@ -126,6 +126,14 @@ String _nomeCategoria(Testi t, CategoriaCarattere c) => switch (c) {
   CategoriaCarattere.monospazio => t.catMonospazio,
 };
 
+/// Nome corto del gruppo, per il segmento (cinque in una riga).
+String? _categoriaBreve(Testi t, CategoriaCarattere c) => switch (c) {
+  CategoriaCarattere.senzaGrazie => t.catSenzaGrazieBreve,
+  CategoriaCarattere.conGrazie => t.catConGrazieBreve,
+  CategoriaCarattere.monospazio => t.catMonospazioBreve,
+  _ => null,
+};
+
 /// Carattere: i 20 caratteri inclusi nell'app, in cinque gruppi, ognuno mostrato con la sua «Aa». Se il testo usa un
 /// carattere che sul telefono non c'è, una nota lo dice: la pagina lo disegna con quello predefinito ma il nome nel
 /// progetto resta com'è finché non se ne sceglie un altro.
@@ -205,6 +213,7 @@ class _PannelloCarattereState extends ConsumerState<PannelloCarattere> {
         for (final c in CategoriaCarattere.values)
           SchedaStrumento(
             etichetta: _nomeCategoria(t, c),
+            breve: _categoriaBreve(t, c),
             contenuto: elenco(c),
           ),
       ],

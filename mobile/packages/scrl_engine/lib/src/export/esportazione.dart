@@ -59,11 +59,11 @@ String estensioneImmagine(bool jpg) => jpg ? '.jpg' : '.png';
 /// Tipo MIME dell'immagine esportata.
 String mimeImmagine(bool jpg) => jpg ? 'image/jpeg' : 'image/png';
 
-/// `_page_file_name`: «viaggio_01.jpg» col nome scelto, altrimenti «frame_01.jpg».
+/// `_page_file_name`: «viaggio_01.jpg» col nome scelto, altrimenti «pagina_01.jpg».
 String nomeFilePagina(String nome, int k, String ext) {
   final base = pulisciNomeFile(nome);
   final num = (k + 1).toString().padLeft(2, '0');
-  return '${base.isEmpty ? 'frame' : base}_$num$ext';
+  return '${base.isEmpty ? 'pagina' : base}_$num$ext';
 }
 
 /// Nome del file del collage intero: il nome scelto, altrimenti `collage_1080x1440_3pagine_6480x2880.png`.

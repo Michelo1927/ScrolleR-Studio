@@ -590,7 +590,7 @@ void main() {
       expect(find.text('Sfondo di tutte le pagine'), findsOneWidget);
     });
 
-    testWidgets('Spazi e Formato aprono lo strumento sulla scheda giusta', (
+    testWidgets('Spaziatura e Formato: la scheda giusta dello strumento', (
       tester,
     ) async {
       final b = _Banco(tester);
@@ -598,7 +598,10 @@ void main() {
       // Una pagina sola: niente scelta dell'ambito
       await _passoImpagina(tester);
       expect(_chiave('ambito-tutte'), findsNothing);
-      await _tocca(tester, _chiave('passo-spazi'));
+      // La spaziatura è una scheda di Disposizione, senza una tessera doppia nel passo
+      expect(_chiave('passo-spazi'), findsNothing);
+      await _tocca(tester, _chiave('passo-disposizione'));
+      await _tocca(tester, _chiave('disp-scheda-spaziatura'));
       expect(b.stato.strumento, Strumento.disposizione);
       expect(
         tester.widget<CursoreGrande>(find.byType(CursoreGrande)).etichetta,

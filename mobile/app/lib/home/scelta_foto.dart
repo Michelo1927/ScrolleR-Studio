@@ -280,6 +280,7 @@ class _SceltaFotoState extends ConsumerState<SceltaFoto>
               style: FilledButton.styleFrom(
                 minimumSize: const Size(120, MisureScrl.pulsanteGrande - 4),
                 textStyle: const TextStyle(
+                  fontFamily: TestoScrl.famiglia,
                   fontSize: TestoScrl.grande - 1,
                   fontWeight: FontWeight.w700,
                 ),

@@ -612,11 +612,11 @@ void main() {
       expect(find.text('Inter'), findsOneWidget);
       expect(find.textContaining('non c'), findsNothing);
       for (final (gruppo, carattere) in [
-        ('Con grazie', 'Lora'),
+        ('Serif', 'Lora'),
         ('Titolo', 'Bebas Neue'),
         ('A mano', 'Caveat'),
-        ('Monospazio', 'Space Mono'),
-        ('Senza grazie', 'Montserrat'),
+        ('Mono', 'Space Mono'),
+        ('Sans', 'Montserrat'),
       ]) {
         await b.tocca(gruppo);
         await b.tocca(carattere);
@@ -625,7 +625,7 @@ void main() {
       await b.annullaStrumento();
       expect(b.testo.font, Caratteri.predefinito);
       await b.apriStrumento('Carattere');
-      await b.tocca('Con grazie');
+      await b.tocca('Serif');
       await b.tocca('Playfair Display');
       final passi = b.passi;
       await b.conferma();

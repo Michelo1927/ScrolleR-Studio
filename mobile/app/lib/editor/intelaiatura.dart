@@ -31,9 +31,13 @@ class SchedaStrumento {
     this.altezza = altezzaContenuto,
     this.intestazione,
     this.chiave,
+    this.breve,
   });
 
   final String etichetta;
+
+  /// Nome più corto per la tessera della griglia o il segmento (se manca, [etichetta]).
+  final String? breve;
 
   /// Il contenuto quando la scheda è aperta (un cursore, tessere, campioni…).
   final Widget contenuto;
@@ -64,10 +68,14 @@ class AzioneStrumento {
     this.attiva = false,
     this.spenta = false,
     this.chiave,
+    this.breve,
   });
 
   final IconData icona;
   final String etichetta;
+
+  /// Nome più corto da scrivere sotto l'icona (se manca, [etichetta], che i lettori di schermo leggono sempre).
+  final String? breve;
   final VoidCallback onTap;
   final bool attiva;
   final bool spenta;
@@ -213,6 +221,7 @@ class _IntelaiaturaState extends ConsumerState<Intelaiatura> {
                   VoceSegmento(
                     valore: i,
                     etichetta: schede[i].etichetta,
+                    breve: schede[i].breve,
                     chiave: schede[i].chiave,
                   ),
               ],
@@ -370,14 +379,14 @@ class _TesseraScheda extends StatelessWidget {
           key: scheda.chiave,
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    scheda.etichetta,
+                    scheda.breve ?? scheda.etichetta,
                     maxLines: 1,
                     style: const TextStyle(
                       fontSize: TestoScrl.piccolo,
@@ -483,7 +492,7 @@ class VoceAzione extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  a.etichetta,
+                  a.breve ?? a.etichetta,
                   maxLines: 1,
                   style: TextStyle(
                     fontSize: TestoScrl.piccolo,

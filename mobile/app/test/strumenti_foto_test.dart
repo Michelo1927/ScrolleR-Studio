@@ -310,7 +310,7 @@ void main() {
         expect(p.adjust['bw'], isTrue, reason: 'foto ${p.uid}');
         expect(p.adjust['auto'], isTrue);
       }
-      await b.tocca('Reimposta colori');
+      await b.tocca('Reimposta');
       expect(adjustmentsActive(b.foto(1).adjust), isFalse);
       expect(
         adjustmentsActive(b.foto(2).adjust),
@@ -332,7 +332,7 @@ void main() {
       expect(pagina(b.foto(1)), 0);
       await b.apriStrumento('Regola');
       await b.tocca('B/N');
-      await b.tocca('Foto della pagina');
+      await b.tocca('Nella pagina');
       for (final p in b.snapshot.items) {
         expect(p.adjust['bw'] == true, pagina(p) == 0, reason: 'foto ${p.uid}');
       }
@@ -459,7 +459,7 @@ void main() {
       await b.tocca('Orizzontale');
       await b.cursore(1.0);
       expect(b.foto(1).panX, closeTo(1.0, 0.02));
-      await b.tocca('Ruota contenuto');
+      await b.tocca('Ruota');
       await b.cursore(1.0);
       expect(b.foto(1).innerRotation, closeTo(180, 2));
       await b.conferma();
@@ -551,7 +551,7 @@ void main() {
         expect(b.foto(1).stretch, lessThan(1.0));
         // Con «Solo riquadro» il riquadro cambia, lo stiramento resta 1
         b.controllo.anteprima(b.stato.cronologia.current);
-        await b.tocca('Solo riquadro');
+        await b.tocca('Riquadro');
         expect(b.stato.soloRiquadro, isTrue);
         await tester.dragFrom(lato, const Offset(-30, 0));
         await tester.pump();
@@ -570,13 +570,13 @@ void main() {
       await b.seleziona(1);
       await b.apriStrumento('Inquadra');
       final prima = b.foto(1);
-      await b.tocca('Proporzioni foto');
+      await b.tocca('Proporzioni');
       expect(b.foto(1).savedCell, isNotNull);
       expect(
-        find.textContaining('Riquadro di prima', skipOffstage: false),
+        find.textContaining('Di prima', skipOffstage: false),
         findsOneWidget,
       );
-      await b.tocca('Riquadro di prima');
+      await b.tocca('Di prima');
       expect(b.foto(1).savedCell, isNull);
       expect(b.foto(1).w, closeTo(prima.w, 1e-6));
       expect(b.foto(1).h, closeTo(prima.h, 1e-6));
@@ -655,8 +655,8 @@ void main() {
       expect(b.foto(1).rotation, 0);
       await b.cursore(1.0);
       expect(b.foto(1).rotation, closeTo(180, 2));
-      await b.tocca('Specchia orizz.');
-      await b.tocca('Specchia vert.');
+      await b.tocca('Specchia');
+      await b.tocca('Capovolgi');
       expect((b.foto(1).flipH, b.foto(1).flipV), (true, true));
       await b.conferma();
       expect(b.passi, 2, reason: 'tutto in un solo passo');
