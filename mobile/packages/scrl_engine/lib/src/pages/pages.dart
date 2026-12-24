@@ -447,10 +447,7 @@ EngineResult setPageLayout(
     applyAutoLayoutIn(sc);
   }
   if (mode == null || mode.isEmpty) {
-    final (a, b) = sc.pageGroup(k);
-    for (var f = a; f <= b && f < sc.pageLayouts.length; f++) {
-      sc.pageLayouts[f] = null;
-    }
+    if (k < sc.pageLayouts.length) sc.pageLayouts[k] = null;
     sc.trimPageLists();
     relayoutPages(sc, [k]);
     return EngineResult.done(sc);

@@ -423,7 +423,7 @@ class TestiEn extends Testi {
 
   @override
   String notaPagineUnite(int a, int b) {
-    return 'Pages $a–$b joined seamlessly';
+    return 'Pages $a–$b joined seamlessly: spacing and margin apply to all';
   }
 
   @override

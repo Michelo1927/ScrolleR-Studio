@@ -778,7 +778,7 @@ abstract class Testi {
   /// Nota sopra le disposizioni: la pagina è unita alle vicine
   ///
   /// In it, this message translates to:
-  /// **'Pagine {a}–{b} unite «a cavallo»'**
+  /// **'Pagine {a}–{b} unite «a cavallo»: spazi e margine valgono per tutte'**
   String notaPagineUnite(int a, int b);
 
   /// Numero di foto

@@ -572,7 +572,7 @@
       }
     }
   },
-  "notaPagineUnite": "Pagine {a}–{b} unite «a cavallo»",
+  "notaPagineUnite": "Pagine {a}–{b} unite «a cavallo»: spazi e margine valgono per tutte",
   "@notaPagineUnite": {
     "description": "Nota sopra le disposizioni: la pagina è unita alle vicine",
     "placeholders": {

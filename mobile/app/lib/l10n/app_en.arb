@@ -113,7 +113,7 @@
   "ridistribuisci": "Redistribute",
   "notaPaginaBloccata": "Page locked: unlock it to change it",
   "notaTuttoIlProgetto": "All pages follow “{nome}”",
-  "notaPagineUnite": "Pages {a}–{b} joined seamlessly",
+  "notaPagineUnite": "Pages {a}–{b} joined seamlessly: spacing and margin apply to all",
   "numeroFoto": "{n, plural, =1{1 photo} other{{n} photos}}",
   "pagNumero": "Number",
   "menoPagine": "One page less",

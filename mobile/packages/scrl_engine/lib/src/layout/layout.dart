@@ -118,37 +118,11 @@ void applyAutoLayoutIn(Scene sc, [String? mode, Iterable<int>? pages]) {
     return;
   }
   for (final (a, b) in groups) {
-    final chunk = [for (var f = a; f <= b; f++) ...?byPage[f]];
-    if (chunk.isEmpty) continue;
-    // Ogni pagina ha le sue impostazioni (`_page_settings`): quelle proprie o quelle comuni
-    final s = pageSettings(sc, a);
-    final rect = _pagesRect(sc, a, b);
     if (b > a) {
-      // Pagine unite «a cavallo»: righe continue che attraversano solo le loro giunzioni
-      final area = _safeRect(
-        rect.adjusted(s.margin, s.margin, -s.margin, -s.margin),
-      );
-      _layoutSeam(sc, chunk, area, s.gap, [
-        for (var k = a + 1; k <= b; k++) k * fw,
-      ]);
-    } else if (s.mode == LayoutModes.cover) {
-      if (chunk.length == 1) {
-        _placeCover(sc, chunk[0], a);
-      } else {
-        _layoutGrid(
-          sc,
-          chunk,
-          rect,
-          0.0,
-        ); // Più foto: a tutta pagina, senza spazi
-      }
-    } else {
-      // Ogni pagina ha il suo caso: rifarne una non cambia le altre
-      final pageRng = PyRandom.fromString('${s.seed ?? sc.layoutSeed}-$a');
-      final area = _safeRect(
-        rect.adjusted(s.margin, s.margin, -s.margin, -s.margin),
-      );
-      _layoutInRect(sc, s.mode, chunk, area, s.gap, pageRng, s.style);
+      // Pagine unite «a cavallo»: ognuna tiene la sua disposizione, si sposta solo il confine
+      _layoutJoined(sc, byPage, a, b);
+    } else if (byPage[a]?.isNotEmpty ?? false) {
+      _layoutPage(sc, byPage[a]!, a);
     }
   }
   // L'ordine delle foto segue le pagine: la prima foto di ogni pagina è la sua prima
@@ -174,6 +148,32 @@ void relayoutKeep(Scene sc) {
 /// `_relayout_pages`: ridispone solo queste pagine (con il loro gruppo «a cavallo»), se ci sono foto.
 void relayoutPages(Scene sc, Iterable<int> pages) {
   if (sc.photos.isNotEmpty) applyAutoLayoutIn(sc, null, pages);
+}
+
+/// Parte della pagina [k] occupata dalle foto: tutta tranne il margine, che la copertina non ha (`_page_area`).
+Rect _pageArea(Scene sc, int k) {
+  final s = pageSettings(sc, k);
+  final rect = _pagesRect(sc, k, k);
+  if (s.mode == LayoutModes.cover) return rect;
+  return _safeRect(rect.adjusted(s.margin, s.margin, -s.margin, -s.margin));
+}
+
+/// Dispone le foto della pagina [k] con le sue impostazioni (`_layout_page`).
+void _layoutPage(Scene sc, List<PhotoItem> photos, int k) {
+  final s = pageSettings(sc, k);
+  final area = _pageArea(sc, k);
+  if (s.mode == LayoutModes.cover) {
+    if (photos.length == 1) {
+      _placeCover(sc, photos[0], k);
+    } else {
+      // Più foto: a tutta pagina, senza spazi
+      _layoutGrid(sc, photos, area, 0.0);
+    }
+    return;
+  }
+  // Ogni pagina ha il suo caso: rifarne una non cambia le altre
+  final pageRng = PyRandom.fromString('${s.seed ?? sc.layoutSeed}-$k');
+  _layoutInRect(sc, s.mode, photos, area, s.gap, pageRng, s.style);
 }
 
 /// La foto di copertina: tutta la pagina [page], senza margini (`_place_cover`).
@@ -271,10 +271,7 @@ List<((int, int), List<PhotoItem>)> _freeStretches(
 List<int> pagePhotoCounts(Scene sc, int n, [int perPage = 0]) {
   int? fixedAt(int i) {
     if (sc.pageLocked(i)) return 0; // Pagina bloccata: non riceve altre foto
-    if (sc.pageGroup(i) == (i, i) &&
-        pageSettings(sc, i).mode == LayoutModes.cover) {
-      return 1;
-    }
+    if (pageSettings(sc, i).mode == LayoutModes.cover) return 1;
     return null;
   }
 
@@ -705,10 +702,16 @@ void _layoutSeam(
         (wAvail - gap * (row.length - 1)) /
             pySum([for (final i in row) aspects[i]]),
     ];
+    // Troppe foto in una riga: solo gli spazi sono più larghi della pagina
+    if (heights.any((h) => h <= 0)) continue;
     final score = math.log((pySum(heights) + gap * (r - 1)) / hAvail).abs();
     if (best == null || score < best.$1) best = (score, rows, heights);
   }
-  final (_, rows, heights) = best!;
+  if (best == null) {
+    _layoutGrid(sc, photos, area, gap);
+    return;
+  }
+  final (_, rows, heights) = best;
   final scale = (hAvail - gap * (rows.length - 1)) / pySum(heights);
 
   final fw = sc.frameW.toDouble();
@@ -765,6 +768,169 @@ void _layoutSeam(
     }
     y += rowH + gap;
   }
+}
+
+// ---------- Pagine unite «a cavallo» ----------
+/// Posto di una foto in una pagina unita.
+typedef _Posto = ({double x, double y, double w, double h});
+
+/// Pagine [a]–[b] unite (`_layout_joined`): ognuna tiene le sue foto e la sua disposizione, e si sposta solo il
+/// confine tra le due, così le foto sul bordo passano nella pagina accanto. Restano per la parte più grande nella
+/// loro: la pagina di ogni foto non cambia quando si ridispone. Un video non passa mai. Accanto a una pagina
+/// vuota il confine resta dov'è; se però le foto sono tutte in una pagina sola si stendono su tutto il gruppo.
+void _layoutJoined(Scene sc, Map<int, List<PhotoItem>> byPage, int a, int b) {
+  var pagine = {
+    for (var f = a; f <= b; f++)
+      if (byPage[f]?.isNotEmpty ?? false) f: byPage[f]!,
+  };
+  if (pagine.isEmpty) return;
+  if (pagine.length == 1) {
+    final page = pagine.keys.first;
+    final photos = pagine.values.first;
+    if (photos.length == 1) {
+      final margin = _pageArea(sc, page).y;
+      final area = _safeRect(
+        _pagesRect(sc, a, b).adjusted(margin, margin, -margin, -margin),
+      );
+      _place(sc, photos[0], area.x, area.y, area.w, area.h);
+      return;
+    }
+    final base = photos.length ~/ (b - a + 1);
+    final extra = photos.length % (b - a + 1);
+    pagine = {};
+    var start = 0;
+    for (var f = a; f <= b; f++) {
+      final count = base + (f - a < extra ? 1 : 0);
+      if (count > 0) pagine[f] = photos.sublist(start, start + count);
+      start += count;
+    }
+  }
+  final fw = sc.frameW.toDouble();
+  final cells = <int, List<PhotoItem>>{};
+  for (final MapEntry(key: f, value: photos) in pagine.entries) {
+    _layoutPage(sc, photos, f);
+    cells[f] = [for (final p in photos) sc.photo(p.uid)];
+  }
+
+  // Spostamento di ogni confine, {pagina prima: quanto}: verso destra passano le foto di quella pagina, verso
+  // sinistra quelle della pagina dopo
+  var shifts = <int, double>{};
+  for (var f = a; f < b; f++) {
+    if (!pagine.containsKey(f) || !pagine.containsKey(f + 1)) continue;
+    final seam = (f + 1) * fw;
+    final half = _seamGap(sc, f) / 2.0;
+    shifts[f] = 0.0;
+    for (final (side, page) in [(1.0, f), (-1.0, f + 1)]) {
+      // Quanto si può spostare senza che una foto finisca con il centro nell'altra pagina
+      var near = double.infinity;
+      for (final s in _joinedSpots(sc, cells[page]!, shifts, page)) {
+        near = math.min(near, side * (seam - s.x - s.w / 2.0));
+      }
+      final shift = math.min(fw * seamKeep, 0.8 * near);
+      if (shift <= half + 1.0) continue; // Foto troppo strette
+      final prova = {...shifts, f: side * shift};
+      final posti = _joinedSpots(sc, cells[page]!, prova, page);
+      if (_joinedFits(sc, cells[page]!, posti, page)) {
+        shifts = prova;
+        break;
+      }
+    }
+  }
+
+  // I confini di una pagina si influenzano: dove qualcosa non torna si riavvicinano alla giunzione
+  var spots = <int, List<_Posto>>{};
+  for (var turn = 0; ; turn++) {
+    spots = {
+      for (final f in pagine.keys) f: _joinedSpots(sc, cells[f]!, shifts, f),
+    };
+    final nearWrong = {
+      for (final f in pagine.keys)
+        if (!_joinedFits(sc, cells[f]!, spots[f]!, f))
+          for (final k in [f - 1, f])
+            if ((shifts[k] ?? 0.0) != 0.0) k,
+    };
+    if (nearWrong.isEmpty) break;
+    for (final k in nearWrong) {
+      shifts[k] = turn < 3 ? shifts[k]! / 2.0 : 0.0;
+    }
+  }
+  for (final f in pagine.keys) {
+    for (final (i, p) in cells[f]!.indexed) {
+      final s = spots[f]![i];
+      _place(sc, p, s.x, s.y, s.w, s.h, p.rotation);
+    }
+  }
+}
+
+/// Spazio tra le foto delle pagine unite [k] e [k]+1: una copertina non ha spazi (`_seam_gap`).
+double _seamGap(Scene sc, int k) {
+  double spazio(int f) {
+    final s = pageSettings(sc, f);
+    return s.mode == LayoutModes.cover ? 0.0 : s.gap;
+  }
+
+  return math.max(spazio(k), spazio(k + 1));
+}
+
+/// Posti delle foto della pagina [k] con i confini spostati di [shifts] (`_joined_spots`): quelli della sua
+/// disposizione ([cells]) allargati o stretti in orizzontale, con gli stessi spazi.
+List<_Posto> _joinedSpots(
+  Scene sc,
+  List<PhotoItem> cells,
+  Map<int, double> shifts,
+  int k,
+) {
+  final fw = sc.frameW.toDouble();
+  final s = pageSettings(sc, k);
+  final area = _pageArea(sc, k);
+  final x0 = area.x, x1 = area.right;
+  final prima = shifts[k - 1], dopo = shifts[k];
+  final left = prima == null ? x0 : k * fw + prima + _seamGap(sc, k - 1) / 2.0;
+  final right = dopo == null ? x1 : (k + 1) * fw + dopo - _seamGap(sc, k) / 2.0;
+  if (s.mode == LayoutModes.scatter) {
+    // Polaroid: si spostano senza deformarsi (se la pagina si stringe rimpiccioliscono)
+    final q = math.max(1.0, right - left) / (x1 - x0);
+    final size = math.min(1.0, q);
+    return [
+      for (final p in cells)
+        (
+          x: left + (p.x + p.w / 2.0 - x0) * q - p.w * size / 2.0,
+          y: p.y + (p.h - p.h * size) / 2.0,
+          w: p.w * size,
+          h: p.h * size,
+        ),
+    ];
+  }
+  // Spazio tra una foto e l'altra della riga: nessuno nella copertina e lungo una striscia di pellicola
+  final strip = cells.any((p) => p.frame == 'film');
+  final gap = s.mode == LayoutModes.cover || strip ? 0.0 : s.gap;
+  final q = math.max(1.0, right - left + gap) / (x1 - x0 + gap);
+  return [
+    for (final p in cells)
+      (
+        x: left + (p.x - x0) * q,
+        y: p.y,
+        w: math.max(PhotoItem.minCell, (p.w + gap) * q - gap),
+        h: p.h,
+      ),
+  ];
+}
+
+/// I posti vanno bene per la pagina [k]: ogni foto ha il centro nella pagina e nessun video ne esce
+/// (`_joined_fits`).
+bool _joinedFits(Scene sc, List<PhotoItem> photos, List<_Posto> spots, int k) {
+  final fw = sc.frameW.toDouble();
+  final lo = k * fw, hi = (k + 1) * fw;
+  for (final (i, p) in photos.indexed) {
+    final s = spots[i];
+    final center = s.x + s.w / 2.0;
+    if (!(lo + 1.0 <= center && center <= hi - 1.0)) return false;
+    if (p.isVideo) {
+      final r = Rect.rotated(s.x, s.y, s.w, s.h, p.rotation);
+      if (r.left < lo - 0.5 || r.right > hi + 0.5) return false;
+    }
+  }
+  return true;
 }
 
 /// Divide le foto (in ordine) in righe con somme di proporzioni il più possibile uguali (`_split_rows`).

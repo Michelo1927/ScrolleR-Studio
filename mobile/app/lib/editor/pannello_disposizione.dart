@@ -144,7 +144,7 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
     final bloccata = c.pageLocked(k);
     final modo = ps.mode;
     // Stile, Pellicola, Albero e Polaroid si vedono solo quando la pagina ha la sua disposizione
-    final mostra = cross == null && !unite;
+    final mostra = cross == null;
     final stile = pageStyle(sc, k);
     final reel = c.projectType == 'reel';
     // Con «A cavallo» o «Scala» spaziatura e margine sono di tutta la tela
@@ -153,7 +153,7 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
     final tutte = _ctrl.ambitoTutteAttivo(snap);
     final nota = bloccata
         ? t.notaPaginaBloccata
-        : tutte && !unite
+        : tutte
         ? t.notaAmbitoTutte
         : cross != null
         ? t.notaTuttoIlProgetto(nomeDisposizione(t, cross))
@@ -196,7 +196,7 @@ class _PannelloDisposizioneState extends ConsumerState<PannelloDisposizione> {
             chiave: const ValueKey('disp-a-tutte'),
             icona: Icons.library_add_check_outlined,
             etichetta: t.azTutteLePagine,
-            spenta: bloccata || unite,
+            spenta: bloccata,
             onTap: () => _modifica((s, ctx) => applyPageToAll(s, k, ctx)),
           ),
         if (!reel)

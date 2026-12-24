@@ -1,6 +1,6 @@
 {
  "desktop": "1.12.0",
- "casi_disposizioni": 2132,
+ "casi_disposizioni": 2252,
  "immagini": [
   "immagine-griglia_01.png",
   "immagine-griglia_02.png",
@@ -125,7 +125,7 @@
    900
   ]
  ],
- "desktop_disposizioni": "1.15.0",
+ "desktop_disposizioni": "1.18.0",
  "desktop_progetti": "1.15.0",
- "desktop_pagine": "1.15.0"
+ "desktop_pagine": "1.18.0"
 }

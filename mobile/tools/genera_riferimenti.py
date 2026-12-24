@@ -284,6 +284,27 @@ def casi() -> list:
     add("pagina-unite-spazi", tela(0, None, 3, "grid", seams=[True], layouts=[
         {"mode": "grid", "style": None, "gap": 50, "margin": 10}, {"mode": "grid", "style": None, "gap": 50,
                                                                     "margin": 10}]), 8)
+    # Pagine unite «a cavallo»: ognuna tiene le sue foto, anche con quantità diverse, pagine vuote o una foto sola
+    for counts in ([4, 6], [1, 6], [6, 1], [2, 9], [4, 1, 9, 2], [3, 5, 1], [1, 1, 1], [25, 3], [4, 0, 6], [0, 5, 2],
+                   [1, 0], [0, 1, 0], [2, 0, 0], [7, 0, 0]):
+        nome = "-".join(map(str, counts))
+        unite = [True] * (len(counts) - 1)
+        for ri, gap, margin in ((0, 16, 24), (1, 0, 0), (5, 40, 60)):
+            add(f"unite-conteggi-{nome}-f{ri}", tela(ri, None, len(counts), "grid", gap=gap, margin=margin,
+                                                     counts=counts, seams=unite), sum(counts))
+    # …e la sua disposizione, il suo stile e i suoi spazi: si sposta solo il confine
+    proprie = [("grid", None), ("mosaic", "left"), ("mosaic", "masonry"), ("justified", None), ("tree", "balanced"),
+               ("tree", "golden"), ("bento", None), ("strips_h", None), ("strips_v", None), ("scatter", None),
+               ("film", "horizontal"), ("film", "vertical"), ("cover", None)]
+    for i, (mode, style) in enumerate(proprie):
+        for passo in (1, 4):
+            altro, altro_stile = proprie[(i + passo) % len(proprie)]
+            for ri, gap, altro_gap, margin in ((0, 16, 16, 24), (1, 0, 40, 0), (2, 30, 8, 60)):
+                layouts = [{"mode": m, "style": s, "gap": g, "margin": margin, "shadow": 0, "depth": 0, "seed": 7 + i}
+                           for m, s, g in ((mode, style, gap), (altro, altro_stile, altro_gap), (mode, style, gap))]
+                counts = [1 if m["mode"] == "cover" else q for m, q in zip(layouts, (5, 3, 8))]
+                add(f"unite-proprie-{mode}-{style or 'uguale'}-{passo}-f{ri}",
+                    tela(ri, None, 3, "grid", counts=counts, seams=[True, True], layouts=layouts), sum(counts))
     return out
 
 
@@ -384,7 +405,7 @@ def riempi_pagine(win, c: dict):
     fixed = [0 if win.scene.page_locked(k) else (counts[k] if k < len(counts) else None) for k in range(frames)]
     left = len(foto) - sum(f for f in fixed if f)
     free = [k for k, f in enumerate(fixed) if f is None]
-    base, piu = divmod(left, len(free))
+    base, piu = divmod(left, len(free)) if free else (0, 0)
     for j, k in enumerate(free):
         fixed[k] = base + (1 if j < piu else 0)
     chunks, start = {}, 0

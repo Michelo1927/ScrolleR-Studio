@@ -422,7 +422,7 @@ class TestiIt extends Testi {
 
   @override
   String notaPagineUnite(int a, int b) {
-    return 'Pagine $a–$b unite «a cavallo»';
+    return 'Pagine $a–$b unite «a cavallo»: spazi e margine valgono per tutte';
   }
 
   @override

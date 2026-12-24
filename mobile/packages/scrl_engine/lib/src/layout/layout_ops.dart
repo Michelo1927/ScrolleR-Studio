@@ -54,8 +54,8 @@ void _cambiaImpostazioni(Scene sc, int f, Map<String, Object?> changes) {
   sc.pageLayouts[f] = PageLayout.fromJson(own);
 }
 
-/// `_set_page_settings`: cambia le impostazioni della pagina [k] (con le pagine «a cavallo» del suo gruppo) e
-/// ridispone solo lei: le altre pagine non si toccano.
+/// `_set_page_settings`: cambia le impostazioni della pagina [k] e ridispone solo lei (con le pagine «a cavallo»
+/// del suo gruppo): le altre pagine non si toccano. Spaziatura e margine valgono per tutto il gruppo.
 bool setPageSettingsIn(Scene sc, int k, Map<String, Object?> changes) {
   if (!(0 <= k && k < sc.numFrames)) return false;
   if (sc.pageLocked(k)) {
@@ -70,8 +70,12 @@ bool setPageSettingsIn(Scene sc, int k, Map<String, Object?> changes) {
   }
   final (a, b) = sc.pageGroup(k);
   Scene.padTo(sc.pageLayouts, b + 1);
+  final spazi = {
+    for (final MapEntry(:key, :value) in changes.entries)
+      if (key == 'gap' || key == 'margin') key: value,
+  };
   for (var f = a; f <= b; f++) {
-    _cambiaImpostazioni(sc, f, changes);
+    _cambiaImpostazioni(sc, f, f == k ? changes : spazi);
   }
   sc.trimPageLists();
   applyAutoLayoutIn(sc, null, [for (var f = a; f <= b; f++) f]);
@@ -107,12 +111,12 @@ EngineResult choosePageLayout(
 /// `_make_room_for_cover`: la copertina tiene la prima foto della pagina [k]; le altre passano nella pagina dopo
 /// (se non c'è posto, una pagina nuova; al massimo di pagine restano in copertina, a tutta pagina).
 void makeRoomForCover(Scene sc, int k) {
-  if (sc.pageLocked(k) || sc.pageGroup(k) != (k, k)) return;
+  if (sc.pageLocked(k)) return;
   final photos = sc.layoutPageMap()[k] ?? const <PhotoItem>[];
   if (photos.length < 2) return;
   final extra = photos.sublist(1);
   final target = k + 1;
-  if (target >= sc.numFrames || sc.pageLocked(target) || sc.joined(target)) {
+  if (target >= sc.numFrames || sc.pageLocked(target)) {
     // Nessun posto: restano in copertina, a tutta pagina
     if (sc.numFrames >= sc.maxPages) return;
     insertPageAtIn(sc, target);
@@ -170,8 +174,8 @@ EngineResult setPageSpacing(
   return EngineResult.done(sc);
 }
 
-/// `_on_polaroid_look_changed`: ombra e rilievo (0–100) delle Polaroid della pagina [k] (con il suo gruppo
-/// «a cavallo»). Cambia solo il disegno: le foto restano dove sono.
+/// `_on_polaroid_look_changed`: ombra e rilievo (0–100) delle Polaroid della pagina [k]. Cambia solo il
+/// disegno: le foto restano dove sono.
 EngineResult setPagePolaroidLook(
   Snapshot s,
   int k,
@@ -184,14 +188,11 @@ EngineResult setPagePolaroidLook(
     return EngineResult.refused(s, sc);
   }
   final ora = pageSettings(sc, k);
-  final (a, b) = sc.pageGroup(k);
-  Scene.padTo(sc.pageLayouts, b + 1);
-  for (var f = a; f <= b; f++) {
-    _cambiaImpostazioni(sc, f, {
-      'shadow': (shadow ?? ora.shadow).clamp(0, 100),
-      'depth': (depth ?? ora.depth).clamp(0, 100),
-    });
-  }
+  Scene.padTo(sc.pageLayouts, k + 1);
+  _cambiaImpostazioni(sc, k, {
+    'shadow': (shadow ?? ora.shadow).clamp(0, 100),
+    'depth': (depth ?? ora.depth).clamp(0, 100),
+  });
   return EngineResult.done(sc);
 }
 
@@ -394,7 +395,8 @@ EngineResult clearPage(Snapshot s, int k, EngineContext ctx) {
 }
 
 /// `shuffle_canvas_photos`: rimescola l'ordine delle foto della pagina [page] (con il suo gruppo «a cavallo»;
-/// con «A cavallo» o «Scala» su tutto il progetto, di tutta la tela) tenendo posizioni e misure.
+/// con «A cavallo» o «Scala» su tutto il progetto, di tutta la tela) tenendo posizioni e misure. Le pagine unite
+/// «a cavallo» si rimescolano insieme, ma ogni foto resta nella sua pagina.
 EngineResult shufflePhotos(
   Snapshot s,
   EngineContext ctx, {
@@ -402,30 +404,39 @@ EngineResult shufflePhotos(
   PyRandom? rng,
 }) {
   final sc = Scene(s, ctx);
-  final List<PhotoItem> photos;
+  final List<List<PhotoItem>> tutte;
   if (sc.canvasMode != null) {
-    photos = sc.layoutPhotos();
+    tutte = [sc.layoutPhotos()];
   } else {
     final (a, b) = sc.pageGroup(page);
     final byPage = sc.layoutPageMap();
-    photos = [for (var f = a; f <= b; f++) ...?byPage[f]];
+    tutte = [for (var f = a; f <= b; f++) byPage[f] ?? const []];
   }
-  if (photos.length < 2) {
+  final gruppi = [
+    for (final photos in tutte)
+      if (photos.length >= 2) photos,
+  ];
+  if (gruppi.isEmpty) {
     sc.notice(NoticeKind.notEnoughPhotosToShuffle);
     return EngineResult.refused(s, sc);
   }
-  final slots = [for (final p in photos) _Slot.of(p)];
-  // Tutti i posti uguali: nessun ordine diverso è possibile (il desktop qui girerebbe all'infinito)
-  if (slots.every((x) => x == slots.first)) return EngineResult.refused(s, sc);
-  final shuffled = [...slots];
   final r = rng ?? PyRandom(DateTime.now().microsecondsSinceEpoch);
-  // Garantisce che qualcosa cambi davvero
-  while (_sameSlots(shuffled, slots)) {
-    r.shuffle(shuffled);
+  var cambiato = false;
+  for (final photos in gruppi) {
+    final slots = [for (final p in photos) _Slot.of(p)];
+    // Tutti i posti uguali: nessun ordine diverso è possibile (il desktop qui girerebbe all'infinito)
+    if (slots.every((x) => x == slots.first)) continue;
+    final shuffled = [...slots];
+    // Garantisce che qualcosa cambi davvero
+    while (_sameSlots(shuffled, slots)) {
+      r.shuffle(shuffled);
+    }
+    for (var i = 0; i < photos.length; i++) {
+      sc.put(shuffled[i].applyTo(sc.photo(photos[i].uid)));
+    }
+    cambiato = true;
   }
-  for (var i = 0; i < photos.length; i++) {
-    sc.put(shuffled[i].applyTo(sc.photo(photos[i].uid)));
-  }
+  if (!cambiato) return EngineResult.refused(s, sc);
   return EngineResult.done(sc);
 }
 
@@ -489,13 +500,10 @@ bool movePhotosToPageIn(
     sc.notice(NoticeKind.pageLocked, [target + 1]);
     return false;
   }
-  final (a, b) = sc.pageGroup(target);
   final movers = <PhotoItem>[
     for (final u in uids)
       if (sc.photos[u] case final p?
-          when !p.free &&
-              !p.pageLocked &&
-              !(a <= sc.photoPage(p) && sc.photoPage(p) <= b))
+          when !p.free && !p.pageLocked && sc.photoPage(p) != target)
         p,
   ];
   if (movers.isEmpty) return false;
@@ -581,8 +589,8 @@ EngineResult photosDropped(
 /// Pagine dove almeno una foto della disposizione non sta dove la metterebbe la disposizione: spostata,
 /// ridimensionata, ruotata o ritagliata a mano. Le foto [escluse] non contano (per esempio quelle appena
 /// trascinate). Le foto libere e le pagine bloccate non contano mai: la disposizione non le tocca. Nemmeno le
-/// pagine unite «a cavallo»: lì le foto cambiano pagina passando la giunzione, e ridisporre di nuovo può
-/// riordinarle anche senza ritocchi.
+/// pagine unite «a cavallo»: quelle disposte da una versione di prima, con le foto in fila unica, sembrerebbero
+/// tutte sistemate a mano.
 Set<int> pagineSistemateAMano(
   Snapshot s,
   EngineContext ctx, {

@@ -222,6 +222,166 @@ void main() {
     );
   });
 
+  group('pagine unite «a cavallo»', () {
+    List<(double, double, double, double)> posti(Snapshot s) => [
+      for (final p in s.items) (p.x, p.y, p.w, p.h),
+    ];
+    List<int> ordine(Snapshot s, int k, EngineContext ctx) => [
+      for (final p in Scene(s, ctx).layoutPageMap()[k] ?? const <PhotoItem>[])
+        p.uid,
+    ];
+
+    test('ogni pagina tiene le sue foto, anche ridisponendo e separando', () {
+      final ctx = _ctx();
+      final s = _tela(3, 14, ctx);
+      final u = setPageJoined(
+        setPageJoined(s, 0, true, ctx).snapshot,
+        1,
+        true,
+        ctx,
+      ).snapshot;
+      expect(posti(u), isNot(posti(s)));
+      final ancora = relayout(u, ctx).snapshot;
+      expect(posti(ancora), posti(u));
+      final separate = setPageJoined(
+        setPageJoined(ancora, 0, false, ctx).snapshot,
+        1,
+        false,
+        ctx,
+      ).snapshot;
+      expect(posti(separate), posti(s));
+      for (var k = 0; k < 3; k++) {
+        expect(ordine(u, k, ctx), ordine(s, k, ctx));
+      }
+      // Ogni giunzione è attraversata da almeno una foto
+      final fw = u.canvas.frameW;
+      for (final x in [fw, 2 * fw]) {
+        expect(u.items.any((p) => p.x < x && x < p.x + p.w), isTrue);
+      }
+    });
+
+    test('rimescola: ogni foto resta nella sua pagina', () {
+      final ctx = _ctx();
+      final u = setPageJoined(_tela(2, 10, ctx), 0, true, ctx).snapshot;
+      for (var seme = 0; seme < 20; seme++) {
+        final r = shufflePhotos(u, ctx, rng: PyRandom(seme)).snapshot;
+        for (var k = 0; k < 2; k++) {
+          expect(ordine(r, k, ctx), isNot(ordine(u, k, ctx)));
+          expect(ordine(r, k, ctx).toSet(), ordine(u, k, ctx).toSet());
+        }
+      }
+    });
+
+    test(
+      'ogni pagina tiene la sua disposizione: si sposta solo il confine',
+      () {
+        final ctx = _ctx();
+        var s = _tela(3, 15, ctx);
+        s = choosePageLayout(s, 0, LayoutModes.mosaic, ctx, seed: 1).snapshot;
+        s = choosePageLayout(s, 1, LayoutModes.tree, ctx, seed: 2).snapshot;
+        s = choosePageLayout(s, 2, LayoutModes.bento, ctx, seed: 3).snapshot;
+        final u = setPageJoined(
+          setPageJoined(s, 0, true, ctx).snapshot,
+          1,
+          true,
+          ctx,
+        ).snapshot;
+        expect(
+          [for (final p in u.items) (p.y, p.h)],
+          [for (final p in s.items) (p.y, p.h)],
+        );
+        // La pagina in mezzo si sposta soltanto
+        for (final uid in ordine(s, 1, ctx)) {
+          final p = s.items.firstWhere((x) => x.uid == uid);
+          final q = u.items.firstWhere((x) => x.uid == uid);
+          expect(q.w, closeTo(p.w, 12));
+          expect(q.x - p.x, inInclusiveRange(100, 190));
+        }
+      },
+    );
+
+    test(
+      'la disposizione vale per una pagina, gli spazi per tutto il gruppo',
+      () {
+        final ctx = _ctx();
+        final u = setPageJoined(_tela(3, 9, ctx), 0, true, ctx).snapshot;
+        var r = choosePageLayout(
+          u,
+          1,
+          LayoutModes.bento,
+          ctx,
+          seed: 5,
+        ).snapshot;
+        r = setPageSpacing(r, 1, ctx, gap: 40, margin: 10).snapshot;
+        final sc = Scene(r, ctx);
+        expect(pageSettings(sc, 0).mode, 'grid');
+        expect(pageSettings(sc, 1).mode, 'bento');
+        expect(
+          [for (var k = 0; k < 3; k++) pageSettings(sc, k).gap],
+          [40, 40, 16],
+        );
+        final c = choosePageLayout(r, 0, LayoutModes.cover, ctx, seed: 6);
+        expect(ordine(c.snapshot, 0, ctx).length, 1);
+        expect(ordine(c.snapshot, 1, ctx).length, 5);
+      },
+    );
+
+    test('un video non attraversa mai la giunzione', () {
+      final ctx = _ctx();
+      final s = _tela(2, 8, ctx);
+      final fw = s.canvas.frameW;
+      for (final video in [
+        <int>{2},
+        <int>{5},
+        <int>{2, 5},
+      ]) {
+        final v = s.copyWith(
+          items: [
+            for (final p in s.items)
+              PhotoItem(
+                uid: p.uid,
+                path: p.path,
+                isVideo: video.contains(p.uid),
+                layoutIndex: p.layoutIndex,
+                x: p.x,
+                y: p.y,
+                w: p.w,
+                h: p.h,
+              ),
+          ],
+        );
+        final u = setPageJoined(v, 0, true, ctx).snapshot;
+        final passano = [
+          for (final p in u.items)
+            if (p.x < fw - 1 && p.x + p.w > fw + 1) p.uid,
+        ];
+        expect(passano.toSet().intersection(video), isEmpty);
+        expect(passano.isEmpty, video.length == 2);
+      }
+    });
+
+    test('Giustificate con tante foto e spazi larghi resta nella pagina', () {
+      final ctx = _ctx();
+      final s = setPageSpacing(_tela(1, 20, ctx), 0, ctx, gap: 80).snapshot;
+      final g = choosePageLayout(s, 0, LayoutModes.justified, ctx).snapshot;
+      for (final p in g.items) {
+        expect(p.x >= 0 && p.x + p.w <= g.canvas.frameW + 0.01, isTrue);
+        expect(p.y >= 0 && p.y + p.h <= g.canvas.frameH + 0.01, isTrue);
+      }
+    });
+
+    test('una foto si sposta da una pagina all\'altra del gruppo', () {
+      final ctx = _ctx();
+      final u = setPageJoined(_tela(2, 6, ctx), 0, true, ctx).snapshot;
+      final uid = ordine(u, 0, ctx).first;
+      final r = movePhotosToPage(u, [uid], 1, ctx);
+      expect(r.applied, isTrue);
+      expect(ordine(r.snapshot, 0, ctx).length, 2);
+      expect(ordine(r.snapshot, 1, ctx).last, uid);
+      expect(movePhotosToPage(r.snapshot, [uid], 1, ctx).applied, isFalse);
+    });
+  });
+
   test(
     'meno pagine: le foto delle pagine tolte passano nell\'ultima che resta',
     () {
