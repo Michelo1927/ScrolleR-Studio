@@ -354,7 +354,7 @@ class CollageScene(QGraphicsScene):
         "unlock": "Sblocca questa pagina",
         "delete": "Elimina questa pagina (Ctrl+Z per riaverla)",
         "note": "Scrivi un appunto per questa pagina: lo vedi solo tu, non si esporta",
-        "join": "Unisci «a cavallo»: le foto si dispongono a righe che attraversano la giunzione",
+        "join": "Unisci «a cavallo»: ogni pagina tiene la sua disposizione e le foto sul bordo passano in quella accanto",
         "split": "Separa le due pagine «a cavallo»",
     }
 

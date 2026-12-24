@@ -57,7 +57,7 @@ the page's other photos move to the next page). Click a page to make it the curr
 **Page** panel on the left changes only that page (layout, style, spacing, margin, straddle with the next page,
 clear the page), and **Apply to all** gives its settings to every page that is not locked. Photos stay on their page
 until you drag them to another one. The sections of the left panel open and close with a click on their title.
-Under **Whole project**, Straddle (continuous rows across all the page seams) and
+Under **Whole project**, Straddle (one run of photos flowing across all the pages) and
 **Stair** (overlapping photos stepping down diagonally, the last one of each page spilling into the next) span every
 page (switch them off and every photo goes back to the page it was on), and **Redistribute** splits all the photos
 again among the pages, in equal parts or N per page.
@@ -65,7 +65,8 @@ The **Background** (solid, gradient or blurred photo) also belongs to the curren
 panel, or right-click the page), with *Apply to all pages*.
 
 Pages are managed right on the canvas. Under every seam there is a **+**, which adds a page there, and just below
-it a **chain**, which joins the two pages "straddled" or splits them again (a + also sits under the outer edge of the
+it a **chain**, which joins the two pages "straddled" (each page keeps its own photos and layout, and the photos
+along the edge reach into the next page) or splits them again (a + also sits under the outer edge of the
 first and last page); in the grid view both sit in the gap between pages. Next to the label of the current page, and
 of the page under the mouse, small buttons move it left or right, duplicate it, lock it or delete it (no
 confirmation: Ctrl+Z brings it back). The last one opens the page's **note**, a reminder such as "add that photo" or

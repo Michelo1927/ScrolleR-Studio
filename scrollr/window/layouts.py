@@ -8,6 +8,7 @@ from PyQt6.QtCore import QRectF, QPointF
 from PyQt6.QtWidgets import QMessageBox
 
 from scrollr.canvas.photo_item import FILM_BAND, FILM_SIDE, POLAROID_RATIO, PhotoItem
+from scrollr.canvas.video_item import VideoItem
 from scrollr.icons import make_icon
 from scrollr.keys import kb
 from scrollr.theme import THEME
@@ -91,8 +92,8 @@ class LayoutMixin:
 
     def _set_page_settings(self, k: int, **changes) -> bool:
         """
-        Cambia le impostazioni della pagina k (con le pagine «a cavallo» del suo gruppo) e ridispone
-        solo lei: le altre pagine non si toccano.
+        Cambia le impostazioni della pagina k e ridispone solo lei (con le pagine «a cavallo» del suo gruppo):
+        le altre pagine non si toccano. Spaziatura e margine valgono per tutto il gruppo.
         """
         if not (0 <= k < self.scene.num_frames):
             return False
@@ -110,7 +111,7 @@ class LayoutMixin:
                 # La prima scelta propria parte da quelle in uso (il modo serve sempre, anche al telefono)
                 s = self._page_settings(f)
                 own.update({key: s[key] for key in ("mode", "style", "gap", "margin", "shadow", "depth")})
-            own.update(changes)
+            own.update(changes if f == k else {key: v for key, v in changes.items() if key in ("gap", "margin")})
             layouts[f] = own
         self._trim_page_lists()
         self.apply_auto_layout(pages=range(a, b + 1))
@@ -137,14 +138,14 @@ class LayoutMixin:
 
     def _make_room_for_cover(self, k: int):
         """Copertina: la pagina tiene la sua prima foto; le altre passano nella pagina dopo."""
-        if self.scene.page_locked(k) or self._page_group(k) != (k, k):
+        if self.scene.page_locked(k):
             return
         photos = self._layout_page_map().get(k, [])
         extra = photos[1:]
         if not extra:
             return
         target = k + 1
-        if target >= self.scene.num_frames or self.scene.page_locked(target) or self.scene.joined(target):
+        if target >= self.scene.num_frames or self.scene.page_locked(target):
             if self.scene.num_frames >= self.spin_frames.maximum():
                 return  # Nessun posto: restano in copertina, a tutta pagina
             self._insert_page_at(target)
@@ -190,16 +191,14 @@ class LayoutMixin:
         k = self._current_page()
         if self.scene.page_locked(k):
             return
-        a, b = self._page_group(k)
         layouts = self.scene.page_layouts
-        layouts.extend([None] * (b + 1 - len(layouts)))
-        for f in range(a, b + 1):
-            own = dict(layouts[f] or {})
-            if "mode" not in own:
-                s = self._page_settings(f)
-                own.update({key: s[key] for key in ("mode", "style", "gap", "margin", "shadow", "depth")})
-            own.update(shadow=self.slider_polaroid_shadow.value(), depth=self.slider_polaroid_depth.value())
-            layouts[f] = own
+        layouts.extend([None] * (k + 1 - len(layouts)))
+        own = dict(layouts[k] or {})
+        if "mode" not in own:
+            s = self._page_settings(k)
+            own.update({key: s[key] for key in ("mode", "style", "gap", "margin", "shadow", "depth")})
+        own.update(shadow=self.slider_polaroid_shadow.value(), depth=self.slider_polaroid_depth.value())
+        layouts[k] = own
         for p in self.get_canvas_photos():
             if p.frame == "polaroid":
                 p.prepareGeometryChange()  # L'ombra cambia l'ingombro della foto
@@ -270,15 +269,15 @@ class LayoutMixin:
             # Riquadri: la disposizione della pagina (nessuno acceso se la pagina segue tutta la tela)
             self.layout_group.setExclusive(False)
             for m, tile in self.layout_tiles.items():
-                tile.setChecked(not cross and not joined and m == mode)
-                tile.setEnabled(not locked and not joined)
+                tile.setChecked(not cross and m == mode)
+                tile.setEnabled(not locked)
             self.layout_group.setExclusive(True)
             self.layout_tiles["cover"].setVisible(self.project_type != "reel")
             for m, tile in self.canvas_mode_tiles.items():
                 tile.setChecked(cross == m)
                 tile.setEnabled(self.project_type != "reel" or m == "stair")
 
-            show = not cross and not joined
+            show = not cross
             self.mosaic_style_box.setVisible(show and mode == "mosaic")
             self.film_style_box.setVisible(show and mode == "film")
             self.tree_style_box.setVisible(show and mode == "tree")
@@ -303,7 +302,7 @@ class LayoutMixin:
             self.chk_page_join.setChecked(sc.joined(k))
             self.chk_page_join.setEnabled(can_join or sc.joined(k) and not locked and not cross)
             self.chk_page_join.update()
-            self.btn_apply_all.setEnabled(not locked and not joined and n > 1)
+            self.btn_apply_all.setEnabled(not locked and n > 1)
             self.btn_bg_color.setEnabled(not locked)
             self._update_replace_button()  # Le foto delle pagine bloccate non si sostituiscono
             self.btn_clear_page.setEnabled(not locked)
@@ -318,7 +317,8 @@ class LayoutMixin:
                 note = (f"Tutte le pagine seguono «{name}» (Tutto il progetto). Scegli una disposizione "
                         "per tornare alle pagine separate.")
             elif joined:
-                note = f"Pagine {a + 1}–{b + 1} unite «a cavallo»: le foto attraversano le giunzioni."
+                note = (f"Pagine {a + 1}–{b + 1} unite «a cavallo»: ognuna tiene la sua disposizione. "
+                        "Spaziatura e margine valgono per tutte.")
             else:
                 note = ""
             self.lbl_page_note.setText(note)
@@ -473,26 +473,11 @@ class LayoutMixin:
                     self._layout_seam(chunk, area, gap, seams)
         else:
             for a, b in groups:
-                chunk = [p for f in range(a, b + 1) for p in by_page.get(f, [])]
-                if not chunk:
-                    continue
-                s = self._page_settings(a)
-                gap, margin = float(s["gap"]), float(s["margin"])
-                rect = self._pages_rect(a, b)
                 if b > a:
-                    # Pagine unite «a cavallo»: righe continue che attraversano solo le loro giunzioni
-                    area = self._safe_rect(rect.adjusted(margin, margin, -margin, -margin))
-                    self._layout_seam(chunk, area, gap, [k * fw for k in range(a + 1, b + 1)])
-                elif s["mode"] == "cover":
-                    if len(chunk) == 1:
-                        self._place_cover(chunk[0], a)
-                    else:
-                        self._layout_grid(chunk, rect, 0.0)  # Più foto: a tutta pagina, senza spazi
-                else:
-                    # Ogni pagina ha il suo caso: rifarne una non cambia le altre
-                    page_rng = random.Random(f"{s['seed'] if s['seed'] is not None else self._layout_seed}-{a}")
-                    area = self._safe_rect(rect.adjusted(margin, margin, -margin, -margin))
-                    self._layout_in_rect(s["mode"], chunk, area, gap, page_rng, s["style"])
+                    # Pagine unite «a cavallo»: ognuna tiene la sua disposizione, si sposta solo il confine
+                    self._layout_joined({f: by_page[f] for f in range(a, b + 1) if by_page.get(f)}, a, b)
+                elif by_page.get(a):
+                    self._layout_page(by_page[a], a)
             # L'ordine delle foto segue le pagine: la prima foto di ogni pagina è la sua prima
             ordered = sorted(photos, key=lambda p: (self._photo_page(p), p.layout_index, p.uid))
             for i, p in enumerate(ordered):
@@ -607,6 +592,29 @@ class LayoutMixin:
         """La foto di copertina: tutta la pagina, senza margini."""
         self._place(p, float(page * self.scene.frame_w), 0.0, float(self.scene.frame_w), float(self.scene.frame_h))
 
+    def _page_area(self, k: int) -> QRectF:
+        """Parte della pagina k occupata dalle foto: tutta tranne il margine (la copertina non ne ha)."""
+        s = self._page_settings(k)
+        rect = self._pages_rect(k, k)
+        if s["mode"] == "cover":
+            return rect
+        margin = float(s["margin"])
+        return self._safe_rect(rect.adjusted(margin, margin, -margin, -margin))
+
+    def _layout_page(self, photos: List[PhotoItem], k: int):
+        """Dispone le foto della pagina k con le sue impostazioni."""
+        s = self._page_settings(k)
+        area = self._page_area(k)
+        if s["mode"] == "cover":
+            if len(photos) == 1:
+                self._place_cover(photos[0], k)
+            else:
+                self._layout_grid(photos, area, 0.0)  # Più foto: a tutta pagina, senza spazi
+            return
+        # Ogni pagina ha il suo caso: rifarne una non cambia le altre
+        page_rng = random.Random(f"{s['seed'] if s['seed'] is not None else self._layout_seed}-{k}")
+        self._layout_in_rect(s["mode"], photos, area, float(s["gap"]), page_rng, s["style"])
+
     def _pages_rect(self, first: int, last: int) -> QRectF:
         fw = self.scene.frame_w
         return QRectF(first * fw, 0, (last - first + 1) * fw, self.scene.frame_h)
@@ -648,7 +656,7 @@ class LayoutMixin:
         def fixed_at(i: int) -> Optional[int]:
             if self.scene.page_locked(i):
                 return 0  # Pagina bloccata: le sue foto restano com'erano, non ne riceve altre
-            if self._page_group(i) == (i, i) and self._page_settings(i)["mode"] == "cover":
+            if self._page_settings(i)["mode"] == "cover":
                 return 1
             return None
 
@@ -952,9 +960,14 @@ class LayoutMixin:
         for r in range(1, min(len(photos), 8) + 1):
             rows = self._split_rows(aspects, r)
             heights = [(w_avail - gap * (len(row) - 1)) / sum(aspects[i] for i in row) for row in rows]
+            if min(heights) <= 0:
+                continue  # Troppe foto in una riga: solo gli spazi sono più larghi della pagina
             score = abs(math.log((sum(heights) + gap * (r - 1)) / h_avail))
             if best is None or score < best[0]:
                 best = (score, rows, heights)
+        if best is None:
+            self._layout_grid(photos, area, gap)
+            return
         _, rows, heights = best
         scale = (h_avail - gap * (len(rows) - 1)) / sum(heights)
 
@@ -990,6 +1003,122 @@ class LayoutMixin:
                 left, right = edges[k] + gap / 2.0, edges[k + 1] - gap / 2.0
                 self._place(photos[i], left, y, right - left, row_h)
             y += row_h + gap
+
+    # ---------- Pagine unite «a cavallo» ----------
+    def _layout_joined(self, by_page: Dict[int, List[PhotoItem]], a: int, b: int):
+        """
+        Pagine a–b unite, {pagina: foto}: ognuna tiene le sue foto e la sua disposizione, e si sposta solo il
+        confine tra le due, così le foto sul bordo passano nella pagina accanto. Restano per la parte più
+        grande nella loro: la pagina di ogni foto non cambia quando si ridispone. Un video non passa mai.
+        Accanto a una pagina vuota il confine resta dov'è; se però le foto sono tutte in una pagina sola si
+        stendono su tutto il gruppo.
+        """
+        if not by_page:
+            return
+        if len(by_page) == 1:
+            page, photos = next(iter(by_page.items()))
+            if len(photos) == 1:
+                margin = self._page_area(page).y()
+                area = self._safe_rect(self._pages_rect(a, b).adjusted(margin, margin, -margin, -margin))
+                self._place(photos[0], area.x(), area.y(), area.width(), area.height())
+                return
+            base, extra = divmod(len(photos), b - a + 1)
+            by_page, start = {}, 0
+            for f in range(a, b + 1):
+                count = base + (1 if f - a < extra else 0)
+                if count:
+                    by_page[f] = photos[start:start + count]
+                start += count
+        fw = float(self.scene.frame_w)
+        cells = {}
+        for f, photos in by_page.items():
+            self._layout_page(photos, f)
+            cells[f] = [(p.x(), p.y(), p.cell_w, p.cell_h) for p in photos]
+
+        # Spostamento di ogni confine, {pagina prima: quanto}: verso destra passano le foto di quella pagina,
+        # verso sinistra quelle della pagina dopo
+        shifts: Dict[int, float] = {}
+        for f in range(a, b):
+            if f not in by_page or f + 1 not in by_page:
+                continue
+            seam = (f + 1) * fw
+            half = self._seam_gap(f) / 2.0
+            shifts[f] = 0.0
+            for side, page in ((1.0, f), (-1.0, f + 1)):
+                # Quanto si può spostare senza che una foto finisca con il centro nell'altra pagina
+                spots = self._joined_spots(by_page, cells, shifts, page)
+                near = min(side * (seam - x - w / 2.0) for x, _y, w, _h in spots)
+                shift = min(fw * self.SEAM_KEEP, 0.8 * near)
+                if shift <= half + 1.0:
+                    continue  # Foto troppo strette
+                trial = {**shifts, f: side * shift}
+                if self._joined_fits(by_page[page], self._joined_spots(by_page, cells, trial, page), page):
+                    shifts = trial
+                    break
+
+        # I confini di una pagina si influenzano: dove qualcosa non torna si riavvicinano alla giunzione
+        turn = 0
+        while True:
+            spots = {f: self._joined_spots(by_page, cells, shifts, f) for f in by_page}
+            wrong = [f for f in by_page if not self._joined_fits(by_page[f], spots[f], f)]
+            near_wrong = {k for f in wrong for k in (f - 1, f) if shifts.get(k)}
+            if not near_wrong:
+                break
+            for k in near_wrong:
+                shifts[k] = shifts[k] / 2.0 if turn < 3 else 0.0
+            turn += 1
+        for f, photos in by_page.items():
+            for p, (x, y, w, h) in zip(photos, spots[f]):
+                self._place(p, x, y, w, h, p.rotation())
+
+    def _seam_gap(self, k: int) -> float:
+        """Spazio tra le foto delle pagine unite k e k+1 (una copertina non ha spazi)."""
+        used = [self._page_settings(f) for f in (k, k + 1)]
+        return max(0.0 if s["mode"] == "cover" else float(s["gap"]) for s in used)
+
+    def _joined_spots(self, by_page: Dict[int, List[PhotoItem]], cells: Dict[int, List[tuple]],
+                      shifts: Dict[int, float], k: int) -> List[Tuple[float, float, float, float]]:
+        """
+        Posti (x, y, larghezza, altezza) delle foto della pagina k, con i confini spostati di `shifts`: quelli
+        della sua disposizione (`cells`) allargati o stretti in orizzontale, con gli stessi spazi.
+        """
+        fw = float(self.scene.frame_w)
+        s = self._page_settings(k)
+        area = self._page_area(k)
+        x0, x1 = area.x(), area.right()
+        left = x0 if k - 1 not in shifts else k * fw + shifts[k - 1] + self._seam_gap(k - 1) / 2.0
+        right = x1 if k not in shifts else (k + 1) * fw + shifts[k] - self._seam_gap(k) / 2.0
+        out = []
+        if s["mode"] == "scatter":
+            # Polaroid: si spostano senza deformarsi (se la pagina si stringe rimpiccioliscono)
+            q = max(1.0, right - left) / (x1 - x0)
+            size = min(1.0, q)
+            for x, y, w, h in cells[k]:
+                nw, nh = w * size, h * size
+                out.append((left + (x + w / 2.0 - x0) * q - nw / 2.0, y + (h - nh) / 2.0, nw, nh))
+            return out
+        # Spazio tra una foto e l'altra della riga: nessuno nella copertina e lungo una striscia di pellicola
+        strip = any(p.frame == "film" for p in by_page[k])
+        gap = 0.0 if s["mode"] == "cover" or strip else float(s["gap"])
+        q = max(1.0, right - left + gap) / (x1 - x0 + gap)
+        for x, y, w, h in cells[k]:
+            out.append((left + (x - x0) * q, y, max(PhotoItem.MIN_CELL, (w + gap) * q - gap), h))
+        return out
+
+    def _joined_fits(self, photos: List[PhotoItem], spots: List[Tuple[float, float, float, float]], k: int) -> bool:
+        """I posti vanno bene per la pagina k: ogni foto ha il centro nella pagina e nessun video ne esce."""
+        fw = float(self.scene.frame_w)
+        lo, hi = k * fw, (k + 1) * fw
+        for p, (x, _y, w, h) in zip(photos, spots):
+            center = x + w / 2.0
+            if not lo + 1.0 <= center <= hi - 1.0:
+                return False
+            if isinstance(p, VideoItem):
+                angle = math.radians(p.rotation())
+                half = (w * abs(math.cos(angle)) + h * abs(math.sin(angle))) / 2.0
+                if center - half < lo - 0.5 or center + half > hi + 0.5:
+                    return False
+        return True
 
     @staticmethod
     def _split_rows(aspects: List[float], rows: int) -> List[List[int]]:
@@ -1226,23 +1355,26 @@ class LayoutMixin:
     def shuffle_canvas_photos(self):
         """
         Rimescola l'ordine delle foto della pagina corrente mantenendo esattamente le posizioni e le
-        dimensioni (con «A cavallo» o «Scala», di tutta la tela).
+        dimensioni (con «A cavallo» o «Scala», di tutta la tela). Le pagine unite «a cavallo» si rimescolano
+        insieme, ma ogni foto resta nella sua pagina.
         """
         if self._canvas_mode():
-            photos = self._layout_photos()
+            sets = [self._layout_photos()]
         else:
             a, b = self._page_group(self._current_page())
             by_page = self._layout_page_map()
-            photos = [p for f in range(a, b + 1) for p in by_page.get(f, [])]
-        if len(photos) < 2:
+            sets = [by_page.get(f, []) for f in range(a, b + 1)]
+        sets = [photos for photos in sets if len(photos) >= 2]
+        if not sets:
             self.statusBar().showMessage("Nella pagina ci sono meno di due foto da rimescolare", 4000)
             return
-        slots = [self._slot(p) for p in photos]
-        shuffled = slots[:]
-        while shuffled == slots:  # Garantisce che qualcosa cambi davvero
-            random.shuffle(shuffled)
-        for p, slot in zip(photos, shuffled):
-            self._apply_slot(p, slot)
+        for photos in sets:
+            slots = [self._slot(p) for p in photos]
+            shuffled = slots[:]
+            while shuffled == slots:  # Garantisce che qualcosa cambi davvero
+                random.shuffle(shuffled)
+            for p, slot in zip(photos, shuffled):
+                self._apply_slot(p, slot)
         self.scene.update()
         self._schedule_commit()
 
@@ -1256,9 +1388,7 @@ class LayoutMixin:
         if self.scene.page_locked(target):
             self.statusBar().showMessage(f"La pagina {target + 1} è bloccata: sbloccala prima", 5000)
             return False
-        group = self._page_group(target)
-        movers = [p for p in photos if not p.free and not p.page_locked
-                  and not group[0] <= self._photo_page(p) <= group[1]]
+        movers = [p for p in photos if not p.free and not p.page_locked and self._photo_page(p) != target]
         if not movers:
             return False
         sources = {self._photo_page(p) for p in movers}

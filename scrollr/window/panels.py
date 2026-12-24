@@ -236,8 +236,8 @@ class PanelsMixin:
         self.slider_margin.valueChanged.connect(self._on_page_spacing_changed)
 
         self.chk_page_join = ToggleSwitch("A cavallo con la pagina dopo")
-        self.chk_page_join.setToolTip("Unisce questa pagina alla successiva: righe di foto continue che\n"
-                                      "attraversano la giunzione, così scorrendo le pagine restano legate")
+        self.chk_page_join.setToolTip("Unisce questa pagina alla successiva: ognuna tiene le sue foto e la sua\n"
+                                      "disposizione, e quelle sul bordo passano un po' nella pagina accanto")
         self.chk_page_join.toggled.connect(self._on_page_join_toggled)
         lay.addWidget(self.chk_page_join)
 

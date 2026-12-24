@@ -461,8 +461,8 @@ class PagesMixin:
         if not self._canvas_mode():
             if on:
                 a, b = next(g for g in self.scene.seam_groups() if g[0] <= k <= g[1])
-                self.statusBar().showMessage(f"Pagine {a + 1}–{b + 1} unite «a cavallo»: le foto attraversano "
-                                             "le loro giunzioni", 5000)
+                self.statusBar().showMessage(f"Pagine {a + 1}–{b + 1} unite «a cavallo»: ognuna tiene la sua "
+                                             "disposizione, le foto sul bordo passano nella pagina accanto", 5000)
             else:
                 self.statusBar().showMessage(f"Pagine {k + 1} e {k + 2} separate", 4000)
 
@@ -481,9 +481,8 @@ class PagesMixin:
             self._leave_canvas_mode()  # Si torna alle pagine separate
             self.apply_auto_layout()
         if mode is None:
-            a, b = self._page_group(k)
-            for f in range(a, min(b + 1, len(self.scene.page_layouts))):
-                self.scene.page_layouts[f] = None
+            if k < len(self.scene.page_layouts):
+                self.scene.page_layouts[k] = None
             self._trim_page_lists()
             self._relayout_pages([k])
             self._sync_page_panel()
@@ -496,9 +495,6 @@ class PagesMixin:
         """Voci "Come le altre / Griglia / Mosaico (con gli stili) / …" per la pagina k."""
         current = self.scene.page_layouts[k] if k < len(self.scene.page_layouts) else None
         names = dict((m, t) for m, t, _ in self.LAYOUTS)
-        if self.scene.joined(k - 1) or self.scene.joined(k):
-            note = menu.addAction("(Pagina «a cavallo»: vale quando la separi)")
-            note.setEnabled(False)
         same = menu.addAction(f"Quella comune a tutte ({names.get(self._default_page_mode(), '')})")
         same.setCheckable(True)
         same.setChecked(not current)

@@ -60,8 +60,8 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         ("film", "Pellicola", "Fotogrammi su strisce di pellicola fotografica, con le perforazioni"),
         ("cover", "Copertina", "Una foto sola, a tutta pagina e senza margini: la slide che fa fermare chi scorre.\n"
                                "Le altre foto della pagina passano alla pagina dopo"),
-        ("scrl_seam", "A cavallo", "Righe continue su tutto il carosello: ogni giunzione tra le pagine\n"
-                                    "è attraversata da una foto, così scorrendo le pagine restano legate"),
+        ("scrl_seam", "A cavallo", "Una fila unica su tutto il carosello: le foto passano da una pagina all'altra\n"
+                                    "senza divisioni. Per tenere ogni foto nella sua pagina unisci le pagine con la catena"),
         ("stair", "Scala", "Foto accavallate in diagonale che scendono pagina dopo pagina:\n"
                            "l'ultima di ogni pagina passa nella successiva e invita a scorrere"),
     ]
