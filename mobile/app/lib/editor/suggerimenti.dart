@@ -112,7 +112,7 @@ Future<void> azzeraSuggerimenti(PreferenzeApp p) =>
 ContestoSuggerimenti _contestoDi(StatoEditor s) => ContestoSuggerimenti(
   haElementi: s.snapshot.allElements.isNotEmpty,
   haSelezione: s.selezione.isNotEmpty || s.selezionePiu,
-  strumentoAperto: s.strumento != Strumento.nessuno,
+  strumentoAperto: s.strumento != Strumento.nessuno || s.scambio != null,
   pagine: s.snapshot.canvas.numFrames,
   passo: s.passo,
 );

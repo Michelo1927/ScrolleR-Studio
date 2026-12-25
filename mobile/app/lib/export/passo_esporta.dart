@@ -349,7 +349,7 @@ class _PassoEsportaState extends ConsumerState<PassoEsporta> {
           ),
           const SizedBox(height: 4),
           SizedBox(
-            height: 40,
+            height: MisureScrl.tocco,
             child: Row(
               children: [
                 Expanded(

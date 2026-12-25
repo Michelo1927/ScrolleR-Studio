@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:scrl_engine/scrl_engine.dart' hide Rect;
 
+import '../editor/widget_comuni.dart';
 import '../export/preferenze.dart';
 import '../l10n/app_localizations.dart';
 import '../media/elenco_galleria.dart';
@@ -714,9 +715,10 @@ class SceltaFotoPage extends StatelessWidget {
     final t = Testi.of(context);
     return Scaffold(
       appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.close_rounded),
-          onPressed: () => Navigator.of(context).pop(<FotoScelta>[]),
+        leading: PulsanteIcona(
+          icona: Icons.close_rounded,
+          etichetta: t.chiudi,
+          onTap: () => Navigator.of(context).pop(<FotoScelta>[]),
         ),
         title: Text(titolo ?? t.passoFoto),
       ),

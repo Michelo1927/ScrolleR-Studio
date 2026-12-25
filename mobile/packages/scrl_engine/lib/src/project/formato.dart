@@ -17,9 +17,9 @@ const int cronologiaLimite = 100;
 /// Formati della pagina nello stesso ordine di `ASPECT_RATIOS` del desktop: `ratio_index` è l'indice
 /// in questo elenco. L'ultimo (8) è «Personalizzato» e non ha misure fisse.
 const List<(int, int)?> aspectRatios = [
-  (1080, 1440), // 3:4 verticale
+  (1080, 1440), // 3:4 verticale Instagram
   (1440, 1080), // 4:3 orizzontale
-  (1080, 1350), // 4:5 ritratto Instagram
+  (1080, 1350), // 4:5 ritratto
   (1080, 1080), // 1:1 quadrato
   (1080, 1920), // 9:16 storia
   (1920, 1080), // 16:9 panoramico

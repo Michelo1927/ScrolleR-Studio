@@ -16,6 +16,7 @@ import '../theme/tokens.dart';
 import 'barra_selezione.dart';
 import 'pagina_panoramica.dart';
 import 'pannello_aggiungi.dart';
+import 'pannello_cronologia.dart';
 import 'pannello_disposizione.dart' show nomeDisposizione;
 import 'pannello_libreria.dart';
 import 'stato.dart';
@@ -51,20 +52,43 @@ class SchedePassi extends ConsumerWidget {
         border: Border(bottom: BorderSide(color: ColoriScrl.separatore)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazioPiccolo),
-      child: Row(
-        children: [
-          for (final p in PassoEditor.values)
-            Expanded(
-              child: _SchedaPasso(
-                numero: p.index + 1,
-                nome: nomePasso(t, p),
-                scelta: p == passo,
-                onTap: libero ? () => ctrl.toccaPasso(p) : null,
-              ),
-            ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, vincoli) {
+          final larghezze = _larghezze(context, t, vincoli.maxWidth);
+          return Row(
+            children: [
+              for (final p in PassoEditor.values)
+                SizedBox(
+                  width: larghezze[p.index],
+                  child: _SchedaPasso(
+                    numero: p.index + 1,
+                    nome: nomePasso(t, p),
+                    scelta: p == passo,
+                    onTap: libero ? () => ctrl.toccaPasso(p) : null,
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
+  }
+
+  /// Larghezza di ogni scheda in [totale]: ognuna quanto la sua scritta, più una parte uguale dello spazio che avanza.
+  /// Se il testo ingrandito non ci sta si stringono tutte in proporzione: le scritte restano grandi uguali.
+  static List<double> _larghezze(BuildContext context, Testi t, double totale) {
+    const margini = _SchedaPasso.margine * 2;
+    final scritte = [
+      for (final p in PassoEditor.values)
+        _SchedaPasso.larghezzaScritta(context, p.index + 1, nomePasso(t, p)),
+    ];
+    final somma = scritte.fold(0.0, (a, b) => a + b);
+    final posto = totale - margini * scritte.length;
+    final avanzo = (posto - somma) / scritte.length;
+    return [
+      for (final l in scritte)
+        margini + (avanzo >= 0 ? l + avanzo : l * posto / somma),
+    ];
   }
 }
 
@@ -81,6 +105,44 @@ class _SchedaPasso extends StatelessWidget {
   final bool scelta;
   final VoidCallback? onTap;
 
+  /// Tiene staccate due schede vicine anche quando la scritta si rimpicciolisce per starci.
+  static const double margine = 6;
+  static const double _stacco = 4;
+
+  static TextStyle _stile(Color colore) => TextStyle(
+    fontSize: TestoScrl.etichetta,
+    fontWeight: TestoScrl.marcato,
+    letterSpacing: TestoScrl.spaziaturaEtichetta,
+    color: colore,
+  );
+
+  static String _cifre(int numero) => numero.toString().padLeft(2, '0');
+
+  /// Quanto è larga «01 FOTO» con il testo del telefono, senza margini.
+  static double larghezzaScritta(
+    BuildContext context,
+    int numero,
+    String nome,
+  ) {
+    final base = DefaultTextStyle.of(context).style
+        .merge(_stile(ColoriScrl.testo));
+    double misura(String s, TextStyle stile) {
+      final p = TextPainter(
+        text: TextSpan(text: s, style: stile),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final l = p.width;
+      p.dispose();
+      return l;
+    }
+
+    return misura(_cifre(numero), base.copyWith(fontWeight: FontWeight.w700)) +
+        _stacco +
+        misura(nome.toUpperCase(), base);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Testi.of(context);
@@ -90,12 +152,7 @@ class _SchedaPasso extends StatelessWidget {
         : attiva
         ? ColoriScrl.testoSecondario
         : ColoriScrl.testoSpento;
-    final stile = TextStyle(
-      fontSize: TestoScrl.etichetta,
-      fontWeight: TestoScrl.marcato,
-      letterSpacing: TestoScrl.spaziaturaEtichetta,
-      color: colore,
-    );
+    final stile = _stile(colore);
     return Semantics(
       button: true,
       selected: scelta,
@@ -115,21 +172,20 @@ class _SchedaPasso extends StatelessWidget {
             ),
           ),
           alignment: Alignment.center,
-          // Il margine tiene staccate due schede vicine anche quando la scritta si rimpicciolisce per starci
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsets.symmetric(horizontal: margine),
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  numero.toString().padLeft(2, '0'),
+                  _cifre(numero),
                   style: stile.copyWith(
                     color: scelta ? ColoriScrl.accentoTesto : colore,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: _stacco),
                 Text(nome.toUpperCase(), style: stile),
               ],
             ),
@@ -159,7 +215,9 @@ class PannelloPasso extends ConsumerWidget {
     final haSelezione = ref.watch(
       editorProvider.select((s) => s.selezione.isNotEmpty || s.selezionePiu),
     );
+    final scambio = ref.watch(editorProvider.select((s) => s.scambio));
     final Widget corpo = switch (passo) {
+      _ when scambio != null => _Scambio(attesa: scambio),
       PassoEditor.foto => const PassoFoto(),
       PassoEditor.impagina => _Impagina(
         tessere: _tessereImpagina(context, ref, t),
@@ -179,7 +237,10 @@ class PannelloPasso extends ConsumerWidget {
           Expanded(
             child: FileTessere(
               chiaveLista: const ValueKey('modifica-tessere'),
-              tessere: tessereAggiungi(context, ref, t),
+              tessere: [
+                ...tessereAggiungi(context, ref, t),
+                ..._tessereModifica(context, ref, t),
+              ],
             ),
           ),
         ],
@@ -245,6 +306,13 @@ class PannelloPasso extends ConsumerWidget {
         t.rimescola,
         ctrl.rimescola,
       ),
+      if (ref.watch(editorProvider.select((s) => s.puoScambiare)))
+        _tessera(
+          'passo-scambia',
+          Icons.swap_horiz_rounded,
+          t.strScambia,
+          ctrl.iniziaScambio,
+        ),
       _tessera(
         'stile-numeri',
         Icons.pin_outlined,
@@ -287,6 +355,7 @@ class PannelloPasso extends ConsumerWidget {
         Icons.grid_view_rounded,
         t.panoramica,
         () => unawaited(apriPanoramica(context)),
+        breve: t.pagRiordina,
       ),
       _tessera(
         'stile-guide',
@@ -342,12 +411,125 @@ class PannelloPasso extends ConsumerWidget {
           t.filtroATutte,
           ctrl.filtroATutteLeFoto,
         ),
+      if (ref.watch(appuntiProvider) != null)
+        _tessera(
+          'aggiungi-incolla',
+          Icons.content_paste_rounded,
+          t.azIncolla,
+          () => unawaited(ctrl.incolla()),
+        ),
     ];
   }
+
+  /// Le altre tessere del passo Modifica senza selezione: ciò che altrimenti si trova solo tenendo premuto.
+  static List<Widget> _tessereModifica(
+    BuildContext context,
+    WidgetRef ref,
+    Testi t,
+  ) => [
+    if (ref.watch(
+      editorProvider.select((s) => s.snapshot.allElements.length > 1),
+    ))
+      _tessera(
+        'modifica-seleziona-piu',
+        Icons.checklist_rounded,
+        t.menuSelezionaPiu,
+        () => ref.read(editorProvider.notifier).impostaSelezionePiu(true),
+      ),
+    if (ref.watch(editorProvider.select((s) => s.puoScambiare)))
+      _tessera(
+        'modifica-scambia',
+        Icons.swap_horiz_rounded,
+        t.strScambia,
+        ref.read(editorProvider.notifier).iniziaScambio,
+      ),
+    _tessera(
+      'modifica-cronologia',
+      Icons.history_rounded,
+      t.strumentoCronologia,
+      () => unawaited(mostraCronologia(context)),
+    ),
+  ];
 
   static bool _conFoto(StatoEditor s) => s.snapshot.allElements.any(
     (e) => e is PhotoItem && !e.isVideo && !e.pageLocked,
   );
+}
+
+/// «Scambia» in corso, al posto delle tessere: cosa toccare adesso e ✕ per lasciar perdere.
+class _Scambio extends ConsumerWidget {
+  const _Scambio({required this.attesa});
+
+  final AttesaScambio attesa;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Testi.of(context);
+    final pagine = ref.watch(
+      editorProvider.select((s) => s.snapshot.canvas.numFrames),
+    );
+    return Column(
+      key: const ValueKey('scambio'),
+      children: [
+        SizedBox(
+          height: MisureScrl.tocco,
+          child: Row(
+            children: [
+              PulsanteIcona(
+                key: const ValueKey('scambio-annulla'),
+                icona: Icons.close_rounded,
+                etichetta: t.scambiaAnnulla,
+                onTap: ref.read(editorProvider.notifier).annullaScambio,
+              ),
+              const SizedBox(width: MisureScrl.spazioPiccolo),
+              Expanded(child: EtichettaSezione(t.strScambia)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazio),
+            // Su uno schermo stretto con il testo grande si rimpicciolisce invece di uscire dal pannello
+            child: LayoutBuilder(
+              builder: (context, vincoli) => FittedBox(
+                fit: BoxFit.scaleDown,
+                child: SizedBox(
+                  width: vincoli.maxWidth,
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.touch_app_outlined,
+                        size: 28,
+                        color: ColoriScrl.accento,
+                      ),
+                      const SizedBox(height: MisureScrl.spazioPiccolo),
+                      // Il lettore di schermo dice da solo il passaggio alla seconda foto
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          attesa.prima == null
+                              ? t.scambiaAiutoPrima
+                              : t.scambiaAiutoAltra,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                      if (pagine > 1 && attesa.prima != null)
+                        Text(
+                          t.scambiaAiutoPagine,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Riga d'aiuto del passo, centrata.

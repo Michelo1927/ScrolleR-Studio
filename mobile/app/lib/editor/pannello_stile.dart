@@ -378,9 +378,10 @@ String _nomeStileEtichetta(Testi t, String stile) => switch (stile) {
   _ => t.ovScuro,
 };
 
+/// [attuale] è null quando la funzione è spenta: una tessera evidenziata farebbe credere che sia già sulla pagina.
 Widget _tessere<T>(
   Iterable<T> valori,
-  T attuale,
+  T? attuale,
   String Function(T) nome,
   Widget Function(T) disegno,
   ValueChanged<T> onScelta, {
@@ -416,7 +417,8 @@ Widget _testoTessera(String testo) => Text(
   ),
 );
 
-/// Numeri di pagina: interruttore, formato (4), posizione (6) e stile dell'etichetta (3).
+/// Numeri di pagina: interruttore, formato (4), posizione (6) e stile dell'etichetta (3). Scegliere un formato, una
+/// posizione o uno stile li accende, come il colore dell'etichetta di un testo: da spenti non si vedrebbe niente.
 class PannelloNumeriPagina extends ConsumerStatefulWidget {
   const PannelloNumeriPagina({super.key});
 
@@ -474,10 +476,12 @@ class _PannelloNumeriPaginaState extends ConsumerState<PannelloNumeriPagina> {
           contenuto: o(
             _tessere<String>(
               const ['slash', 'of', 'padded', 'plain'],
-              c.pageNumberFormat,
+              c.pageNumbers ? c.pageNumberFormat : null,
               formato,
               (f) => _testoTessera(formato(f)),
-              (f) => _modifica((c) => c.copyWith(pageNumberFormat: f)),
+              (f) => _modifica(
+                (c) => c.copyWith(pageNumberFormat: f, pageNumbers: true),
+              ),
             ),
           ),
         ),
@@ -486,11 +490,13 @@ class _PannelloNumeriPaginaState extends ConsumerState<PannelloNumeriPagina> {
           contenuto: o(
             _tessere<String>(
               const ['bc', 'br', 'bl', 'tc', 'tr', 'tl'],
-              c.pageNumberPos,
+              c.pageNumbers ? c.pageNumberPos : null,
               (p) => _nomePosizione(t, p),
               _IconaPosizione.new,
-              (p) => _modifica((c) => c.copyWith(pageNumberPos: p)),
-              larghezza: 104,
+              (p) => _modifica(
+                (c) => c.copyWith(pageNumberPos: p, pageNumbers: true),
+              ),
+              larghezza: 128,
             ),
           ),
         ),
@@ -499,10 +505,12 @@ class _PannelloNumeriPaginaState extends ConsumerState<PannelloNumeriPagina> {
           contenuto: o(
             _tessere<String>(
               _stiliEtichetta,
-              c.overlayStyle,
+              c.pageNumbers ? c.overlayStyle : null,
               (s) => _nomeStileEtichetta(t, s),
               (s) => _testoTessera('1/5'),
-              (s) => _modifica((c) => c.copyWith(overlayStyle: s)),
+              (s) => _modifica(
+                (c) => c.copyWith(overlayStyle: s, pageNumbers: true),
+              ),
             ),
           ),
         ),
@@ -512,7 +520,7 @@ class _PannelloNumeriPaginaState extends ConsumerState<PannelloNumeriPagina> {
 }
 
 /// Indicatore «scorri»: interruttore, testo (come «Scorri →»), posizione (2) e stile dell'etichetta (3, lo stesso dei
-/// numeri di pagina).
+/// numeri di pagina). Come per i numeri, scegliere qualcosa lo accende.
 class PannelloScorri extends ConsumerStatefulWidget {
   const PannelloScorri({super.key});
 
@@ -560,7 +568,12 @@ class _PannelloScorriState extends ConsumerState<PannelloScorri> {
                 key: const ValueKey('scorri-testo'),
                 controller: _testo,
                 decoration: InputDecoration(labelText: t.scorriTestoEtichetta),
-                onChanged: (v) => _modifica((c) => c.copyWith(swipeText: v)),
+                onChanged: (v) => _modifica(
+                  (c) => c.copyWith(
+                    swipeText: v,
+                    swipeHint: c.swipeHint || v.trim().isNotEmpty,
+                  ),
+                ),
               ),
             ),
           ),
@@ -569,21 +582,22 @@ class _PannelloScorriState extends ConsumerState<PannelloScorri> {
           etichetta: t.numPosizione,
           contenuto: _tessere<String>(
             const ['br', 'cr'],
-            c.swipePos,
+            c.swipeHint ? c.swipePos : null,
             (p) => _nomePosizione(t, p),
             _IconaPosizione.new,
-            (p) => _modifica((c) => c.copyWith(swipePos: p)),
-            larghezza: 104,
+            (p) => _modifica((c) => c.copyWith(swipePos: p, swipeHint: true)),
+            larghezza: 128,
           ),
         ),
         SchedaStrumento(
           etichetta: t.numStile,
           contenuto: _tessere<String>(
             _stiliEtichetta,
-            c.overlayStyle,
+            c.swipeHint ? c.overlayStyle : null,
             (s) => _nomeStileEtichetta(t, s),
             (s) => _testoTessera(c.swipeText.isEmpty ? '→' : c.swipeText),
-            (s) => _modifica((c) => c.copyWith(overlayStyle: s)),
+            (s) =>
+                _modifica((c) => c.copyWith(overlayStyle: s, swipeHint: true)),
           ),
         ),
       ],

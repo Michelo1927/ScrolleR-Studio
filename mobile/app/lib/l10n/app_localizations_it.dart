@@ -200,13 +200,13 @@ class TestiIt extends Testi {
   }
 
   @override
-  String get formato0 => '3:4 verticale';
+  String get formato0 => '3:4 Instagram';
 
   @override
   String get formato1 => '4:3 orizzontale';
 
   @override
-  String get formato2 => '4:5 Instagram';
+  String get formato2 => '4:5 ritratto';
 
   @override
   String get formato3 => '1:1 quadrato';
@@ -318,7 +318,7 @@ class TestiIt extends Testi {
   }
 
   @override
-  String get panoramica => 'Panoramica';
+  String get panoramica => 'Riordina pagine';
 
   @override
   String get barraFoto => 'Foto';
@@ -1369,6 +1369,30 @@ class TestiIt extends Testi {
   String get strScambia => 'Scambia';
 
   @override
+  String get scambiaConAltra => 'Scambia con un\'altra foto';
+
+  @override
+  String get scambiaAiutoPrima => 'Tocca la prima foto';
+
+  @override
+  String get scambiaAiutoAltra => 'Ora tocca la foto con cui scambiarla';
+
+  @override
+  String get scambiaAiutoPagine => 'Va bene anche una foto di un\'altra pagina';
+
+  @override
+  String get scambiaAnnulla => 'Annulla scambio';
+
+  @override
+  String get avvisoFotoScambiate => 'Foto scambiate';
+
+  @override
+  String get azIncolla => 'Incolla';
+
+  @override
+  String get selezionaPiuAltri => 'Tocca gli altri';
+
+  @override
   String get strBlocca => 'Blocca';
 
   @override
@@ -1476,20 +1500,19 @@ class TestiIt extends Testi {
 
   @override
   String get panoramicaAiuto =>
-      'Tocca per andare alla pagina · trascina per riordinare · tieni premuto per le azioni · + aggiunge una pagina';
+      'Tocca una pagina per aprirla. Tieni premuto e trascina per spostarla.';
 
   @override
-  String panoramicaPagina(int n) {
-    return 'Pagina $n, trascina per spostarla';
+  String get panoramicaAiutoUna => 'Tocca la pagina per aprirla.';
+
+  @override
+  String get panoramicaAiutoUnite =>
+      'Quelle con la catenella sono unite e si spostano insieme.';
+
+  @override
+  String panoramicaAzioni(int n) {
+    return 'Azioni della pagina $n';
   }
-
-  @override
-  String panoramicaAggiungiDopo(int n) {
-    return 'Aggiungi una pagina dopo la $n';
-  }
-
-  @override
-  String get panoramicaAggiungiInizio => 'Aggiungi una pagina all\'inizio';
 
   @override
   String get anteprimaChiudi => 'Chiudi l\'anteprima';
@@ -2470,7 +2493,7 @@ class TestiIt extends Testi {
 
   @override
   String get suggerimentoPremuto =>
-      'Tieni premuto su un elemento per copiarlo, bloccarlo o eliminarlo';
+      'Tieni premuto su un elemento per copiarlo, bloccarlo o portarlo davanti';
 
   @override
   String get suggerimentoScorri => 'Scorri di lato per cambiare pagina';
@@ -2534,7 +2557,7 @@ class TestiIt extends Testi {
   String get gestiNeiPannelli => 'Nei pannelli e nelle barre';
 
   @override
-  String get gestiNellePagine => 'Pagine e Panoramica';
+  String get gestiNellePagine => 'Pagine';
 
   @override
   String get gestoTocca => 'Tocca';
@@ -2554,7 +2577,7 @@ class TestiIt extends Testi {
 
   @override
   String get gestoPremutoDesc =>
-      'Copia, taglia, duplica, blocca, porta davanti o dietro, sposta in un\'altra pagina, elimina.';
+      'Copia, taglia, duplica, scambia, blocca, porta davanti o dietro, sposta in un\'altra pagina, elimina.';
 
   @override
   String get gestoPremutoVuoto => 'Tieni premuto sul vuoto';
@@ -2624,11 +2647,11 @@ class TestiIt extends Testi {
   String get gestoAnnullaLungoDesc => 'Apre la Cronologia.';
 
   @override
-  String get gestoPanoramica => 'Panoramica: tocca, trascina, tieni premuto';
+  String get gestoPanoramica => 'Riordina pagine: tieni premuto e trascina';
 
   @override
   String get gestoPanoramicaDesc =>
-      'Tocca per andare alla pagina, trascina per riordinare, tieni premuto per le azioni.';
+      'Tocca una pagina per aprirla, tieni premuto e trascina per spostarla. I tre puntini sotto ogni pagina aprono le azioni.';
 
   @override
   String get gestoPuntini => 'Puntini delle pagine';
@@ -2752,13 +2775,10 @@ class TestiIt extends Testi {
   String get catVideo => 'Video';
 
   @override
-  String get usoFormato45 => 'Post nel feed';
-
-  @override
   String get usoFormato916 => 'Storie';
 
   @override
-  String get usoFormato34 => 'Griglia del profilo';
+  String get usoFormato34 => 'Post nel feed';
 
   @override
   String get vistaCentra => 'Centra la pagina';
@@ -3087,8 +3107,7 @@ class TestiIt extends Testi {
   String get passoNomeEsporta => 'Esporta';
 
   @override
-  String get passoAiutoModifica =>
-      'Tocca un elemento sulla pagina per vederne gli strumenti, oppure aggiungine uno.';
+  String get passoAiutoModifica => 'Tocca un elemento o aggiungine uno';
 
   @override
   String passoSemantica(int n, String nome) {

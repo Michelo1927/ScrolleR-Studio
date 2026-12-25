@@ -264,7 +264,7 @@
       }
     }
   },
-  "formato0": "3:4 verticale",
+  "formato0": "3:4 Instagram",
   "@formato0": {
     "description": "Formato della pagina n. 0 (come ASPECT_RATIOS del desktop)"
   },
@@ -272,7 +272,7 @@
   "@formato1": {
     "description": "Formato della pagina n. 1 (come ASPECT_RATIOS del desktop)"
   },
-  "formato2": "4:5 Instagram",
+  "formato2": "4:5 ritratto",
   "@formato2": {
     "description": "Formato della pagina n. 2 (come ASPECT_RATIOS del desktop)"
   },
@@ -430,7 +430,7 @@
       }
     }
   },
-  "panoramica": "Panoramica",
+  "panoramica": "Riordina pagine",
   "@panoramica": {
     "description": "Griglia di tutte le pagine"
   },
@@ -1862,6 +1862,38 @@
   "@strScambia": {
     "description": "Scambia due foto"
   },
+  "scambiaConAltra": "Scambia con un'altra foto",
+  "@scambiaConAltra": {
+    "description": "Voce del menu di una foto: poi si tocca l'altra"
+  },
+  "scambiaAiutoPrima": "Tocca la prima foto",
+  "@scambiaAiutoPrima": {
+    "description": "Aiuto di Scambia: nessuna foto ancora scelta"
+  },
+  "scambiaAiutoAltra": "Ora tocca la foto con cui scambiarla",
+  "@scambiaAiutoAltra": {
+    "description": "Aiuto di Scambia: la prima foto è scelta"
+  },
+  "scambiaAiutoPagine": "Va bene anche una foto di un'altra pagina",
+  "@scambiaAiutoPagine": {
+    "description": "Aiuto di Scambia con più pagine"
+  },
+  "scambiaAnnulla": "Annulla scambio",
+  "@scambiaAnnulla": {
+    "description": "Etichetta di ✕ mentre si scambia (la freccia in alto è già «Annulla»)"
+  },
+  "avvisoFotoScambiate": "Foto scambiate",
+  "@avvisoFotoScambiate": {
+    "description": "Messaggio dopo Scambia"
+  },
+  "azIncolla": "Incolla",
+  "@azIncolla": {
+    "description": "Incolla nella pagina in vista"
+  },
+  "selezionaPiuAltri": "Tocca gli altri",
+  "@selezionaPiuAltri": {
+    "description": "Aiuto di Seleziona più con qualcosa di già scelto"
+  },
   "strBlocca": "Blocca",
   "@strBlocca": {
     "description": "Blocca posizione e dimensioni"
@@ -2010,33 +2042,27 @@
       }
     }
   },
-  "panoramicaAiuto": "Tocca per andare alla pagina · trascina per riordinare · tieni premuto per le azioni · + aggiunge una pagina",
+  "panoramicaAiuto": "Tocca una pagina per aprirla. Tieni premuto e trascina per spostarla.",
   "@panoramicaAiuto": {
-    "description": "Panoramica: come si usa"
+    "description": "Riordina pagine: come si usa"
   },
-  "panoramicaPagina": "Pagina {n}, trascina per spostarla",
-  "@panoramicaPagina": {
-    "description": "Panoramica: etichetta di una pagina",
+  "panoramicaAiutoUna": "Tocca la pagina per aprirla.",
+  "@panoramicaAiutoUna": {
+    "description": "Riordina pagine: come si usa, con una pagina sola"
+  },
+  "panoramicaAiutoUnite": "Quelle con la catenella sono unite e si spostano insieme.",
+  "@panoramicaAiutoUnite": {
+    "description": "Riordina pagine: aggiunta all'aiuto quando ci sono pagine «a cavallo»"
+  },
+  "panoramicaAzioni": "Azioni della pagina {n}",
+  "@panoramicaAzioni": {
+    "description": "Riordina pagine: «⋯» sotto una pagina (per i lettori di schermo)",
     "placeholders": {
       "n": {
         "type": "int",
         "example": "3"
       }
     }
-  },
-  "panoramicaAggiungiDopo": "Aggiungi una pagina dopo la {n}",
-  "@panoramicaAggiungiDopo": {
-    "description": "«+» accanto al numero nella Panoramica (per i lettori di schermo)",
-    "placeholders": {
-      "n": {
-        "type": "int",
-        "example": "2"
-      }
-    }
-  },
-  "panoramicaAggiungiInizio": "Aggiungi una pagina all'inizio",
-  "@panoramicaAggiungiInizio": {
-    "description": "«+» prima della prima pagina nella Panoramica (per i lettori di schermo)"
   },
   "anteprimaChiudi": "Chiudi l'anteprima",
   "@anteprimaChiudi": {
@@ -3436,7 +3462,7 @@
   "@suggerimentoTocca": {
     "description": "Primo avvio: primo suggerimento"
   },
-  "suggerimentoPremuto": "Tieni premuto su un elemento per copiarlo, bloccarlo o eliminarlo",
+  "suggerimentoPremuto": "Tieni premuto su un elemento per copiarlo, bloccarlo o portarlo davanti",
   "@suggerimentoPremuto": {
     "description": "Primo avvio: secondo suggerimento"
   },
@@ -3522,7 +3548,7 @@
   "@gestiNeiPannelli": {
     "description": "Gruppo della schermata Gesti"
   },
-  "gestiNellePagine": "Pagine e Panoramica",
+  "gestiNellePagine": "Pagine",
   "@gestiNellePagine": {
     "description": "Gruppo della schermata Gesti"
   },
@@ -3546,7 +3572,7 @@
   "@gestoPremuto": {
     "description": "Gesto"
   },
-  "gestoPremutoDesc": "Copia, taglia, duplica, blocca, porta davanti o dietro, sposta in un'altra pagina, elimina.",
+  "gestoPremutoDesc": "Copia, taglia, duplica, scambia, blocca, porta davanti o dietro, sposta in un'altra pagina, elimina.",
   "@gestoPremutoDesc": {
     "description": "Descrizione del gesto"
   },
@@ -3630,11 +3656,11 @@
   "@gestoAnnullaLungoDesc": {
     "description": "Descrizione del gesto"
   },
-  "gestoPanoramica": "Panoramica: tocca, trascina, tieni premuto",
+  "gestoPanoramica": "Riordina pagine: tieni premuto e trascina",
   "@gestoPanoramica": {
     "description": "Gesto"
   },
-  "gestoPanoramicaDesc": "Tocca per andare alla pagina, trascina per riordinare, tieni premuto per le azioni.",
+  "gestoPanoramicaDesc": "Tocca una pagina per aprirla, tieni premuto e trascina per spostarla. I tre puntini sotto ogni pagina aprono le azioni.",
   "@gestoPanoramicaDesc": {
     "description": "Descrizione del gesto"
   },
@@ -3829,15 +3855,11 @@
   "@catVideo": {
     "description": "Categoria della barra di un video: riproduci, taglia, copertina, audio"
   },
-  "usoFormato45": "Post nel feed",
-  "@usoFormato45": {
-    "description": "Uso del formato 4:5"
-  },
   "usoFormato916": "Storie",
   "@usoFormato916": {
     "description": "Uso del formato 9:16"
   },
-  "usoFormato34": "Griglia del profilo",
+  "usoFormato34": "Post nel feed",
   "@usoFormato34": {
     "description": "Uso del formato 3:4"
   },
@@ -4262,7 +4284,7 @@
   "@passoNomeEsporta": {
     "description": "Editor: nome del passo 04"
   },
-  "passoAiutoModifica": "Tocca un elemento sulla pagina per vederne gli strumenti, oppure aggiungine uno.",
+  "passoAiutoModifica": "Tocca un elemento o aggiungine uno",
   "@passoAiutoModifica": {
     "description": "Editor: riga d'aiuto del passo Modifica senza selezione"
   },

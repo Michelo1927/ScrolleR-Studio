@@ -302,20 +302,12 @@ void main() {
           'voce-colore',
           'cat-traduzione',
           'cat-disponi',
-          'cat-altro',
         ]),
       );
-      await toccaNelPannello(
-        tester,
-        find.byKey(const ValueKey('cat-altro')),
-        settle: false,
-      );
-      expect(find.byKey(const ValueKey('voce-duplica')), findsNothing);
+      // Senza Copia, Duplica e stili «Altro» sarebbe vuoto: non c'è
+      expect(chiavi, isNot(contains('cat-altro')));
+      expect(chiavi, isNot(contains('voce-duplica')));
       expect(find.byKey(const ValueKey('voce-elimina')), findsOneWidget);
-      ctrl.seleziona([(tipo: ElementKind.caption, uid: 5)]);
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('barra-indietro')));
-      await tester.pump();
       await toccaNelPannello(
         tester,
         find.byKey(const ValueKey('cat-traduzione')),

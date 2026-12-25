@@ -859,7 +859,7 @@ class _Miniatura extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       selected: scelta,
-      label: t.panoramicaPagina(pagina + 1),
+      label: t.etichettaPagina(pagina + 1),
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,

@@ -95,15 +95,16 @@ void main() {
       // Passo 1: formato 4:5
       await tester.tap(find.text('Crea nuovo'));
       await tester.pumpAndSettle();
-      // Tutti i formati in una schermata, divisi per tipo: sopra il carosello (in cima 4:5, 3:4, 1:1), sotto il reel
+      expect(find.bySemanticsLabel('Indietro'), findsOneWidget);
+      // Tutti i formati in una schermata, divisi per tipo: sopra il carosello (in cima 3:4, 4:5, 1:1), sotto il reel
       expect(find.text('Carosello o foto'), findsOneWidget);
       expect(find.text('Reel'), findsOneWidget);
       Offset pos(String k) => tester.getTopLeft(find.byKey(ValueKey(k)));
       expect(pos('nuovo-formato-2').dy, pos('nuovo-formato-0').dy);
       expect(pos('nuovo-formato-0').dy, pos('nuovo-formato-3').dy);
       expect(
-        pos('nuovo-formato-2').dx < pos('nuovo-formato-0').dx &&
-            pos('nuovo-formato-0').dx < pos('nuovo-formato-3').dx,
+        pos('nuovo-formato-0').dx < pos('nuovo-formato-2').dx &&
+            pos('nuovo-formato-2').dx < pos('nuovo-formato-3').dx,
         isTrue,
       );
       for (final i in [1, 4, 5, 6, 7, 8]) {
@@ -122,7 +123,7 @@ void main() {
           reason: 'si vede senza scorrere',
         );
       }
-      await tester.tap(find.bySemanticsLabel(RegExp('4:5 Instagram')));
+      await tester.tap(find.bySemanticsLabel(RegExp('4:5 ritratto')));
       await tester.pump();
       await tester.tap(find.text('Continua'));
       await tester.pumpAndSettle();

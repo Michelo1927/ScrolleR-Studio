@@ -1,13 +1,14 @@
 /// Passo 03 Modifica con un elemento selezionato (ridisegno R4, al posto della barra a due livelli): in cima ✕ e il
 /// nome di ciò che è selezionato, sotto le tessere dei suoi strumenti a colonne di due che scorrono di lato.
-/// - Foto: Ritaglia, Inquadra, Ruota, Sagoma, Filtri, Regola, Effetti, Cornice, Ombra, Libera; i video in più
+/// - Foto: Ritaglia, Scambia, Inquadra, Ruota, Filtri, Regola, Cornice, Effetti, Ombra, Sagoma, Libera; i video in più
 ///   Riproduci, Taglia, Copertina, Audio, Sottotitoli (e niente colori né sagoma).
 /// - Testo: Scrivi, Carattere, Dimensione, Formato, Spaziatura, Colore, Contorno, Etichetta, Ombra, Opacità.
 /// - Forma: Tipo, Riempimento, Bordo, Angoli, Opacità, Ruota.
 /// - Sottotitoli: Sottotitoli, Larghezza, gli strumenti del testo e Traduzione.
-/// - Sempre Disponi e Altro, con più elementi anche Gruppo: sono gruppi che mostrano le loro tessere al posto delle
-///   altre, con ‹ (e il nome del gruppo) per tornare; anche il gesto «indietro» di sistema ci torna. Chiuso uno
-///   strumento con ✓ o ✕ si torna qui, nello stesso gruppo.
+/// - Sempre Elimina (il cestino in cima), Seleziona più, Duplica, Disponi e Altro. Con più elementi vengono per primi i
+///   comandi per cui si scelgono insieme: Scambia (due foto), Gruppo, Disponi.
+/// Gruppo, Disponi e Altro mostrano le loro tessere al posto delle altre, con ‹ (e il nome del gruppo) per tornare;
+/// anche il gesto «indietro» di sistema ci torna. Chiuso uno strumento con ✓ o ✕ si torna qui, nello stesso gruppo.
 /// Il gruppo aperto lo tiene la zona inferiore dell'editor, così resta mentre uno strumento è aperto.
 library;
 
@@ -147,12 +148,38 @@ class BarraSelezione extends ConsumerWidget {
         children: [
           deseleziona,
           const SizedBox(width: MisureScrl.spazioPiccolo),
-          Expanded(child: EtichettaSezione(nomeSelezione(t, sel))),
-          TextButton.icon(
-            key: const ValueKey('barra-aggiungi'),
-            onPressed: () => onCategoria(_aggiungi),
-            icon: const Icon(Icons.add_rounded, size: 20),
-            label: Text(t.barraAggiungi),
+          Expanded(
+            child: stato.selezionePiu
+                ? _NomeConAiuto(
+                    nome: nomeSelezione(t, sel),
+                    aiuto: t.selezionaPiuAltri,
+                  )
+                : EtichettaSezione(nomeSelezione(t, sel)),
+          ),
+          PulsanteIcona(
+            key: const ValueKey('voce-elimina'),
+            icona: Icons.delete_outline_rounded,
+            etichetta: t.elimina,
+            colore: ColoriScrl.pericoloTesto,
+            onTap: ctrl.eliminaSelezione,
+          ),
+          // Uno sull'altro, larghi uguali: il cestino resta fermo e non finisce dove un attimo prima c'era «Aggiungi»
+          IndexedStack(
+            index: stato.selezionePiu ? 1 : 0,
+            alignment: Alignment.centerRight,
+            children: [
+              TextButton.icon(
+                key: const ValueKey('barra-aggiungi'),
+                onPressed: () => onCategoria(_aggiungi),
+                icon: const Icon(Icons.add_rounded, size: 20),
+                label: Text(t.barraAggiungi),
+              ),
+              TextButton(
+                key: const ValueKey('barra-fatto'),
+                onPressed: () => ctrl.impostaSelezionePiu(false),
+                child: Text(t.fatto),
+              ),
+            ],
           ),
         ],
       );
@@ -324,7 +351,7 @@ class BarraSelezione extends ConsumerWidget {
           ),
       ],
     );
-    // Gruppo (più elementi): raggruppa o separa, scambia due foto, blocca
+    // Gruppo (più elementi): raggruppa o separa, blocca
     final gruppo = _Voce(
       'cat-gruppo',
       Icons.workspaces_outline,
@@ -344,13 +371,6 @@ class BarraSelezione extends ConsumerWidget {
             t.strSepara,
             ctrl.separaSelezione,
           ),
-        if (foto.length == 2 && sel.length == 2)
-          v(
-            'voce-scambia',
-            Icons.swap_horiz_rounded,
-            t.strScambia,
-            ctrl.scambiaFoto,
-          ),
         v(
           'voce-blocca',
           bloccati ? Icons.lock_open_rounded : Icons.lock_outline,
@@ -360,12 +380,19 @@ class BarraSelezione extends ConsumerWidget {
         ),
       ],
     );
-    // Altro: copia e incolla lo stile e la sagoma (foto), separa (un elemento in un gruppo), duplica, elimina
+    // Altro: copia, stile e sagoma (foto), separa (un elemento in un gruppo). Vuoto per i sottotitoli: non compare
     final altro = _Voce(
       'cat-altro',
       Icons.more_horiz_rounded,
       t.catAltro,
       voci: [
+        if (!soloSottotitoli)
+          v(
+            'voce-copia',
+            Icons.content_copy_rounded,
+            t.menuCopia,
+            ctrl.copiaSelezione,
+          ),
         if (soloFoto) ...[
           v(
             'voce-copia-stile',
@@ -403,22 +430,23 @@ class BarraSelezione extends ConsumerWidget {
             t.strSepara,
             ctrl.separaSelezione,
           ),
-        // I sottotitoli non si duplicano: ogni video ne ha un blocco solo
-        if (!soloSottotitoli)
-          v(
-            'voce-duplica',
-            Icons.copy_rounded,
-            t.duplica,
-            ctrl.duplicaSelezione,
-          ),
-        v(
-          'voce-elimina',
-          Icons.delete_outline_rounded,
-          t.elimina,
-          ctrl.eliminaSelezione,
-          colore: ColoriScrl.pericoloTesto,
-        ),
       ],
+    );
+    final selezionaPiu = v(
+      'voce-seleziona-piu',
+      Icons.checklist_rounded,
+      t.menuSelezionaPiu,
+      () => ctrl.impostaSelezionePiu(!stato.selezionePiu),
+      attiva: stato.selezionePiu,
+    );
+    // Con due foto lo scambio è immediato; con una si tocca poi l'altra sulla pagina
+    final dueFoto = foto.length == 2 && sel.length == 2;
+    final unaFoto = foto.length == 1 && !multi && stato.puoScambiare;
+    final scambia = v(
+      'voce-scambia',
+      Icons.swap_horiz_rounded,
+      t.strScambia,
+      dueFoto ? ctrl.scambiaFoto : () => ctrl.iniziaScambio(foto.first.uid),
     );
 
     return [
@@ -429,6 +457,8 @@ class BarraSelezione extends ConsumerWidget {
           t.strRicollega,
           () => unawaited(ricollegaUna(context, ref, mancanteSel)),
         ),
+      if (dueFoto) scambia,
+      if (multi) ...[gruppo, disponi],
       if (soloFoto && conVideo) ...[
         v(
           'voce-riproduci',
@@ -470,6 +500,7 @@ class BarraSelezione extends ConsumerWidget {
           t.strRitaglia,
           () => unawaited(_ritaglia(context, ref)),
         ),
+        if (unaFoto) scambia,
         v(
           'voce-inquadra',
           Icons.center_focus_strong_outlined,
@@ -482,13 +513,6 @@ class BarraSelezione extends ConsumerWidget {
           t.strRuota,
           () => apri(Strumento.ruota),
         ),
-        if (conSagoma)
-          v(
-            'voce-sagoma',
-            Icons.gesture_rounded,
-            t.ritModoSagoma,
-            () => unawaited(_ritaglia(context, ref, sagoma: true)),
-          ),
         if (conColori) ...[
           v(
             'voce-filtri',
@@ -502,12 +526,6 @@ class BarraSelezione extends ConsumerWidget {
             t.strRegola,
             () => apri(Strumento.regola),
           ),
-          v(
-            'voce-effetti',
-            Icons.auto_fix_high_rounded,
-            t.strEffetti,
-            () => apri(Strumento.effetti),
-          ),
         ],
         v(
           'voce-cornice',
@@ -515,12 +533,27 @@ class BarraSelezione extends ConsumerWidget {
           t.strCornice,
           () => apri(Strumento.cornice),
         ),
+        selezionaPiu,
+        if (conColori)
+          v(
+            'voce-effetti',
+            Icons.auto_fix_high_rounded,
+            t.strEffetti,
+            () => apri(Strumento.effetti),
+          ),
         v(
           'voce-ombra',
           Icons.blur_on_rounded,
           t.strOmbra,
           () => apri(Strumento.ombra),
         ),
+        if (conSagoma)
+          v(
+            'voce-sagoma',
+            Icons.gesture_rounded,
+            t.ritModoSagoma,
+            () => unawaited(_ritaglia(context, ref, sagoma: true)),
+          ),
         v(
           'voce-libera',
           tutteLibere ? Icons.grid_view_rounded : Icons.open_with_rounded,
@@ -691,9 +724,17 @@ class BarraSelezione extends ConsumerWidget {
           () => apri(Strumento.formaRuota),
         ),
       ],
-      disponi,
-      if (multi) gruppo,
-      altro,
+      if (!soloFoto) selezionaPiu,
+      // I sottotitoli non si duplicano: ogni video ne ha un blocco solo
+      if (!soloSottotitoli)
+        v(
+          'voce-duplica',
+          Icons.control_point_duplicate_rounded,
+          t.duplica,
+          ctrl.duplicaSelezione,
+        ),
+      if (!multi) disponi,
+      if (altro.voci.isNotEmpty) altro,
     ];
   }
 
@@ -767,6 +808,27 @@ class BarraSelezione extends ConsumerWidget {
       if (aperta && !annullato) navigator.pop();
     }
   }
+}
+
+/// In cima al passo con «Seleziona più» acceso: quanti elementi sono scelti e cosa fare.
+class _NomeConAiuto extends StatelessWidget {
+  const _NomeConAiuto({required this.nome, required this.aiuto});
+
+  final String nome;
+  final String aiuto;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: Alignment.centerLeft,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        EtichettaSezione(nome),
+        Text(aiuto, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    ),
+  );
 }
 
 /// Attesa mentre si prepara il PNG della sagoma, con «Annulla».

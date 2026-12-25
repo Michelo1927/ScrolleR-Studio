@@ -40,6 +40,9 @@ Future<void> apriLibreria(WidgetTester tester) async {
 Future<void> apriPagine(WidgetTester tester, {bool settle = true}) =>
     toccaTesseraPasso(tester, 2, 'passo-pagine', settle: settle);
 
+/// Elimina non è una tessera: è il cestino in cima al passo.
+final Finder _cestino = find.byKey(const ValueKey('voce-elimina'));
+
 final Finder _indietro = find.byKey(const ValueKey('barra-indietro'));
 
 /// Le tessere del passo Modifica che si vedono ora (quelle dell'elemento o quelle del gruppo aperto), anche le
@@ -86,6 +89,11 @@ Future<void> toccaVoceBarra(
   var w = _tessera(tester, voce);
   if (w != null) return tocca(w);
   await categorieBarra(tester);
+  if (voce == 'Elimina') {
+    await tester.tap(_cestino);
+    await (settle ? tester.pumpAndSettle() : tester.pump());
+    return;
+  }
   w = _tessera(tester, voce);
   if (w != null) return tocca(w);
   final gruppi = [
@@ -104,7 +112,7 @@ Future<void> toccaVoceBarra(
 /// Tutti i nomi raggiungibili dal passo Modifica (le tessere dell'elemento e quelle dei gruppi).
 Future<Set<String>> vociBarra(WidgetTester tester) async {
   await categorieBarra(tester);
-  final voci = <String>{};
+  final voci = <String>{if (_cestino.evaluate().isNotEmpty) 'Elimina'};
   final gruppi = <String>[];
   for (final w in _tessere(tester)) {
     if (_chiave(w).startsWith('cat-')) {

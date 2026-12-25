@@ -160,6 +160,7 @@ enum MessaggioEditor {
   incollati,
   nienteDaIncollare,
   fotoSpostate,
+  fotoScambiate,
   selezionaPiu,
   sfondoSenzaFoto,
   inArrivo,
@@ -211,10 +212,19 @@ class Avviso {
       messaggio == MessaggioEditor.mandatoDietro ||
       messaggio == MessaggioEditor.tagliati ||
       messaggio == MessaggioEditor.incollati ||
-      messaggio == MessaggioEditor.fotoSpostate;
+      messaggio == MessaggioEditor.fotoSpostate ||
+      messaggio == MessaggioEditor.fotoScambiate;
 
   /// Dopo l'avviso si può rimettere la modifica appena scartata con «Ripristina».
   bool get ripristinabile => messaggio == MessaggioEditor.modificaScartata;
+}
+
+/// «Scambia» in corso: si aspetta il tocco sulla prima foto ([prima] null) o su quella con cui scambiarla.
+class AttesaScambio {
+  const AttesaScambio([this.prima]);
+
+  /// `uid` della prima foto.
+  final int? prima;
 }
 
 class StatoEditor {
@@ -234,6 +244,7 @@ class StatoEditor {
     this.mostraGuide = true,
     this.aggancioAttivo = true,
     this.selezionePiu = false,
+    this.scambio,
     this.videoInRiproduzione = const {},
     this.passo = PassoEditor.impagina,
     this.schedaRichiesta,
@@ -277,6 +288,9 @@ class StatoEditor {
   /// Modalità «Seleziona più»: ogni tocco su un elemento lo aggiunge alla selezione o lo toglie.
   final bool selezionePiu;
 
+  /// «Scambia» in corso: i tocchi sulla tela scelgono le foto da scambiare. Null = no.
+  final AttesaScambio? scambio;
+
   /// Video (`uid`) che si stanno riproducendo sulla tela, senza audio e a ripetizione: una preferenza di vista,
   /// non entra in Annulla né nel progetto.
   final Set<int> videoInRiproduzione;
@@ -294,6 +308,10 @@ class StatoEditor {
 
   /// Ciò che si vede: la bozza se c'è, altrimenti l'ultimo passo.
   Snapshot get snapshot => bozza ?? cronologia.current;
+
+  /// Ci sono almeno due foto (o video) fuori dalle pagine bloccate: «Scambia» ha senso.
+  bool get puoScambiare =>
+      snapshot.items.where((p) => !p.pageLocked).length >= 2;
 
   bool get puoAnnullare => bozza == null && cronologia.canUndo;
   bool get puoRipetere => bozza == null && cronologia.canRedo;
@@ -318,6 +336,7 @@ class StatoEditor {
     bool? mostraGuide,
     bool? aggancioAttivo,
     bool? selezionePiu,
+    AttesaScambio? Function()? scambio,
     Set<int>? videoInRiproduzione,
     PassoEditor? passo,
     String? Function()? schedaRichiesta,
@@ -338,6 +357,7 @@ class StatoEditor {
     mostraGuide: mostraGuide ?? this.mostraGuide,
     aggancioAttivo: aggancioAttivo ?? this.aggancioAttivo,
     selezionePiu: selezionePiu ?? this.selezionePiu,
+    scambio: scambio != null ? scambio() : this.scambio,
     videoInRiproduzione: videoInRiproduzione ?? this.videoInRiproduzione,
     passo: passo ?? this.passo,
     schedaRichiesta: schedaRichiesta != null
@@ -440,12 +460,16 @@ class ControlloEditor extends Notifier<StatoEditor> {
   /// Apre il passo [p] (le schede in cima all'editor). Con uno strumento aperto no: prima si chiude con ✕ o ✓.
   void vaiAlPasso(PassoEditor p) {
     if (state.strumento != Strumento.nessuno || p == state.passo) return;
-    state = state.copia(passo: p);
+    state = state.copia(passo: p, scambio: () => null);
   }
 
   /// Tocco sulla scheda del passo [p]: come [vaiAlPasso], ma toccare di nuovo «03 Modifica» con un elemento
   /// selezionato toglie la selezione (tornano le tessere per aggiungere).
   void toccaPasso(PassoEditor p) {
+    if (state.scambio != null) {
+      annullaScambio();
+      if (p == state.passo) return;
+    }
     if (state.strumento == Strumento.nessuno &&
         p == state.passo &&
         p == PassoEditor.modifica) {
@@ -526,6 +550,7 @@ class ControlloEditor extends Notifier<StatoEditor> {
       strumento: s,
       bozza: () => null,
       contagocce: false,
+      scambio: () => null,
       videoInRiproduzione: gira,
       schedaRichiesta: () => scheda,
     );
@@ -670,6 +695,7 @@ class ControlloEditor extends Notifier<StatoEditor> {
       cronologia: c.history,
       bozza: () => null,
       selezione: sel,
+      scambio: () => null,
       pagina: pagina,
       avviso: avviso,
       videoInRiproduzione: _videoPresenti(snap),
@@ -705,6 +731,7 @@ class ControlloEditor extends Notifier<StatoEditor> {
     state = state.copia(
       cronologia: h,
       bozza: () => null,
+      scambio: () => null,
       selezione: {
         for (final r in state.selezione)
           if (elementoDi(h.current, r) != null) r,
@@ -1187,7 +1214,10 @@ class ControlloEditor extends Notifier<StatoEditor> {
       deletePage(state.snapshot, p, _s.ctx),
       messaggio: MessaggioEditor.paginaEliminata,
       n: p + 1,
-      vaiA: math.min(p, state.snapshot.canvas.numFrames - 2),
+      // Eliminando un'altra pagina si resta su quella in vista
+      vaiA: p < state.pagina
+          ? state.pagina - 1
+          : math.min(state.pagina, state.snapshot.canvas.numFrames - 2),
     );
   }
 
@@ -1204,7 +1234,7 @@ class ControlloEditor extends Notifier<StatoEditor> {
       reorderPages(state.snapshot, ordine, _s.ctx),
       messaggio: MessaggioEditor.paginaSpostata,
       n: nuova + 1,
-      vaiA: nuova,
+      vaiA: ordine.indexOf(state.pagina),
     );
   }
 
@@ -1358,7 +1388,57 @@ class ControlloEditor extends Notifier<StatoEditor> {
       avvisaNotice(const [Notice(NoticeKind.swapNeedsTwo)]);
       return;
     }
-    applica(swapPhotos(state.snapshot, uids[0], uids[1], _s.ctx));
+    _scambia(uids[0], uids[1]);
+  }
+
+  void _scambia(int a, int b) {
+    final r = swapPhotos(state.snapshot, a, b, _s.ctx);
+    if (!r.applied) {
+      avvisaNotice(r.notices);
+      return;
+    }
+    _commit(
+      r.snapshot,
+      notice: r.notices,
+      messaggio: MessaggioEditor.fotoScambiate,
+    );
+  }
+
+  /// «Scambia» senza aver già scelto due foto: si toccano sulla pagina, una dopo l'altra. Con [prima] (la foto
+  /// selezionata) manca solo l'altra.
+  void iniziaScambio([int? prima]) {
+    if (state.strumento != Strumento.nessuno) return;
+    if (!state.puoScambiare) {
+      avvisaNotice(const [Notice(NoticeKind.swapNeedsTwo)]);
+      return;
+    }
+    state = state.copia(
+      scambio: () => AttesaScambio(prima),
+      selezionePiu: false,
+    );
+  }
+
+  void annullaScambio() => state = state.copia(scambio: () => null);
+
+  /// Tocco sulla foto [foto] mentre si scambia: è la prima (di nuovo la stessa la toglie) o quella con cui scambiarla.
+  void toccaPerScambio(PhotoItem foto) {
+    final attesa = state.scambio;
+    if (attesa == null) return;
+    if (foto.pageLocked) {
+      final pagina = Scene(state.snapshot, _s.ctx).photoPage(foto);
+      avvisaNotice([
+        Notice(NoticeKind.pageLocked, [pagina + 1]),
+      ]);
+      return;
+    }
+    final prima = attesa.prima;
+    if (prima == null) {
+      state = state.copia(scambio: () => AttesaScambio(foto.uid));
+    } else if (prima == foto.uid) {
+      state = state.copia(scambio: () => const AttesaScambio());
+    } else {
+      _scambia(prima, foto.uid);
+    }
   }
 
   /// «Sposta in pagina N»: le foto selezionate passano a quella pagina (`_move_photos_to_page`).

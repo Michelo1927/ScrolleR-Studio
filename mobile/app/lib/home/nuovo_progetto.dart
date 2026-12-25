@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:scrl_engine/scrl_engine.dart' hide Rect;
 
+import '../editor/widget_comuni.dart';
 import '../l10n/app_localizations.dart';
 import '../project/crea_progetto.dart';
 import '../project/provider.dart';
@@ -39,12 +40,12 @@ String nomeFormato(Testi t, int i) => switch (i) {
 }
 
 /// Ordine in cui si mostrano i formati di `aspectRatios` (Pagine → Formato): prima i più usati su Instagram
-/// (4:5, 9:16, 3:4), poi gli altri, «Personalizzato» per ultimo.
-const List<int> ordineFormati = [2, 4, 0, 3, 1, 5, 6, 7, 8];
+/// (3:4 per i post, 9:16, 4:5), poi gli altri, «Personalizzato» per ultimo.
+const List<int> ordineFormati = [0, 4, 2, 3, 1, 5, 6, 7, 8];
 
-/// Formati del gruppo «Carosello o foto» di Nuovo progetto, a righe di tre: in cima i post (4:5, 3:4) e il quadrato.
+/// Formati del gruppo «Carosello o foto» di Nuovo progetto, a righe di tre: in cima i post nel feed (3:4), poi 4:5 e il quadrato.
 const List<List<int>> _righeCarosello = [
-  [2, 0, 3],
+  [0, 2, 3],
   [4, 1, 5],
   [6, 7, 8],
 ];
@@ -137,9 +138,10 @@ class _NuovoProgettoPageState extends ConsumerState<NuovoProgettoPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded),
-            onPressed: _indietro,
+          leading: PulsanteIcona(
+            icona: Icons.arrow_back_rounded,
+            etichetta: t.indietro,
+            onTap: _indietro,
           ),
           title: Text(_passo == 0 ? t.passoFormato : t.passoFoto),
         ),
@@ -202,7 +204,6 @@ class _NuovoProgettoPageState extends ConsumerState<NuovoProgettoPage> {
                         'carousel',
                         i,
                         uso: switch (i) {
-                          2 => t.usoFormato45,
                           0 => t.usoFormato34,
                           4 => t.usoFormato916,
                           _ => null,

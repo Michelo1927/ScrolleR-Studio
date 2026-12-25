@@ -298,13 +298,16 @@ class TesseraScelta extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Expanded(child: Center(child: disegno)),
-              Text(
-                etichetta,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: TestoScrl.piccolo,
-                  color: ColoriScrl.testo,
+              // Come in [VoceBarra]: si rimpicciolisce, mai tagliata con i puntini
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  etichetta,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: TestoScrl.piccolo,
+                    color: ColoriScrl.testo,
+                  ),
                 ),
               ),
             ],

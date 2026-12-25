@@ -394,7 +394,7 @@ abstract class Testi {
   /// Formato della pagina n. 0 (come ASPECT_RATIOS del desktop)
   ///
   /// In it, this message translates to:
-  /// **'3:4 verticale'**
+  /// **'3:4 Instagram'**
   String get formato0;
 
   /// Formato della pagina n. 1 (come ASPECT_RATIOS del desktop)
@@ -406,7 +406,7 @@ abstract class Testi {
   /// Formato della pagina n. 2 (come ASPECT_RATIOS del desktop)
   ///
   /// In it, this message translates to:
-  /// **'4:5 Instagram'**
+  /// **'4:5 ritratto'**
   String get formato2;
 
   /// Formato della pagina n. 3 (come ASPECT_RATIOS del desktop)
@@ -574,7 +574,7 @@ abstract class Testi {
   /// Griglia di tutte le pagine
   ///
   /// In it, this message translates to:
-  /// **'Panoramica'**
+  /// **'Riordina pagine'**
   String get panoramica;
 
   /// Voce della barra inferiore: libreria
@@ -2431,6 +2431,54 @@ abstract class Testi {
   /// **'Scambia'**
   String get strScambia;
 
+  /// Voce del menu di una foto: poi si tocca l'altra
+  ///
+  /// In it, this message translates to:
+  /// **'Scambia con un\'altra foto'**
+  String get scambiaConAltra;
+
+  /// Aiuto di Scambia: nessuna foto ancora scelta
+  ///
+  /// In it, this message translates to:
+  /// **'Tocca la prima foto'**
+  String get scambiaAiutoPrima;
+
+  /// Aiuto di Scambia: la prima foto è scelta
+  ///
+  /// In it, this message translates to:
+  /// **'Ora tocca la foto con cui scambiarla'**
+  String get scambiaAiutoAltra;
+
+  /// Aiuto di Scambia con più pagine
+  ///
+  /// In it, this message translates to:
+  /// **'Va bene anche una foto di un\'altra pagina'**
+  String get scambiaAiutoPagine;
+
+  /// Etichetta di ✕ mentre si scambia (la freccia in alto è già «Annulla»)
+  ///
+  /// In it, this message translates to:
+  /// **'Annulla scambio'**
+  String get scambiaAnnulla;
+
+  /// Messaggio dopo Scambia
+  ///
+  /// In it, this message translates to:
+  /// **'Foto scambiate'**
+  String get avvisoFotoScambiate;
+
+  /// Incolla nella pagina in vista
+  ///
+  /// In it, this message translates to:
+  /// **'Incolla'**
+  String get azIncolla;
+
+  /// Aiuto di Seleziona più con qualcosa di già scelto
+  ///
+  /// In it, this message translates to:
+  /// **'Tocca gli altri'**
+  String get selezionaPiuAltri;
+
   /// Blocca posizione e dimensioni
   ///
   /// In it, this message translates to:
@@ -2635,29 +2683,29 @@ abstract class Testi {
   /// **'Pagina {n}'**
   String menuPaginaNumero(int n);
 
-  /// Panoramica: come si usa
+  /// Riordina pagine: come si usa
   ///
   /// In it, this message translates to:
-  /// **'Tocca per andare alla pagina · trascina per riordinare · tieni premuto per le azioni · + aggiunge una pagina'**
+  /// **'Tocca una pagina per aprirla. Tieni premuto e trascina per spostarla.'**
   String get panoramicaAiuto;
 
-  /// Panoramica: etichetta di una pagina
+  /// Riordina pagine: come si usa, con una pagina sola
   ///
   /// In it, this message translates to:
-  /// **'Pagina {n}, trascina per spostarla'**
-  String panoramicaPagina(int n);
+  /// **'Tocca la pagina per aprirla.'**
+  String get panoramicaAiutoUna;
 
-  /// «+» accanto al numero nella Panoramica (per i lettori di schermo)
+  /// Riordina pagine: aggiunta all'aiuto quando ci sono pagine «a cavallo»
   ///
   /// In it, this message translates to:
-  /// **'Aggiungi una pagina dopo la {n}'**
-  String panoramicaAggiungiDopo(int n);
+  /// **'Quelle con la catenella sono unite e si spostano insieme.'**
+  String get panoramicaAiutoUnite;
 
-  /// «+» prima della prima pagina nella Panoramica (per i lettori di schermo)
+  /// Riordina pagine: «⋯» sotto una pagina (per i lettori di schermo)
   ///
   /// In it, this message translates to:
-  /// **'Aggiungi una pagina all\'inizio'**
-  String get panoramicaAggiungiInizio;
+  /// **'Azioni della pagina {n}'**
+  String panoramicaAzioni(int n);
 
   /// Anteprima: pulsante di chiusura
   ///
@@ -3904,7 +3952,7 @@ abstract class Testi {
   /// Primo avvio: secondo suggerimento
   ///
   /// In it, this message translates to:
-  /// **'Tieni premuto su un elemento per copiarlo, bloccarlo o eliminarlo'**
+  /// **'Tieni premuto su un elemento per copiarlo, bloccarlo o portarlo davanti'**
   String get suggerimentoPremuto;
 
   /// Primo avvio: terzo suggerimento
@@ -4024,7 +4072,7 @@ abstract class Testi {
   /// Gruppo della schermata Gesti
   ///
   /// In it, this message translates to:
-  /// **'Pagine e Panoramica'**
+  /// **'Pagine'**
   String get gestiNellePagine;
 
   /// Gesto
@@ -4060,7 +4108,7 @@ abstract class Testi {
   /// Descrizione del gesto
   ///
   /// In it, this message translates to:
-  /// **'Copia, taglia, duplica, blocca, porta davanti o dietro, sposta in un\'altra pagina, elimina.'**
+  /// **'Copia, taglia, duplica, scambia, blocca, porta davanti o dietro, sposta in un\'altra pagina, elimina.'**
   String get gestoPremutoDesc;
 
   /// Gesto
@@ -4186,13 +4234,13 @@ abstract class Testi {
   /// Gesto
   ///
   /// In it, this message translates to:
-  /// **'Panoramica: tocca, trascina, tieni premuto'**
+  /// **'Riordina pagine: tieni premuto e trascina'**
   String get gestoPanoramica;
 
   /// Descrizione del gesto
   ///
   /// In it, this message translates to:
-  /// **'Tocca per andare alla pagina, trascina per riordinare, tieni premuto per le azioni.'**
+  /// **'Tocca una pagina per aprirla, tieni premuto e trascina per spostarla. I tre puntini sotto ogni pagina aprono le azioni.'**
   String get gestoPanoramicaDesc;
 
   /// Gesto
@@ -4399,12 +4447,6 @@ abstract class Testi {
   /// **'Video'**
   String get catVideo;
 
-  /// Uso del formato 4:5
-  ///
-  /// In it, this message translates to:
-  /// **'Post nel feed'**
-  String get usoFormato45;
-
   /// Uso del formato 9:16
   ///
   /// In it, this message translates to:
@@ -4414,7 +4456,7 @@ abstract class Testi {
   /// Uso del formato 3:4
   ///
   /// In it, this message translates to:
-  /// **'Griglia del profilo'**
+  /// **'Post nel feed'**
   String get usoFormato34;
 
   /// Pulsante sulla tela e nell'Anteprima: toglie lo zoom e rimette la pagina al centro
@@ -4990,7 +5032,7 @@ abstract class Testi {
   /// Editor: riga d'aiuto del passo Modifica senza selezione
   ///
   /// In it, this message translates to:
-  /// **'Tocca un elemento sulla pagina per vederne gli strumenti, oppure aggiungine uno.'**
+  /// **'Tocca un elemento o aggiungine uno'**
   String get passoAiutoModifica;
 
   /// Editor: etichetta per i lettori di schermo di una scheda dei passi

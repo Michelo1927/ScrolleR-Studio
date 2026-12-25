@@ -76,6 +76,7 @@ String testoAvviso(Testi t, Avviso a) {
     MessaggioEditor.incollati => t.avvisoIncollati(a.n),
     MessaggioEditor.nienteDaIncollare => t.avvisoNienteDaIncollare,
     MessaggioEditor.fotoSpostate => t.avvisoFotoSpostate(a.n),
+    MessaggioEditor.fotoScambiate => t.avvisoFotoScambiate,
     MessaggioEditor.selezionaPiu => t.selezionaPiuAiuto,
     MessaggioEditor.sfondoSenzaFoto => t.sfSenzaFoto,
     MessaggioEditor.inArrivo => t.inArrivo,

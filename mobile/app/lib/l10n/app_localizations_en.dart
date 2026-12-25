@@ -200,13 +200,13 @@ class TestiEn extends Testi {
   }
 
   @override
-  String get formato0 => '3:4 portrait';
+  String get formato0 => '3:4 Instagram';
 
   @override
   String get formato1 => '4:3 landscape';
 
   @override
-  String get formato2 => '4:5 Instagram';
+  String get formato2 => '4:5 portrait';
 
   @override
   String get formato3 => '1:1 square';
@@ -319,7 +319,7 @@ class TestiEn extends Testi {
   }
 
   @override
-  String get panoramica => 'Overview';
+  String get panoramica => 'Reorder pages';
 
   @override
   String get barraFoto => 'Photos';
@@ -1367,6 +1367,30 @@ class TestiEn extends Testi {
   String get strScambia => 'Swap';
 
   @override
+  String get scambiaConAltra => 'Swap with another photo';
+
+  @override
+  String get scambiaAiutoPrima => 'Tap the first photo';
+
+  @override
+  String get scambiaAiutoAltra => 'Now tap the photo to swap it with';
+
+  @override
+  String get scambiaAiutoPagine => 'It can be on another page too';
+
+  @override
+  String get scambiaAnnulla => 'Cancel swap';
+
+  @override
+  String get avvisoFotoScambiate => 'Photos swapped';
+
+  @override
+  String get azIncolla => 'Paste';
+
+  @override
+  String get selezionaPiuAltri => 'Tap the others';
+
+  @override
   String get strBlocca => 'Lock';
 
   @override
@@ -1474,20 +1498,19 @@ class TestiEn extends Testi {
 
   @override
   String get panoramicaAiuto =>
-      'Tap to open a page · drag to reorder · hold for actions · + adds a page';
+      'Tap a page to open it. Hold and drag to move it.';
 
   @override
-  String panoramicaPagina(int n) {
-    return 'Page $n, drag to move it';
+  String get panoramicaAiutoUna => 'Tap the page to open it.';
+
+  @override
+  String get panoramicaAiutoUnite =>
+      'Pages with a chain are joined and move together.';
+
+  @override
+  String panoramicaAzioni(int n) {
+    return 'Actions for page $n';
   }
-
-  @override
-  String panoramicaAggiungiDopo(int n) {
-    return 'Add a page after page $n';
-  }
-
-  @override
-  String get panoramicaAggiungiInizio => 'Add a page at the start';
 
   @override
   String get anteprimaChiudi => 'Close the preview';
@@ -2467,7 +2490,7 @@ class TestiEn extends Testi {
 
   @override
   String get suggerimentoPremuto =>
-      'Press and hold an item to copy, lock or delete it';
+      'Press and hold an item to copy it, lock it or bring it forward';
 
   @override
   String get suggerimentoScorri => 'Swipe sideways to change page';
@@ -2531,7 +2554,7 @@ class TestiEn extends Testi {
   String get gestiNeiPannelli => 'In panels and bars';
 
   @override
-  String get gestiNellePagine => 'Pages and Overview';
+  String get gestiNellePagine => 'Pages';
 
   @override
   String get gestoTocca => 'Tap';
@@ -2551,7 +2574,7 @@ class TestiEn extends Testi {
 
   @override
   String get gestoPremutoDesc =>
-      'Copy, cut, duplicate, lock, bring forward or send back, move to another page, delete.';
+      'Copy, cut, duplicate, swap, lock, bring forward or send back, move to another page, delete.';
 
   @override
   String get gestoPremutoVuoto => 'Press and hold the empty area';
@@ -2619,11 +2642,11 @@ class TestiEn extends Testi {
   String get gestoAnnullaLungoDesc => 'Opens the History.';
 
   @override
-  String get gestoPanoramica => 'Overview: tap, drag, press and hold';
+  String get gestoPanoramica => 'Reorder pages: press, hold and drag';
 
   @override
   String get gestoPanoramicaDesc =>
-      'Tap to go to the page, drag to reorder, press and hold for the actions.';
+      'Tap a page to open it, press and hold then drag to move it. The three dots under each page open its actions.';
 
   @override
   String get gestoPuntini => 'Page dots';
@@ -2746,13 +2769,10 @@ class TestiEn extends Testi {
   String get catVideo => 'Video';
 
   @override
-  String get usoFormato45 => 'Feed post';
-
-  @override
   String get usoFormato916 => 'Stories';
 
   @override
-  String get usoFormato34 => 'Profile grid';
+  String get usoFormato34 => 'Feed post';
 
   @override
   String get vistaCentra => 'Center the page';
@@ -3079,8 +3099,7 @@ class TestiEn extends Testi {
   String get passoNomeEsporta => 'Export';
 
   @override
-  String get passoAiutoModifica =>
-      'Tap an element on the page to see its tools, or add a new one.';
+  String get passoAiutoModifica => 'Tap an element or add a new one';
 
   @override
   String passoSemantica(int n, String nome) {

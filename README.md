@@ -116,6 +116,8 @@ ScrolleR Studio Mobile is the phone version, built with Flutter in [`mobile/`](m
 (**Share project** on the phone writes a `.zip` the desktop opens; the desktop's "Collect project" zip opens on the phone).
 
 - One page at a time, tools that rise from the bottom; photos from the gallery are linked, never copied or deleted.
+- Common commands have their own button (swap two photos in two taps, delete, select more, paste, history); press and hold
+  is only a shortcut. **Reorder pages** shows every page in a grid: hold and drag to move one.
 - Layouts, photo tools, texts and shapes, videos, page and carousel actions, export to PNG / JPG / MP4: the same
   results as the desktop app.
 - Shape cut-out on the phone too: in **Crop → Shape** you draw around the subject with your finger (a magnifier shows

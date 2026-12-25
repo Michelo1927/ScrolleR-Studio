@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:scrl_engine/scrl_engine.dart' hide Rect;
 import 'package:scrollr_studio/editor/editor_page.dart';
 import 'package:scrollr_studio/editor/geometria_tela.dart';
+import 'package:scrollr_studio/editor/pagina_panoramica.dart';
 import 'package:scrollr_studio/editor/sessione.dart';
 import 'package:scrollr_studio/editor/stato.dart';
 import 'package:scrollr_studio/editor/tela.dart';
@@ -240,59 +241,144 @@ void main() {
       expect(b.passi, passi);
     });
 
-    testWidgets(
-      'Panoramica: tocco = vai, trascinamento = riordina (gruppi uniti)',
-      (tester) async {
-        final b = _Banco(tester);
-        await b.apri(foto: 8, pagine: 4);
-        b.controllo.unisciPagina(1); // Pagine 2-3 «a cavallo»
-        await tester.pumpAndSettle();
-        final ultimaFoto = b.snapshot.items.last.uid;
-        await _tocca(tester, find.byIcon(Icons.grid_view_rounded));
-        expect(_chiave('pagina-0'), findsOneWidget);
-        expect(_chiave('pagina-3'), findsOneWidget);
+    testWidgets('Riordina pagine: tieni premuto e trascina, anche in giù', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 8, pagine: 4);
+      b.controllo.unisciPagina(1); // Pagine 2-3 «a cavallo»
+      await tester.pumpAndSettle();
+      final ultimaFoto = b.snapshot.items.last.uid;
+      await _tocca(tester, find.byIcon(Icons.grid_view_rounded));
+      final passi = b.passi;
+      Offset centro(int k) => tester.getCenter(_chiave('pagina-$k'));
 
-        // Si trascina la pagina 1 sul gruppo di fondo: finisce dopo la pagina 4
-        final da = tester.getCenter(_chiave('pagina-0'));
-        final a = tester.getCenter(_chiave('pagina-3'));
-        final g = await tester.startGesture(da);
-        await g.moveBy(const Offset(30, 0));
-        await tester.pump();
-        await g.moveTo(a);
-        await tester.pump();
-        await g.up();
-        await tester.pumpAndSettle();
-        // Il gruppo 2-3 è ora in testa e resta unito
-        expect(b.tela.joined(0), isTrue);
-        expect(b.tela.joined(1), isFalse);
-        expect(b.tela.joined(2), isFalse);
-        expect(find.text('Pagine riordinate'), findsOneWidget);
-        // Le foto sono andate con le loro pagine (la foto che stava in fondo ora è a metà)
-        final f = b.foto(ultimaFoto);
-        expect((f.x / b.tela.frameW).floor(), lessThan(3));
+      // La pagina 1 va in fondo, che è nella riga sotto: il gruppo 2-3 le fa posto restando unito
+      final g = await tester.startGesture(centro(0));
+      await tester.pump(const Duration(milliseconds: 350));
+      await g.moveTo(centro(3));
+      await tester.pumpAndSettle();
+      expect(_chiave('posto-0'), findsOneWidget, reason: 'si vede dove va');
+      expect(b.passi, passi, reason: 'finché si trascina non cambia niente');
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(b.tela.joined(0), isTrue);
+      expect(b.tela.joined(1), isFalse);
+      expect(b.tela.joined(2), isFalse);
+      expect(b.passi, passi + 1);
+      expect(find.text('Pagine riordinate'), findsOneWidget);
+      // Le foto sono andate con le loro pagine (la foto che stava in fondo ora è a metà)
+      final f = b.foto(ultimaFoto);
+      expect((f.x / b.tela.frameW).floor(), 2);
+      expect(b.stato.pagina, 3, reason: 'la vista segue la pagina spostata');
 
-        // Tocco su una pagina = vai a quella pagina e chiude la Panoramica
-        await _tocca(tester, _chiave('pagina-2'));
-        expect(b.stato.pagina, 2);
-        expect(_chiave('pagina-2'), findsNothing);
-      },
-    );
+      // Tocco su una pagina = vai a quella pagina e chiude
+      await _tocca(tester, _chiave('pagina-2'));
+      expect(b.stato.pagina, 2);
+      expect(_chiave('pagina-2'), findsNothing);
+    });
 
-    testWidgets('Panoramica: pressione lunga = azioni della pagina', (
+    testWidgets('Riordina pagine: rimessa al suo posto non è un passo', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 6, pagine: 3);
+      await _tocca(tester, find.byIcon(Icons.grid_view_rounded));
+      final passi = b.passi;
+      final da = tester.getCenter(_chiave('pagina-0'));
+      final g = await tester.startGesture(da);
+      await tester.pump(const Duration(milliseconds: 350));
+      await g.moveTo(tester.getCenter(_chiave('pagina-2')));
+      await tester.pumpAndSettle();
+      await g.moveTo(da);
+      await tester.pumpAndSettle();
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(b.passi, passi);
+      expect(tester.getCenter(_chiave('pagina-0')), da);
+      expect(find.text('Elimina'), findsNothing, reason: 'niente menu');
+    });
+
+    testWidgets('Riordina pagine: un secondo dito non disturba', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 6, pagine: 3);
+      await _tocca(tester, find.byIcon(Icons.grid_view_rounded));
+      final g = await tester.startGesture(
+        tester.getCenter(_chiave('pagina-0')),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await g.moveTo(tester.getCenter(_chiave('pagina-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(_chiave('pagina-1'), pointer: 9);
+      await tester.pumpAndSettle();
+      expect(_chiave('posto-0'), findsOneWidget, reason: 'resta presa');
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(b.stato.pagina, 2);
+      expect(find.text('Pagine riordinate'), findsOneWidget);
+    });
+
+    testWidgets('Riordina pagine: con tante pagine scorre al bordo', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(pagine: 20);
+      await _tocca(tester, find.byIcon(Icons.grid_view_rounded));
+      final fondo = tester.getBottomLeft(find.byType(PaginaPanoramica)).dy;
+      final g = await tester.startGesture(
+        tester.getCenter(_chiave('pagina-0')),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await g.moveTo(Offset(700, fondo - 10));
+      for (var i = 0; i < 300; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(b.stato.pagina, 19);
+    });
+
+    test('Riordina pagine: il posto più vicino, i gruppi restano uniti', () {
+      const gruppi = [(0, 0), (1, 2), (3, 3)];
+      expect(gruppiConSposta(gruppi, (0, 0), 0), gruppi);
+      expect(gruppiConSposta(gruppi, (0, 0), 1), gruppi, reason: 'a parità');
+      expect(gruppiConSposta(gruppi, (0, 0), 2), [(1, 2), (0, 0), (3, 3)]);
+      expect(gruppiConSposta(gruppi, (0, 0), 3), [(1, 2), (3, 3), (0, 0)]);
+      expect(gruppiConSposta(gruppi, (1, 2), 0), [(1, 2), (0, 0), (3, 3)]);
+      expect(gruppiConSposta(gruppi, (1, 2), 3), [(0, 0), (3, 3), (1, 2)]);
+    });
+
+    testWidgets('Riordina pagine: «⋯» o tenere premuto = azioni', (
       tester,
     ) async {
       final b = _Banco(tester);
       await b.apri(foto: 4, pagine: 3);
       await _tocca(tester, find.byIcon(Icons.grid_view_rounded));
-      await tester.longPress(_chiave('pagina-1'));
-      await tester.pumpAndSettle();
-      expect(_chiave('panoramica-azione-duplica'), findsOneWidget);
+      await _tocca(tester, _chiave('panoramica-azioni-1'));
       await _tocca(tester, _chiave('panoramica-azione-duplica'));
       expect(b.tela.numFrames, 4);
       expect(
         find.text('Pagina duplicata: la copia è la pagina 3'),
         findsOneWidget,
       );
+      // Eliminando o spostando un'altra pagina si resta su quella in vista
+      expect(b.stato.pagina, 2);
+      await tester.longPress(_chiave('pagina-0'));
+      await tester.pumpAndSettle();
+      await _tocca(tester, _chiave('panoramica-azione-elimina'));
+      expect(b.tela.numFrames, 3);
+      expect(b.stato.pagina, 1);
+      await _tocca(tester, _chiave('panoramica-azioni-0'));
+      await _tocca(tester, _chiave('panoramica-azione-avanti'));
+      expect(b.stato.pagina, 0);
+      // Annulla e Ripeti restano in alto anche quando il messaggio se ne va
+      final passo = b.stato.cronologia.index;
+      await _tocca(tester, _chiave('panoramica-annulla'));
+      expect(b.stato.cronologia.index, passo - 1);
+      await _tocca(tester, _chiave('panoramica-ripeti'));
+      expect(b.stato.cronologia.index, passo);
     });
 
     testWidgets('Anteprima: schermo intero, si scorre di pagina in pagina', (
@@ -373,10 +459,8 @@ void main() {
     );
   });
 
-  group('Panoramica «+»', () {
-    testWidgets('aggiunge una pagina vuota dopo quella scelta o in testa', (
-      tester,
-    ) async {
+  group('Riordina pagine «+»', () {
+    testWidgets('in fondo con la tessera, altrove con «⋯»', (tester) async {
       final b = _Banco(tester);
       await b.apri(foto: 6, pagine: 3);
       final passi = b.passi;
@@ -386,13 +470,14 @@ void main() {
       };
       expect(pagineConFoto(), {0, 1, 2});
       await _tocca(tester, find.byIcon(Icons.grid_view_rounded));
-      await _tocca(tester, _chiave('panoramica-aggiungi-0'));
+      await _tocca(tester, _chiave('panoramica-aggiungi'));
       expect(b.tela.numFrames, 4);
-      expect(pagineConFoto(), {0, 2, 3}, reason: 'la pagina 2 nuova è vuota');
+      expect(pagineConFoto(), {0, 1, 2}, reason: 'la pagina 4 nuova è vuota');
       expect(b.passi, passi + 1);
-      await _tocca(tester, _chiave('panoramica-aggiungi-inizio'));
+      await _tocca(tester, _chiave('panoramica-azioni-0'));
+      await _tocca(tester, _chiave('panoramica-azione-prima'));
       expect(b.tela.numFrames, 5);
-      expect(pagineConFoto(), {1, 3, 4});
+      expect(pagineConFoto(), {1, 2, 3});
       expect(b.passi, passi + 2);
       b.controllo.annulla();
       b.controllo.annulla();
@@ -516,6 +601,65 @@ void main() {
       expect(b.tela.swipePos, 'cr');
       await _tocca(tester, find.byIcon(Icons.check_rounded));
       expect(b.stato.cronologia.labels.last.kind, ChangeKind.swipeHint);
+    });
+
+    testWidgets('Numeri e «scorri» si accendono scegliendo qualcosa', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 4, pagine: 3);
+      await _passoImpagina(tester);
+      await _tocca(tester, _chiave('stile-numeri'));
+      expect(b.tela.pageNumbers, isFalse);
+      // Da spenti nessuna tessera sembra già scelta
+      bool scelta(String k) => tester.widget<TesseraScelta>(_chiave(k)).scelta;
+      expect(scelta('tessera-slash'), isFalse);
+      await _tocca(tester, _chiave('tessera-of'));
+      expect(scelta('tessera-of'), isTrue);
+      expect(b.tela.pageNumbers, isTrue);
+      expect(b.tela.pageNumberFormat, 'of');
+      // Si spengono sempre dall'interruttore
+      await _tocca(tester, _chiave('numeri-acceso'));
+      expect(b.tela.pageNumbers, isFalse);
+      await _tocca(tester, find.text('Posizione'));
+      await _tocca(tester, _chiave('tessera-tr'));
+      expect(b.tela.pageNumbers, isTrue);
+      await _tocca(tester, find.byIcon(Icons.check_rounded));
+
+      await _tocca(tester, _chiave('stile-scorri'));
+      expect(b.tela.swipeHint, isFalse);
+      // Cancellare il testo non accende niente
+      await tester.enterText(_chiave('scorri-testo'), '');
+      await tester.pump();
+      expect(b.tela.swipeHint, isFalse);
+      await tester.enterText(_chiave('scorri-testo'), 'Avanti');
+      await tester.pump();
+      expect(b.tela.swipeHint, isTrue);
+      await _tocca(tester, find.byIcon(Icons.check_rounded));
+    });
+
+    testWidgets('Testo grande: le schede dei passi restano uguali', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      final s = await b.creaSessione();
+      tester.view.physicalSize = const Size(360 * 2, 740 * 2);
+      tester.view.devicePixelRatio = 2;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await b.mostra(s);
+      final alte = [
+        for (final n in ['FOTO', 'IMPAGINA', 'MODIFICA', 'ESPORTA'])
+          tester.getRect(find.text(n)).height,
+      ];
+      for (final a in alte) {
+        expect(a, moreOrLessEquals(alte.first, epsilon: 0.2));
+      }
+      for (var i = 1; i <= 4; i++) {
+        final scheda = tester.getSize(_chiave('passo-$i'));
+        expect(scheda.width, greaterThanOrEqualTo(48));
+      }
     });
 
     testWidgets(
@@ -774,6 +918,160 @@ void main() {
       await toccaVoceBarra(tester, 'Scambia');
       expect(b.foto(1).x, c.x);
       expect(b.foto(2).x, a.x);
+    });
+
+    testWidgets('Scambia da una foto: si tocca l\'altra sulla pagina', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 4);
+      final a = b.foto(1), c = b.foto(4);
+      await tester.tapAt(b.centroFoto(1));
+      await tester.pumpAndSettle();
+      await _tocca(tester, _chiave('voce-scambia'));
+      expect(find.text('Ora tocca la foto con cui scambiarla'), findsOneWidget);
+      // Trascinando la foto scelta non si sposta: si scorre soltanto
+      final passi = b.passi;
+      await tester.dragFrom(b.centroFoto(1), const Offset(0, 90));
+      await tester.pumpAndSettle();
+      expect(b.foto(1).y, a.y);
+      expect(b.passi, passi);
+      await tester.tapAt(b.centroFoto(4));
+      await tester.pumpAndSettle();
+      expect((b.foto(1).x, b.foto(1).y), (c.x, c.y));
+      expect((b.foto(4).x, b.foto(4).y), (a.x, a.y));
+      expect(b.passi, passi + 1);
+      expect(b.stato.scambio, isNull);
+      expect(b.stato.selezione, {rifDi(a)});
+      // Il messaggio offre «Annulla»
+      expect(find.text('Foto scambiate'), findsOneWidget);
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Annulla'));
+      await tester.pumpAndSettle();
+      expect((b.foto(1).x, b.foto(1).y), (a.x, a.y));
+    });
+
+    testWidgets('Scambia dal passo Impagina, anche tra due pagine', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 4, pagine: 2);
+      final sc = Scene(b.snapshot, b.sessione.ctx);
+      final a = sc.layoutPageMap()[0]!.first, c = sc.layoutPageMap()[1]!.first;
+      await _passoImpagina(tester);
+      await _tocca(tester, _chiave('passo-scambia'));
+      expect(find.text('Tocca la prima foto'), findsOneWidget);
+      await tester.tapAt(b.centroFoto(a.uid));
+      await tester.pumpAndSettle();
+      expect(b.stato.scambio?.prima, a.uid);
+      expect(b.stato.passo, PassoEditor.impagina);
+      b.controllo.vaiAPagina(1);
+      await tester.pumpAndSettle();
+      await tester.tapAt(b.centroFoto(c.uid, 1));
+      await tester.pumpAndSettle();
+      expect(b.foto(a.uid).x, c.x);
+      expect(b.foto(c.uid).x, a.x);
+      expect(b.stato.passo, PassoEditor.impagina);
+      expect(_chiave('passo-scambia'), findsOneWidget);
+    });
+
+    testWidgets('dopo aver cambiato pagina si tocca una foto di quella nuova', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 4, pagine: 2);
+      final c = Scene(b.snapshot, b.sessione.ctx).layoutPageMap()[1]!.first;
+      // Come toccando la miniatura nella striscia delle pagine
+      b.controllo.vaiAPagina(1);
+      await tester.pumpAndSettle();
+      await tester.tapAt(b.centroFoto(c.uid, 1));
+      await tester.pumpAndSettle();
+      expect(b.stato.selezione, {rifDi(c)});
+    });
+
+    testWidgets('Scambia su uno schermo stretto con il testo grande', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      final s = await b.creaSessione(foto: 4, pagine: 2);
+      tester.view.physicalSize = const Size(320 * 2, 640 * 2);
+      tester.view.devicePixelRatio = 2;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await b.mostra(s);
+      b.controllo.iniziaScambio(1);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('altra pagina'), findsOneWidget);
+    });
+
+    testWidgets('Scambia si lascia con ✕, «indietro» e cambiando passo', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 4);
+      final prima = b.snapshot;
+      await _passoImpagina(tester);
+      await _tocca(tester, _chiave('passo-scambia'));
+      await tester.tap(_chiave('scambio-annulla'));
+      await tester.pumpAndSettle();
+      expect(b.stato.scambio, isNull);
+      await _tocca(tester, _chiave('passo-scambia'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(b.stato.scambio, isNull);
+      expect(find.byType(TelaEditor), findsOneWidget);
+      await _tocca(tester, _chiave('passo-scambia'));
+      await tester.tap(_chiave('passo-3'));
+      await tester.pumpAndSettle();
+      expect(b.stato.scambio, isNull);
+      expect(b.stato.passo, PassoEditor.modifica);
+      expect(b.snapshot, prima);
+    });
+
+    testWidgets('Scambia: una foto di una pagina bloccata non si tocca', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 6, pagine: 2);
+      // La mappa delle pagine lascia fuori quelle bloccate: la foto si prende prima
+      final uid = Scene(
+        b.snapshot,
+        b.sessione.ctx,
+      ).layoutPageMap()[0]!.first.uid;
+      b.controllo.bloccaPagina(0);
+      await _passoImpagina(tester);
+      await _tocca(tester, _chiave('passo-scambia'));
+      await tester.tapAt(b.centroFoto(uid));
+      await tester.pumpAndSettle();
+      expect(b.stato.scambio?.prima, isNull);
+      expect(b.stato.avviso?.notice?.kind, NoticeKind.pageLocked);
+    });
+
+    testWidgets('«Seleziona più» dalle tessere, «Fatto» tiene la selezione', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri(foto: 4);
+      await tester.tapAt(b.centroFoto(1));
+      await tester.pumpAndSettle();
+      final cestino = tester.getRect(_chiave('voce-elimina'));
+      await _tocca(tester, _chiave('voce-seleziona-piu'));
+      expect(find.text('Tocca gli altri'), findsOneWidget);
+      // Il cestino resta dov'era: chi mira ad «Aggiungi» o «Fatto» non elimina per sbaglio
+      expect(tester.getRect(_chiave('voce-elimina')), cestino);
+      await tester.tapAt(b.centroFoto(2));
+      await tester.pumpAndSettle();
+      await tester.tap(_chiave('barra-fatto'));
+      await tester.pumpAndSettle();
+      expect(b.stato.selezionePiu, isFalse);
+      expect(b.stato.selezione.length, 2);
+      // Il cestino in cima le elimina tutte e due
+      await tester.tap(_chiave('voce-elimina'));
+      await tester.pumpAndSettle();
+      expect(b.snapshot.items.length, 2);
+      expect(_chiave('modifica-seleziona-piu'), findsOneWidget);
+      expect(_chiave('modifica-scambia'), findsOneWidget);
     });
   });
 

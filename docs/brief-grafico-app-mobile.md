@@ -119,7 +119,7 @@ Editor
 ## 6. Nuovo progetto (due passi)
 
 **Passo 1 — Formato** (una schermata):
-- **«I più usati»** (formati Instagram): 4:5 «Post nel feed», 9:16 «Storie e Reel», 3:4 «Griglia del profilo».
+- **«I più usati»** (formati Instagram): 3:4 «Post nel feed» (dal 2026-12-26, prima 4:5), 9:16 «Storie e Reel», 4:5.
 - **«Altri formati»**: 4:3 orizzontale, 1:1 quadrato, 16:9 panoramico, 2:3 foto verticale, 3:2 foto orizzontale,
   Personalizzato (larghezza e altezza in px, 200–6000).
 - Ogni formato è disegnato come una **sagoma proporzionata**. Aiuto: «Il formato vale per ogni pagina del carosello.»

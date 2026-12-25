@@ -1,7 +1,7 @@
 /// Menu dal basso della pressione lunga (piano §4.5).
 ///
 /// - Su un elemento: in alto Copia, Taglia, Duplica (le azioni rapide, in tre tessere); sotto, in un elenco,
-///   Porta davanti, Manda dietro, Libera/In disposizione, Sposta in pagina, Blocca, «Seleziona più»; a parte,
+///   Scambia con un'altra foto, Porta davanti, Manda dietro, Libera/In disposizione, Sposta in pagina, Blocca, «Seleziona più»; a parte,
 ///   in fondo, Elimina.
 /// - Sul vuoto: un elenco con Incolla qui, Aggiungi testo qui, Aggiungi forma qui, Seleziona tutto e le azioni
 ///   della pagina.
@@ -61,7 +61,10 @@ Future<void> _foglio(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const _Maniglia(),
-                Builder(builder: corpo),
+                // Su uno schermo basso con il testo grande l'elenco può non starci tutto: allora scorre
+                Flexible(
+                  child: SingleChildScrollView(child: Builder(builder: corpo)),
+                ),
               ],
             ),
           ),
@@ -167,6 +170,16 @@ class _MenuElementoState extends ConsumerState<_MenuElemento> {
           const SizedBox(height: MisureScrl.spazioPiccolo + 4),
         ],
         _Gruppo([
+          if (sel.length == 1 && foto.length == 1 && stato.puoScambiare)
+            _Riga(
+              chiave: 'scambia',
+              icona: Icons.swap_horiz_rounded,
+              etichetta: t.scambiaConAltra,
+              onTap: _chiudiE(
+                context,
+                () => ctrl.iniziaScambio(foto.first.uid),
+              ),
+            ),
           _Riga(
             chiave: 'davanti',
             icona: Icons.flip_to_front_rounded,

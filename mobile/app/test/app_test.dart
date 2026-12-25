@@ -47,7 +47,10 @@ void main() {
     await tester.tap(find.text('Crea nuovo'));
     await tester.pumpAndSettle();
     expect(find.text('Formato'), findsWidgets);
-    expect(find.bySemanticsLabel(RegExp('3:4 verticale')), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('3:4 Instagram.*Post nel feed')),
+      findsOneWidget,
+    );
     expect(find.text('Personalizzato'), findsOneWidget);
     // Il personalizzato mostra le due misure, dentro la pagina (niente finestre)
     await tester.ensureVisible(find.text('Personalizzato'));

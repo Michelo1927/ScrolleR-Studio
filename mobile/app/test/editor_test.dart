@@ -59,7 +59,15 @@ class _Banco {
     int libreriaExtra = 0,
   }) async {
     radice = Directory.systemTemp.createTempSync('scrl_editor_test');
-    addTearDown(() => radice.deleteSync(recursive: true));
+    final dir = radice;
+    // Un salvataggio in corso può tenere aperto un file: se la cartella non si toglie ora, resta nei temporanei
+    addTearDown(() {
+      try {
+        dir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Niente di grave
+      }
+    });
     archivio = ArchivioProgetti(Directory('${radice.path}/progetti'));
     await tester.runAsync(() async {
       cartella = await archivio.nuovaCartella();
@@ -756,15 +764,18 @@ void main() {
       );
       expect(tessere(tester), [
         'voce-ritaglia',
+        'voce-scambia',
         'voce-inquadra',
         'voce-ruota',
-        'voce-sagoma',
         'voce-filtri',
         'voce-regola',
-        'voce-effetti',
         'voce-cornice',
+        'voce-seleziona-piu',
+        'voce-effetti',
         'voce-ombra',
+        'voce-sagoma',
         'voce-libera',
+        'voce-duplica',
         'cat-disponi',
         'cat-altro',
       ]);
@@ -774,7 +785,7 @@ void main() {
         settle: false,
       );
       expect(find.text('FOTO · ALTRO'), findsOneWidget);
-      expect(tessere(tester), containsAll(['voce-duplica', 'voce-elimina']));
+      expect(tessere(tester), containsAll(['voce-copia', 'voce-copia-stile']));
       await tester.tap(find.byKey(const ValueKey('barra-indietro')));
       await tester.pump();
       expect(tessere(tester).first, 'voce-ritaglia');
@@ -785,7 +796,12 @@ void main() {
       ]);
       await tester.pump();
       expect(find.text('2 ELEMENTI'), findsOneWidget);
-      expect(tessere(tester), contains('cat-gruppo'));
+      // Prima di tutto ciò per cui si scelgono due foto insieme
+      expect(tessere(tester).take(3), [
+        'voce-scambia',
+        'cat-gruppo',
+        'cat-disponi',
+      ]);
       // ✕ toglie la selezione e tornano le tessere per aggiungere
       await tester.tap(find.byKey(const ValueKey('barra-deseleziona')));
       await tester.pump();
@@ -843,6 +859,20 @@ void main() {
     await tester.tap(find.text('Annulla').last);
     await tester.pumpAndSettle();
     expect(b.snapshot.items.length, 4);
+  });
+
+  testWidgets('Il messaggio con «Annulla» se ne va da solo', (tester) async {
+    final b = _Banco(tester);
+    await b.apri(foto: 4);
+    await apriLibreria(tester);
+    await tester.tap(find.text('Svuota tela'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+    expect(b.snapshot.items, isEmpty);
+    await _attendiDisco(tester); // Il salvataggio partito intanto
   });
 
   testWidgets('Elimina, Duplica e Libera dalla barra di selezione', (

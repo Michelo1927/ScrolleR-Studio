@@ -86,7 +86,11 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
   late final SessioneEditor _sessione;
   late final RiproduzioneVideo _riproduzione;
   final ValueNotifier<Aggancio> _aggancio = ValueNotifier(Aggancio.nessuno);
-  GeometriaTela? _geo;
+  GeometriaTela? _geoCostruita;
+
+  /// La geometria della tela con la pagina che si vede adesso: quella dell'ultima costruzione può essere ferma alla
+  /// pagina di prima, perché lo scorrimento ridisegna senza ricostruire.
+  GeometriaTela? get _geo => _geoCostruita?.conPos(_pos);
 
   /// La pagina intera nello spazio libero, prima dello zoom della vista.
   GeometriaTela? _geoBase;
@@ -254,6 +258,20 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
     return null;
   }
 
+  /// La foto (o il video) più in alto sotto il dito, anche di una pagina bloccata.
+  PhotoItem? _fotoSotto(Offset p) {
+    final g = _geo;
+    if (g == null) return null;
+    final (sx, sy) = g.daSchermo(p);
+    for (final e in elementiInOrdine(_stato.snapshot).reversed) {
+      if (e is PhotoItem &&
+          colpisceElemento(e, sx, sy, _sessione.ctx.textSize, g.scala)) {
+        return e;
+      }
+    }
+    return null;
+  }
+
   /// La sola foto selezionata, se si può ridimensionare (non bloccata).
   PhotoItem? _fotoSingola() {
     final el = _stato.elementiSelezionati;
@@ -348,6 +366,15 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
       unawaited(_prelevaColore(d.localPosition));
       return;
     }
+    // «Scambia» in corso: contano solo le foto, anche sotto un testo o una forma
+    if (_stato.scambio != null) {
+      final foto = _fotoSotto(d.localPosition);
+      if (foto != null) {
+        _ctrl.toccaPerScambio(foto);
+        HapticFeedback.selectionClick();
+      }
+      return;
+    }
     final e = _elementoSotto(d.localPosition);
     final strumento = _stato.strumento;
     if (strumento != Strumento.nessuno) {
@@ -400,8 +427,12 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
   /// della pagina (incolla, aggiungi testo o forma qui, seleziona tutto, azioni della pagina).
   void _allaPressioneLunga(LongPressStartDetails d) {
     // Con uno strumento aperto, o il contagocce, la pressione lunga non apre menu
-    if (_stato.strumento != Strumento.nessuno || _stato.contagocce) return;
-    final g = _geo?.conPos(_pos);
+    if (_stato.strumento != Strumento.nessuno ||
+        _stato.contagocce ||
+        _stato.scambio != null) {
+      return;
+    }
+    final g = _geo;
     if (g == null) return;
     final e = _elementoSotto(d.localPosition);
     unawaited(HapticFeedback.mediumImpact());
@@ -421,7 +452,7 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
 
   /// Contagocce: legge il colore del disegno nel punto toccato (se cade dentro una pagina).
   Future<void> _prelevaColore(Offset punto) async {
-    final g = _geo?.conPos(_pos);
+    final g = _geo;
     if (g == null) return;
     final s = _stato.snapshot;
     final (sx, sy) = g.daSchermo(punto);
@@ -454,8 +485,8 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
     _base = _stato.snapshot;
     _modo = _Modo.nessuno;
     _bordoArmato = true;
-    // Col contagocce acceso un trascinamento serve solo a cambiare pagina: niente si sposta
-    if (_stato.contagocce) {
+    // Col contagocce acceso, o scambiando, un trascinamento serve solo a cambiare pagina: niente si sposta
+    if (_stato.contagocce || _stato.scambio != null) {
       _scorriOVista(d.pointerCount, punto, 1);
       return;
     }
@@ -587,7 +618,7 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
   }
 
   void _aggiornaSposta(Offset focale) {
-    final g = _geo?.conPos(_pos);
+    final g = _geo;
     final base = _base;
     if (g == null || base == null) return;
     final (sx, sy) = g.daSchermo(focale);
@@ -619,7 +650,7 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
   }
 
   void _aggiornaManiglia(Offset focale) {
-    final g = _geo?.conPos(_pos);
+    final g = _geo;
     final base = _base, foto = _fotoBase, m = _maniglia;
     if (g == null || base == null || foto == null || m == null) return;
     final (sx, sy) = g.daSchermo(focale);
@@ -634,7 +665,7 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
   /// Inquadra: un dito sposta la foto dentro il riquadro, due la ingrandiscono e la ruotano
   /// (`pan_x`, `pan_y`, `inner_zoom`, `inner_rotation`). Ogni passo parte dal precedente.
   void _aggiornaInquadra(ScaleUpdateDetails d, Offset precedente) {
-    final g = _geo?.conPos(_pos);
+    final g = _geo;
     final base = _base;
     var foto = _inqFoto;
     if (g == null || base == null || foto == null) return;
@@ -655,7 +686,7 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
 
   /// Maniglia, estremo di linea o pallino di una forma: la forma segue il dito (bozza fino a fine gesto).
   void _aggiornaManigliaForma(Offset focale) {
-    final g = _geo?.conPos(_pos);
+    final g = _geo;
     final base = _base, forma = _formaBase, presa = _presa;
     if (g == null || base == null || forma == null || presa == null) return;
     final (sx, sy) = g.daSchermo(focale);
@@ -679,7 +710,7 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
   }
 
   void _aggiornaPizzica(ScaleUpdateDetails d) {
-    final g = _geo?.conPos(_pos);
+    final g = _geo;
     final base = _base, el = _elBase;
     if (g == null || base == null || el == null) return;
     final scala = d.scale / _scalaRif;
@@ -937,6 +968,10 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
 
   /// Selezione fatta da un lettore di schermo (doppio tocco sul nodo dell'elemento): come il tocco con il dito.
   void _selezionaDaLettore(CanvasElement e) {
+    if (_stato.scambio != null) {
+      if (e is PhotoItem) _ctrl.toccaPerScambio(e);
+      return;
+    }
     if (_stato.strumento.suElemento || e.pageLocked) return;
     if (_stato.selezionePiu) {
       _ctrl.alternaInSelezione(e);
@@ -963,6 +998,7 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
       (_, v) => _riproduzione.sincronizza(v.$1, v.$2),
     );
     final s = stato.snapshot;
+    final scambio = stato.scambio;
     final testi = testiDisegno(context);
     return LayoutBuilder(
       builder: (context, vincoli) {
@@ -977,7 +1013,7 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
         // Lo spazio può essere cambiato (pannello aperto o chiuso): lo spostamento resta nei limiti
         _pan = _limitaPan(base, _zoom, _pan);
         final geo = base.conVista(_zoom, _pan);
-        _geo = geo;
+        _geoCostruita = geo;
         final t = Testi.of(context);
         return Semantics(
           label: t.tela,
@@ -1042,12 +1078,24 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
                       builder: (context, _) => CustomPaint(
                         painter: _PitturaSelezione(
                           snapshot: s,
-                          selezione: stato.elementiSelezionati,
+                          selezione: scambio == null
+                              ? stato.elementiSelezionati
+                              : [
+                                  for (final p in s.items)
+                                    if (p.uid == scambio.prima) p,
+                                ],
+                          daScambiare: [
+                            if (scambio != null)
+                              for (final p in s.items)
+                                if (p.uid != scambio.prima && !p.pageLocked) p,
+                          ],
                           geo: geo.conPos(_pos),
                           misura: _sessione.ctx.textSize,
                           aggancio: _aggancio.value,
                           maniglie:
-                              _fotoSingola() != null || _formaSingola() != null,
+                              scambio == null &&
+                              (_fotoSingola() != null ||
+                                  _formaSingola() != null),
                         ),
                       ),
                     ),
@@ -1062,6 +1110,7 @@ class _TelaEditorState extends ConsumerState<TelaEditor>
                     selezione: stato.selezione,
                     alTocco: _selezionaDaLettore,
                     alMenu: (e) {
+                      if (stato.scambio != null) return;
                       _selezionaDaLettore(e);
                       unawaited(mostraMenuElemento(context));
                     },
@@ -1232,6 +1281,7 @@ class _PitturaSelezione extends CustomPainter {
   _PitturaSelezione({
     required this.snapshot,
     required this.selezione,
+    required this.daScambiare,
     required this.geo,
     required this.misura,
     required this.aggancio,
@@ -1240,6 +1290,9 @@ class _PitturaSelezione extends CustomPainter {
 
   final Snapshot snapshot;
   final List<CanvasElement> selezione;
+
+  /// Le foto che si possono toccare mentre si scambia: hanno il segno ⇄ al centro.
+  final List<PhotoItem> daScambiare;
   final GeometriaTela geo;
   final TextSizeOf misura;
   final Aggancio aggancio;
@@ -1263,7 +1316,34 @@ class _PitturaSelezione extends CustomPainter {
       if (e is PhotoItem) _disegnaManiglie(canvas, e);
       if (e is ShapeItem) _disegnaManigliaForma(canvas, e);
     }
+    for (final p in daScambiare) {
+      _segnoScambio(canvas, p);
+    }
     _linee(canvas);
+  }
+
+  /// Segno ⇄ al centro di una foto con cui si può scambiare (più piccolo sulle foto piccole).
+  void _segnoScambio(Canvas canvas, PhotoItem p) {
+    final (sx, sy) = localeInScena(p, p.w / 2, p.h / 2);
+    final c = geo.aSchermo(sx, sy);
+    final r = math.min(18.0, math.min(p.w, p.h) * geo.scala * 0.35);
+    if (r < 4) return;
+    canvas.drawCircle(c, r, Paint()..color = ColoriScrl.accentoPieno);
+    const icona = Icons.swap_horiz_rounded;
+    final segno = TextPainter(
+      text: TextSpan(
+        text: String.fromCharCode(icona.codePoint),
+        style: TextStyle(
+          fontFamily: icona.fontFamily,
+          package: icona.fontPackage,
+          fontSize: r * 1.3,
+          color: ColoriScrl.suAccento,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    segno.paint(canvas, c - Offset(segno.width / 2, segno.height / 2));
+    segno.dispose();
   }
 
   void _disegnaManiglie(Canvas canvas, PhotoItem p) {

@@ -128,6 +128,8 @@ class _EditorState extends ConsumerState<_Editor> with WidgetsBindingObserver {
     if (ref.read(pilaIndietroProvider).indietro()) return;
     if (s.strumento != Strumento.nessuno) {
       _ctrl.chiudiStrumentoDaGesto();
+    } else if (s.scambio != null) {
+      _ctrl.annullaScambio();
     } else if (s.selezione.isNotEmpty || s.selezionePiu) {
       _ctrl.deseleziona();
     } else {
@@ -145,6 +147,8 @@ class _EditorState extends ConsumerState<_Editor> with WidgetsBindingObserver {
         SnackBar(
           content: Text(testoAvviso(t, a)),
           duration: const Duration(seconds: 4),
+          // Con un'azione Flutter lo terrebbe fermo finché non si tocca, sopra la pagina
+          persist: false,
           action: a.annullabile
               ? SnackBarAction(label: t.annulla, onPressed: _ctrl.annulla)
               : a.ripristinabile
