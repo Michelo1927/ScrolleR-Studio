@@ -1347,12 +1347,12 @@ class NewProjectPanel(QWidget):
     Sta in File → Nuovo progetto e nella finestra di avvio.
     """
 
-    # Formati del carosello a righe di tre (in cima i post: 4:5, 3:4, e il quadrato) e del reel (9:16 proposto)
-    CAROUSEL_ROWS = [[(1080, 1350), (1080, 1440), (1080, 1080)],
+    # Formati del carosello a righe di tre (in cima i post nel feed: 3:4, poi 4:5 e il quadrato) e del reel (9:16 proposto)
+    CAROUSEL_ROWS = [[(1080, 1440), (1080, 1350), (1080, 1080)],
                      [(1080, 1920), (1440, 1080), (1920, 1080)],
                      [(1080, 1620), (1620, 1080), None]]
     REEL_SIZES = [(1080, 1920), (1080, 1350), (1080, 1080)]
-    NOTES = {(1080, 1350): "post", (1080, 1440): "profilo", (1080, 1920): "storie"}
+    NOTES = {(1080, 1440): "post", (1080, 1920): "storie"}
 
     def __init__(self, ratios: Dict[str, Optional[Tuple[int, int]]], size: Tuple[int, int], custom: Tuple[int, int],
                  pages: int, max_pages: int, parent=None):

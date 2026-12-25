@@ -37,9 +37,9 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
     """Finestra principale. Le funzioni sono divise nei mixin del pacchetto window."""
 
     ASPECT_RATIOS = {
-        "3:4 verticale (1080×1440)": (1080, 1440),
+        "3:4 verticale Instagram (1080×1440)": (1080, 1440),
         "4:3 orizzontale (1440×1080)": (1440, 1080),
-        "4:5 ritratto Instagram (1080×1350)": (1080, 1350),
+        "4:5 ritratto (1080×1350)": (1080, 1350),
         "1:1 quadrato (1080×1080)": (1080, 1080),
         "9:16 storia (1080×1920)": (1080, 1920),
         "16:9 panoramico (1920×1080)": (1920, 1080),
