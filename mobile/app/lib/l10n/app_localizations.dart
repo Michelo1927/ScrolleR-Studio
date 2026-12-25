@@ -193,6 +193,24 @@ abstract class Testi {
   /// **'Scegli dal telefono'**
   String get scegliDalTelefono;
 
+  /// Android: riapre il selettore di foto di sistema, con Google Foto
+  ///
+  /// In it, this message translates to:
+  /// **'Apri Google Foto'**
+  String get apriGoogleFoto;
+
+  /// Attesa mentre le foto scelte in Google Foto si copiano nel progetto
+  ///
+  /// In it, this message translates to:
+  /// **'Preparo le foto…'**
+  String get preparoFoto;
+
+  /// Le foto scelte in Google Foto non si possono leggere o copiare
+  ///
+  /// In it, this message translates to:
+  /// **'Non sono riuscito a prendere le foto. Se sono solo nel cloud, controlla la connessione e riprova.'**
+  String get fotoNonPrese;
+
   /// Quanti file scelti col selettore di sistema sono stati copiati in media/
   ///
   /// In it, this message translates to:
@@ -5046,6 +5064,60 @@ abstract class Testi {
   /// In it, this message translates to:
   /// **'{n, plural, =1{Salva 1 pagina in Galleria} other{Salva {n} pagine in Galleria}}'**
   String espSalvaPagine(int n);
+
+  /// Scelta delle foto: tutte le cartelle insieme
+  ///
+  /// In it, this message translates to:
+  /// **'Tutte le foto'**
+  String get tutteLeFoto;
+
+  /// Titolo del foglio con le cartelle della galleria
+  ///
+  /// In it, this message translates to:
+  /// **'Scegli la cartella'**
+  String get scegliCartella;
+
+  /// Lettori di schermo: pulsante che cambia cartella
+  ///
+  /// In it, this message translates to:
+  /// **'Cartella: {nome}'**
+  String cartellaGalleria(String nome);
+
+  /// Quante foto e video ci sono in una cartella
+  ///
+  /// In it, this message translates to:
+  /// **'{n, plural, =1{1 elemento} other{{n} elementi}}'**
+  String elementiCartella(int n);
+
+  /// Scelta delle foto: cartella senza niente
+  ///
+  /// In it, this message translates to:
+  /// **'Qui non ci sono foto né video'**
+  String get cartellaVuota;
+
+  /// Ordine delle foto: prima le più recenti
+  ///
+  /// In it, this message translates to:
+  /// **'Più recenti'**
+  String get ordinePiuRecenti;
+
+  /// Ordine delle foto: prima le meno recenti
+  ///
+  /// In it, this message translates to:
+  /// **'Meno recenti'**
+  String get ordineMenoRecenti;
+
+  /// Lettori di schermo: pulsante che inverte l'ordine
+  ///
+  /// In it, this message translates to:
+  /// **'Ordine per data, prima: {ordine}'**
+  String ordineGalleria(String ordine);
+
+  /// Lettori di schermo: cursore laterale della griglia
+  ///
+  /// In it, this message translates to:
+  /// **'Scorri per data'**
+  String get scorriPerData;
 }
 
 class _TestiDelegate extends LocalizationsDelegate<Testi> {

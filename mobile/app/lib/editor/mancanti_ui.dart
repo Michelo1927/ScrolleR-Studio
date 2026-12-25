@@ -235,7 +235,9 @@ class _PaginaMancantiState extends ConsumerState<PaginaMancanti> {
     if (mancanti.isEmpty) return;
     final galleria = sessione.galleria;
     var accesso = await galleria.stato();
-    if (accesso == AccessoGalleria.daChiedere) {
+    // Su Android «negato» può voler dire che non è mai stato chiesto
+    if (accesso == AccessoGalleria.daChiedere ||
+        accesso == AccessoGalleria.negato) {
       accesso = await galleria.chiedi();
     }
     if (!mounted) return;

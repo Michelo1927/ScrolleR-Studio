@@ -59,6 +59,16 @@ class TestiIt extends Testi {
   String get scegliDalTelefono => 'Scegli dal telefono';
 
   @override
+  String get apriGoogleFoto => 'Apri Google Foto';
+
+  @override
+  String get preparoFoto => 'Preparo le foto…';
+
+  @override
+  String get fotoNonPrese =>
+      'Non sono riuscito a prendere le foto. Se sono solo nel cloud, controlla la connessione e riprova.';
+
+  @override
   String fileCopiati(int n) {
     String _temp0 = intl.Intl.pluralLogic(
       n,
@@ -3146,4 +3156,43 @@ class TestiIt extends Testi {
     );
     return '$_temp0';
   }
+
+  @override
+  String get tutteLeFoto => 'Tutte le foto';
+
+  @override
+  String get scegliCartella => 'Scegli la cartella';
+
+  @override
+  String cartellaGalleria(String nome) {
+    return 'Cartella: $nome';
+  }
+
+  @override
+  String elementiCartella(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n elementi',
+      one: '1 elemento',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get cartellaVuota => 'Qui non ci sono foto né video';
+
+  @override
+  String get ordinePiuRecenti => 'Più recenti';
+
+  @override
+  String get ordineMenoRecenti => 'Meno recenti';
+
+  @override
+  String ordineGalleria(String ordine) {
+    return 'Ordine per data, prima: $ordine';
+  }
+
+  @override
+  String get scorriPerData => 'Scorri per data';
 }

@@ -67,9 +67,20 @@ class _GalleriaFinta extends Galleria {
   Future<AccessoGalleria> chiedi() async => accesso;
 
   @override
+  Future<List<CartellaGalleria>> cartelle() async => const [];
+
+  @override
+  Future<int> quante(CartellaGalleria cartella) async => presenti.length;
+
+  @override
+  Future<Uint8List?> miniatura(AssetEntity e) async => null;
+
+  @override
   Future<List<ElementoGalleria>> elenco({
     int pagina = 0,
     int perPagina = 60,
+    CartellaGalleria cartella = CartellaGalleria.tutte,
+    bool recentiPrima = true,
   }) async => pagina > 0
       ? const []
       : [for (final id in presenti.keys) ElementoGalleria(_e(id))];

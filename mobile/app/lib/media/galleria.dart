@@ -7,8 +7,9 @@
 library;
 
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:scrl_engine/scrl_engine.dart';
 
@@ -41,12 +42,49 @@ class ElementoGalleria {
 
   bool get video => entita.type == AssetType.video;
 
+  /// Data della foto, null se il sistema non ne dà nessuna. `photo_manager` dà quella di scatto o, se manca, quella
+  /// di arrivo sul telefono: una data di modifica più vecchia è più vicina al vero (vedi l'ordine in [Galleria]).
+  DateTime? get data {
+    final creata = entita.createDateSecond ?? 0;
+    final modificata = entita.modifiedDateSecond ?? 0;
+    final s = Platform.isAndroid && modificata > 0 && modificata < creata
+        ? modificata
+        : creata;
+    return s == 0 ? null : DateTime.fromMillisecondsSinceEpoch(s * 1000);
+  }
+
   /// Riferimento da scrivere nel `.scrlproj` (campo solo mobile `asset`).
   MediaAsset get riferimento => MediaAsset(
     platform: Galleria.piattaforma,
     id: entita.id,
     name: entita.title ?? '',
   );
+}
+
+/// Cartella della galleria: su Android una cartella del telefono (Camera, Screenshots, WhatsApp Images…), su iOS un
+/// album. [tutte] le comprende tutte.
+@immutable
+class CartellaGalleria {
+  const CartellaGalleria({required this.id, required this.nome});
+
+  final String id;
+
+  /// Nome come lo dà il telefono (vuoto per [tutte], che ha un nome tradotto).
+  final String nome;
+
+  static const CartellaGalleria tutte = CartellaGalleria(id: '', nome: '');
+
+  bool get eTutte => id.isEmpty;
+
+  /// Cartella delle foto scattate col telefono: va in cima all'elenco.
+  bool get eFotocamera => nome.toLowerCase() == 'camera';
+
+  @override
+  bool operator ==(Object other) =>
+      other is CartellaGalleria && other.id == id && other.nome == nome;
+
+  @override
+  int get hashCode => Object.hash(id, nome);
 }
 
 class Galleria {
@@ -77,21 +115,139 @@ class Galleria {
   Future<AccessoGalleria> chiedi() async =>
       _da(await PhotoManager.requestPermissionExtend(requestOption: _opzioni));
 
+  /// Impostazioni dell'app, dove si può concedere il permesso dopo averlo negato.
+  Future<void> apriImpostazioni() => PhotoManager.openSetting();
+
   /// Accesso parziale: riapre la scelta di sistema per aggiungere altre foto.
   Future<void> scegliAltre() =>
       PhotoManager.presentLimited(type: RequestType.common);
 
-  /// Foto e video della galleria, i più recenti prima, a pagine di [perPagina].
+  /// Data di scatto su Android. Chi non ce l'ha (immagini delle chat, schermate, e anche foto con l'EXIF ma copiate
+  /// da un altro telefono: Android non si fida) prende la più vecchia tra data di modifica e data di arrivo.
+  /// La sola `date_added` non basta: dopo un cambio di telefono è uguale per tutte le foto copiate.
+  static const _dataScattoAndroid =
+      'coalesce(nullif(datetaken/1000,0),'
+      'min(nullif(date_modified,0),date_added),date_added)';
+
+  /// Il telefono ha rifiutato [_dataScattoAndroid]: si ordina per data di arrivo.
+  static bool _soloDataArrivo = false;
+
+  static PMFilter _filtro(
+    bool recentiPrima, {
+    String dove = '',
+  }) => CustomFilter.sql(
+    where: dove,
+    orderBy: [
+      OrderByItem(
+        Platform.isAndroid && !_soloDataArrivo
+            ? _dataScattoAndroid
+            : CustomColumns.base.createDate,
+        !recentiPrima,
+      ),
+      // A pari data (raffiche, foto copiate insieme) l'ordine resta sempre lo stesso da una pagina all'altra
+      if (Platform.isAndroid) OrderByItem(CustomColumns.base.id, !recentiPrima),
+    ],
+  );
+
+  static Future<T> _conRipiego<T>(Future<T> Function() leggi) async {
+    try {
+      return await leggi();
+    } on PlatformException {
+      if (!Platform.isAndroid || _soloDataArrivo) rethrow;
+      _soloDataArrivo = true;
+      try {
+        return await leggi();
+      } on PlatformException {
+        // Non era colpa dell'ordine
+        _soloDataArrivo = false;
+        rethrow;
+      }
+    }
+  }
+
+  /// Le immagini nella radice della memoria hanno una cartella senza nome, e `photo_manager` si ferma lì senza dare
+  /// neanche le altre: si vedono solo in [CartellaGalleria.tutte]. (1 = immagini, 3 = video: con una condizione
+  /// propria il pacchetto non aggiunge più la sua sul tipo.)
+  static const _conNomeAndroid =
+      '(media_type=1 OR media_type=3) AND bucket_display_name IS NOT NULL';
+
+  static AssetPathEntity _percorso(CartellaGalleria c, bool recentiPrima) =>
+      AssetPathEntity(
+        id: c.id,
+        name: c.nome,
+        filterOption: _filtro(recentiPrima),
+      );
+
+  /// Cartelle con almeno una foto o un video ([CartellaGalleria.tutte] esclusa): prima la fotocamera, poi in ordine
+  /// alfabetico.
+  Future<List<CartellaGalleria>> cartelle() async {
+    final l = await _conRipiego(
+      () => PhotoManager.getAssetPathList(
+        hasAll: false,
+        type: RequestType.common,
+        filterOption: _filtro(
+          true,
+          dove: Platform.isAndroid ? _conNomeAndroid : '',
+        ),
+      ),
+    );
+    return [
+      for (final p in l)
+        // Su iOS `albumType` 2 è una cartella di album: non contiene foto
+        if (!p.isAll && p.albumType == 1)
+          CartellaGalleria(id: p.id, nome: p.name),
+    ]..sort((a, b) {
+      if (a.eFotocamera != b.eFotocamera) return a.eFotocamera ? -1 : 1;
+      final n = a.nome.toLowerCase().compareTo(b.nome.toLowerCase());
+      return n != 0 ? n : a.id.compareTo(b.id);
+    });
+  }
+
+  /// Dove sta [cartella] sul telefono («Pictures/Viaggi»), per distinguere due cartelle con lo stesso nome.
+  /// Null se il sistema non lo dice (iOS).
+  Future<String?> posizione(CartellaGalleria cartella) =>
+      _percorso(cartella, true).relativePathAsync;
+
+  /// Numero di foto e video in [cartella].
+  Future<int> quante(CartellaGalleria cartella) => _conRipiego(
+    () => cartella.eTutte
+        ? PhotoManager.getAssetCount(
+            type: RequestType.common,
+            filterOption: _filtro(true),
+          )
+        : _percorso(cartella, true).assetCountAsync,
+  );
+
+  /// Foto e video di [cartella] in ordine di data di scatto, a pagine di [perPagina].
   Future<List<ElementoGalleria>> elenco({
     int pagina = 0,
     int perPagina = 60,
+    CartellaGalleria cartella = CartellaGalleria.tutte,
+    bool recentiPrima = true,
   }) async {
-    final l = await PhotoManager.getAssetListPaged(
-      page: pagina,
-      pageCount: perPagina,
-      type: RequestType.common,
+    final l = await _conRipiego(
+      () => cartella.eTutte
+          ? PhotoManager.getAssetListPaged(
+              page: pagina,
+              pageCount: perPagina,
+              type: RequestType.common,
+              filterOption: _filtro(recentiPrima),
+            )
+          : _percorso(
+              cartella,
+              recentiPrima,
+            ).getAssetListPaged(page: pagina, size: perPagina),
     );
     return [for (final e in l) ElementoGalleria(e)];
+  }
+
+  /// Miniatura quadrata per la griglia di scelta (null se il sistema non riesce a farla).
+  Future<Uint8List?> miniatura(AssetEntity e) async {
+    try {
+      return await e.thumbnailDataWithSize(const ThumbnailSize.square(240));
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Elemento collegato, o null se non esiste più (cancellato, o non più concesso con l'accesso parziale).

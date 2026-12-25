@@ -16,6 +16,9 @@
   "scegliAltreFoto": "Choose more photos",
   "apriImpostazioni": "Open settings",
   "scegliDalTelefono": "Choose from phone",
+  "apriGoogleFoto": "Open Google Photos",
+  "preparoFoto": "Getting your photos ready…",
+  "fotoNonPrese": "Couldn't get the photos. If they're only in the cloud, check your connection and try again.",
   "fileCopiati": "{n, plural, =1{1 file copied into the project} other{{n} files copied into the project}}",
   "creaPagina": "Create page",
   "esportaVideo": "Export MP4",
@@ -823,5 +826,14 @@
   "filtroATutte": "Filter all",
   "espOpzioni": "Options",
   "espSalvaImmagini": "{n, plural, =1{Save 1 image to Gallery} other{Save {n} images to Gallery}}",
-  "espSalvaPagine": "{n, plural, =1{Save 1 page to Gallery} other{Save {n} pages to Gallery}}"
+  "espSalvaPagine": "{n, plural, =1{Save 1 page to Gallery} other{Save {n} pages to Gallery}}",
+  "tutteLeFoto": "All photos",
+  "scegliCartella": "Choose folder",
+  "cartellaGalleria": "Folder: {nome}",
+  "elementiCartella": "{n, plural, =1{1 item} other{{n} items}}",
+  "cartellaVuota": "No photos or videos here",
+  "ordinePiuRecenti": "Newest",
+  "ordineMenoRecenti": "Oldest",
+  "ordineGalleria": "Sort by date, first: {ordine}",
+  "scorriPerData": "Scroll by date"
 }

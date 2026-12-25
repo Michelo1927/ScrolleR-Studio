@@ -64,6 +64,18 @@
   "@scegliDalTelefono": {
     "description": "Permesso negato: sceglie foto e video col selettore di sistema e li copia nel progetto"
   },
+  "apriGoogleFoto": "Apri Google Foto",
+  "@apriGoogleFoto": {
+    "description": "Android: riapre il selettore di foto di sistema, con Google Foto"
+  },
+  "preparoFoto": "Preparo le foto…",
+  "@preparoFoto": {
+    "description": "Attesa mentre le foto scelte in Google Foto si copiano nel progetto"
+  },
+  "fotoNonPrese": "Non sono riuscito a prendere le foto. Se sono solo nel cloud, controlla la connessione e riprova.",
+  "@fotoNonPrese": {
+    "description": "Le foto scelte in Google Foto non si possono leggere o copiare"
+  },
   "fileCopiati": "{n, plural, =1{1 file copiato nel progetto} other{{n} file copiati nel progetto}}",
   "@fileCopiati": {
     "description": "Quanti file scelti col selettore di sistema sono stati copiati in media/",
@@ -4334,5 +4346,59 @@
         "type": "int"
       }
     }
+  },
+  "tutteLeFoto": "Tutte le foto",
+  "@tutteLeFoto": {
+    "description": "Scelta delle foto: tutte le cartelle insieme"
+  },
+  "scegliCartella": "Scegli la cartella",
+  "@scegliCartella": {
+    "description": "Titolo del foglio con le cartelle della galleria"
+  },
+  "cartellaGalleria": "Cartella: {nome}",
+  "@cartellaGalleria": {
+    "description": "Lettori di schermo: pulsante che cambia cartella",
+    "placeholders": {
+      "nome": {
+        "type": "String",
+        "example": "Camera"
+      }
+    }
+  },
+  "elementiCartella": "{n, plural, =1{1 elemento} other{{n} elementi}}",
+  "@elementiCartella": {
+    "description": "Quante foto e video ci sono in una cartella",
+    "placeholders": {
+      "n": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "cartellaVuota": "Qui non ci sono foto né video",
+  "@cartellaVuota": {
+    "description": "Scelta delle foto: cartella senza niente"
+  },
+  "ordinePiuRecenti": "Più recenti",
+  "@ordinePiuRecenti": {
+    "description": "Ordine delle foto: prima le più recenti"
+  },
+  "ordineMenoRecenti": "Meno recenti",
+  "@ordineMenoRecenti": {
+    "description": "Ordine delle foto: prima le meno recenti"
+  },
+  "ordineGalleria": "Ordine per data, prima: {ordine}",
+  "@ordineGalleria": {
+    "description": "Lettori di schermo: pulsante che inverte l'ordine",
+    "placeholders": {
+      "ordine": {
+        "type": "String",
+        "example": "Più recenti"
+      }
+    }
+  },
+  "scorriPerData": "Scorri per data",
+  "@scorriPerData": {
+    "description": "Lettori di schermo: cursore laterale della griglia"
   }
 }

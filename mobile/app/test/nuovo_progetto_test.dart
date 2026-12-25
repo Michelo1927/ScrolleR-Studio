@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,9 +28,20 @@ class _GalleriaFinta extends Galleria {
   }
 
   @override
+  Future<List<CartellaGalleria>> cartelle() async => const [];
+
+  @override
+  Future<int> quante(CartellaGalleria cartella) async => 3;
+
+  @override
+  Future<Uint8List?> miniatura(AssetEntity e) async => null;
+
+  @override
   Future<List<ElementoGalleria>> elenco({
     int pagina = 0,
     int perPagina = 60,
+    CartellaGalleria cartella = CartellaGalleria.tutte,
+    bool recentiPrima = true,
   }) async {
     if (accesso != AccessoGalleria.completo || pagina > 0) return const [];
     return [

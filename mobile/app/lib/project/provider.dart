@@ -5,6 +5,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../media/galleria.dart';
+import '../media/importa.dart';
 import 'archivio.dart';
 
 /// Archivio dei progetti: lo fornisce `main()` con la cartella dei documenti dell'app.
@@ -14,3 +15,8 @@ final archivioProvider = Provider<ArchivioProgetti>(
 
 /// Galleria del telefono.
 final galleriaProvider = Provider<Galleria>((ref) => const Galleria());
+
+/// Selettore di foto del telefono (Google Foto su Android).
+final selettoreProvider = Provider<SelettoreTelefono>(
+  (ref) => const SelettoreTelefono(),
+);

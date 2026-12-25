@@ -1,26 +1,35 @@
 /// Scelta delle foto dalla galleria (piano §4.1 e §9): griglia con selezione multipla numerata. Si usa per
 /// «Nuovo progetto» e per «Aggiungi dal telefono» della libreria.
 ///
+/// In alto si sceglie la cartella del telefono e l'ordine per data (ricordati per la volta dopo); a destra un cursore
+/// porta subito a un certo mese. Le foto scelte restano scelte cambiando cartella o ordine.
+///
+/// Su Android si apre per prima Google Foto (il selettore di sistema), che non chiede permessi e le cui scelte si
+/// copiano in `media/` del progetto. Chiudendola si resta qui, sulle cartelle, con un pulsante per riaprirla.
+///
 /// Il permesso si chiede solo qui, e con una riga che spiega perché. Con l'accesso parziale si lavora con le foto
-/// concesse e si offre «Scegli altre foto»; con il permesso negato si ripiega sul selettore di sistema, che non
-/// chiede permessi e le cui scelte si copiano in `media/` del progetto.
+/// concesse e si offre «Scegli altre foto»; con il permesso negato resta il selettore di sistema.
 library;
 
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:photo_manager/photo_manager.dart' show ThumbnailSize;
 import 'package:scrl_engine/scrl_engine.dart' hide Rect;
 
+import '../export/preferenze.dart';
 import '../l10n/app_localizations.dart';
+import '../media/elenco_galleria.dart';
 import '../media/galleria.dart';
 import '../media/importa.dart';
 import '../project/crea_progetto.dart';
 import '../project/provider.dart';
 import '../theme/tokens.dart';
+import 'cursore_date.dart';
+import 'foglio_cartelle.dart';
 
 class SceltaFoto extends ConsumerStatefulWidget {
   const SceltaFoto({
@@ -33,7 +42,8 @@ class SceltaFoto extends ConsumerStatefulWidget {
     this.singola = false,
   });
 
-  /// Si sceglie una foto sola (per ricollegare una foto mancante): un tocco su un'altra sposta la scelta.
+  /// Si sceglie una foto sola (per ricollegare una foto mancante): un tocco su un'altra sposta la scelta. Google Foto
+  /// qui non si apre da sola: la foto da ritrovare sta di solito sul telefono, e così resta collegata.
   final bool singola;
 
   /// Cartella del progetto dove copiare i file del selettore di sistema (la crea chi chiama, se serve).
@@ -51,28 +61,53 @@ class SceltaFoto extends ConsumerStatefulWidget {
 
 class _SceltaFotoState extends ConsumerState<SceltaFoto>
     with WidgetsBindingObserver {
+  /// Preferenze ricordate: identificativo della cartella e ordine per data.
+  static const String _chiaveCartella = 'galleria_cartella';
+  static const String _chiaveRecenti = 'galleria_recenti_prima';
+
+  static const int _colonne = 3;
+  static const double _distanza = 2;
+
   AccessoGalleria? _accesso;
-  final List<ElementoGalleria> _elementi = [];
-  final List<String> _ordine = []; // Identificativi nell'ordine di scelta
+
+  /// Il permesso è stato chiesto da qui e negato: chiederlo ancora non mostra più niente, servono le impostazioni.
+  bool _rifiutato = false;
+
+  /// Foto scelte per identificativo, nell'ordine di scelta: valgono anche se si passa a un'altra cartella.
+  final Map<String, ElementoGalleria> _scelti = {};
   final ScrollController _scorri = ScrollController();
-  int _pagina = 0;
-  bool _finito = false;
-  bool _carico = false;
+  // Presi in `initState`: in `dispose` non si può più usare `ref`
+  late final Galleria _galleria;
+  late final SelettoreTelefono _selettore;
+  late final ElencoGalleria _elenco;
+  late final MiniatureGalleria _miniature;
+  List<CartellaGalleria> _cartelle = const [];
+  bool _aperto = false;
+
+  /// Il selettore di sistema è aperto, o si stanno portando nel progetto le foto scelte lì.
   bool _occupato = false;
 
-  Galleria get _galleria => ref.read(galleriaProvider);
+  /// L'ultima scelta dal selettore di sistema non è riuscita.
+  bool _nonPrese = false;
+
+  PreferenzeApp get _preferenze => ref.read(preferenzeProvider);
 
   @override
   void initState() {
     super.initState();
+    _galleria = ref.read(galleriaProvider);
+    _selettore = ref.read(selettoreProvider);
+    _elenco = ElencoGalleria(_galleria);
+    _miniature = MiniatureGalleria(_galleria);
     WidgetsBinding.instance.addObserver(this);
-    _scorri.addListener(_alloScorrimento);
-    _aggiorna();
+    unawaited(_aggiorna());
+    if (_selettore.predefinito && !widget.singola) unawaited(_dalTelefono());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _elenco.dispose();
     _scorri.dispose();
     super.dispose();
   }
@@ -80,58 +115,80 @@ class _SceltaFotoState extends ConsumerState<SceltaFoto>
   @override
   void didChangeAppLifecycleState(AppLifecycleState stato) {
     // Tornando dalle impostazioni o dalla scelta di sistema l'accesso può essere cambiato
-    if (stato == AppLifecycleState.resumed) _aggiorna();
+    if (stato == AppLifecycleState.resumed) unawaited(_aggiorna());
   }
 
   Future<void> _aggiorna() async {
     final a = await _galleria.stato();
     if (!mounted) return;
     setState(() => _accesso = a);
-    if (a == AccessoGalleria.completo || a == AccessoGalleria.parziale) {
-      _elementi.clear();
-      _pagina = 0;
-      _finito = false;
-      await _caricaAltri();
+    if (a != AccessoGalleria.completo && a != AccessoGalleria.parziale) return;
+    try {
+      _cartelle = await _galleria.cartelle();
+    } on Exception catch (e) {
+      // Senza l'elenco delle cartelle resta «Tutte le foto»
+      debugPrint('Cartelle non leggibili: $e');
+      _cartelle = const [];
     }
+    if (!mounted) return;
+    if (_aperto) {
+      // Si resta dove si era, a meno che la cartella non ci sia più
+      final c = _elenco.cartella;
+      if (c.eTutte || _cartelle.contains(c)) return _elenco.ricarica();
+      return _mostra(CartellaGalleria.tutte, _elenco.recentiPrima);
+    }
+    final id = await _preferenze.leggi(_chiaveCartella);
+    final recenti = await _preferenze.leggiBool(
+      _chiaveRecenti,
+      predefinito: true,
+    );
+    if (!mounted) return;
+    _aperto = true;
+    await _elenco.apri(
+      _cartelle.where((c) => c.id == id).firstOrNull ?? CartellaGalleria.tutte,
+      recentiPrima: recenti,
+    );
+  }
+
+  Future<void> _mostra(CartellaGalleria c, bool recentiPrima) {
+    if (_scorri.hasClients) _scorri.jumpTo(0);
+    return _elenco.apri(c, recentiPrima: recentiPrima);
+  }
+
+  Future<void> _cambiaCartella() async {
+    final c = await mostraCartelle(
+      context,
+      galleria: _galleria,
+      cartelle: _cartelle,
+      attuale: _elenco.cartella,
+    );
+    if (c == null || !mounted || c == _elenco.cartella) return;
+    unawaited(_preferenze.scrivi(_chiaveCartella, c.eTutte ? null : c.id));
+    await _mostra(c, _elenco.recentiPrima);
+  }
+
+  void _cambiaOrdine() {
+    final recenti = !_elenco.recentiPrima;
+    unawaited(_preferenze.scrivi(_chiaveRecenti, recenti));
+    unawaited(_mostra(_elenco.cartella, recenti));
   }
 
   Future<void> _chiedi() async {
     final a = await _galleria.chiedi();
     if (!mounted) return;
-    setState(() => _accesso = a);
-    await _aggiorna();
-  }
-
-  Future<void> _caricaAltri() async {
-    if (_carico || _finito) return;
-    _carico = true;
-    final l = await _galleria.elenco(pagina: _pagina);
-    _carico = false;
-    if (!mounted) return;
     setState(() {
-      _elementi.addAll(l);
-      _pagina++;
-      if (l.length < 60) _finito = true;
+      _accesso = a;
+      _rifiutato = a == AccessoGalleria.negato;
     });
-  }
-
-  void _alloScorrimento() {
-    if (_scorri.hasClients &&
-        _scorri.position.pixels > _scorri.position.maxScrollExtent - 600) {
-      unawaited(_caricaAltri());
-    }
+    await _aggiorna();
   }
 
   void _tocca(ElementoGalleria e) {
     final id = e.entita.id;
     setState(() {
-      if (widget.singola) {
-        final eraScelta = _ordine.contains(id);
-        _ordine.clear();
-        if (!eraScelta) _ordine.add(id);
-      } else if (!_ordine.remove(id)) {
-        _ordine.add(id);
-      }
+      if (_scelti.remove(id) != null) return;
+      if (widget.singola) _scelti.clear();
+      _scelti[id] = e;
     });
   }
 
@@ -150,25 +207,51 @@ class _SceltaFotoState extends ConsumerState<SceltaFoto>
     );
   }
 
-  Future<void> _conferma() async {
-    final scelte = [
-      for (final id in _ordine)
-        for (final e in _elementi)
-          if (e.entita.id == id) _daElemento(e),
-    ];
-    widget.onFatto(scelte);
-  }
+  List<FotoScelta> get _dallaGriglia => [
+    for (final e in _scelti.values) _daElemento(e),
+  ];
 
-  /// Ripiego col permesso negato: selettore di sistema e copia in `media/`.
+  void _conferma() => widget.onFatto(_dallaGriglia);
+
+  /// Selettore di sistema (Google Foto su Android) e copia in `media/`. Le foto già scelte nella griglia restano, in
+  /// testa. Se intanto si torna indietro non resta niente nel progetto.
   Future<void> _dalTelefono() async {
     if (_occupato) return;
-    setState(() => _occupato = true);
+    setState(() {
+      _occupato = true;
+      _nonPrese = false;
+    });
+    var presi = const <FileDaImportare>[];
+    var copiati = const <FileImportato>[];
+    Directory? cartella;
+    var consegnate = false;
     try {
-      final cartella = await widget.cartellaPerCopie();
-      final copiati = await scegliECopia(cartella);
+      presi = await _selettore.scegli(singola: widget.singola);
+      if (presi.isEmpty || !mounted) return;
+      cartella = await widget.cartellaPerCopie();
+      copiati = await copiaInMedia(presi, cartella, sposta: true);
+      if (!mounted) return;
       final scelte = await scelteDaCopie(cartella, copiati);
-      if (scelte.isNotEmpty) widget.onFatto(scelte);
+      if (!mounted) return;
+      if (scelte.isEmpty) {
+        _nonPrese = true;
+        return;
+      }
+      consegnate = true;
+      widget.onFatto([if (!widget.singola) ..._dallaGriglia, ...scelte]);
+    } on PlatformException catch (e) {
+      debugPrint('Selettore di sistema: $e');
+      _nonPrese = true;
+    } on FileSystemException catch (e) {
+      debugPrint('Copia non riuscita: $e');
+      _nonPrese = true;
     } finally {
+      await eliminaTemporanei([
+        ...presi,
+        if (!consegnate && cartella != null)
+          for (final f in copiati)
+            (percorso: '${cartella.path}/${f.rel}', nome: f.rel),
+      ]);
       if (mounted) setState(() => _occupato = false);
     }
   }
@@ -180,13 +263,70 @@ class _SceltaFotoState extends ConsumerState<SceltaFoto>
     final a = _accesso;
     final conAccesso =
         a == AccessoGalleria.completo || a == AccessoGalleria.parziale;
+    if (_occupato) return _attesa(t, stili);
     return Column(
       children: [
+        if (_nonPrese)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              MisureScrl.spazio,
+              MisureScrl.spazioPiccolo,
+              MisureScrl.spazio,
+              0,
+            ),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                t.fotoNonPrese,
+                style: stili.bodyMedium?.copyWith(
+                  color: ColoriScrl.pericoloTesto,
+                ),
+              ),
+            ),
+          ),
+        if (_selettore.predefinito)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              MisureScrl.spazio,
+              MisureScrl.spazioPiccolo,
+              MisureScrl.spazio,
+              0,
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const ValueKey('scelta-google-foto'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, MisureScrl.tocco),
+                ),
+                onPressed: _dalTelefono,
+                icon: const Icon(Icons.photo_library_outlined, size: 20),
+                label: Text(t.apriGoogleFoto),
+              ),
+            ),
+          ),
         Expanded(
           child: a == null
               ? const SizedBox.shrink()
               : conAccesso
-              ? _griglia(t)
+              ? ListenableBuilder(
+                  listenable: _elenco,
+                  builder: (context, _) => Column(
+                    children: [
+                      _barra(t),
+                      Expanded(
+                        // Lo scorrimento non arriva alla barra del titolo, che altrimenti si colora e si stacca da
+                        // quella della cartella
+                        child: NotificationListener<Notification>(
+                          onNotification: (n) =>
+                              n is ScrollNotification ||
+                              n is ScrollMetricsNotification,
+                          child: _griglia(t),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
               : _senzaAccesso(t, stili, a),
         ),
         if (a == AccessoGalleria.parziale)
@@ -205,7 +345,26 @@ class _SceltaFotoState extends ConsumerState<SceltaFoto>
     );
   }
 
+  /// Mentre il selettore è aperto e poi finché le foto (magari dal cloud) non sono nel progetto.
+  Widget _attesa(Testi t, TextTheme stili) => Center(
+    child: Semantics(
+      liveRegion: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const CircularProgressIndicator(),
+          const SizedBox(height: MisureScrl.spazio),
+          Text(t.preparoFoto, style: stili.bodyMedium),
+        ],
+      ),
+    ),
+  );
+
   Widget _senzaAccesso(Testi t, TextTheme stili, AccessoGalleria a) {
+    // Android dice «negato» anche se il permesso non è mai stato chiesto: ci si crede solo dopo averlo chiesto
+    final android = _selettore.predefinito;
+    final daChiedere =
+        a == AccessoGalleria.daChiedere || (android && !_rifiutato);
     return Padding(
       padding: const EdgeInsets.all(MisureScrl.spazio * 2),
       child: Center(
@@ -219,15 +378,18 @@ class _SceltaFotoState extends ConsumerState<SceltaFoto>
             ),
             const SizedBox(height: MisureScrl.spazio),
             Text(
-              a == AccessoGalleria.negato
-                  ? t.accessoNegato
-                  : t.accessoDaChiedere,
+              daChiedere ? t.accessoDaChiedere : t.accessoNegato,
               textAlign: TextAlign.center,
               style: stili.bodyMedium,
             ),
             const SizedBox(height: MisureScrl.spazio),
-            if (a == AccessoGalleria.daChiedere)
+            if (daChiedere)
               FilledButton(onPressed: _chiedi, child: Text(t.consentiAccesso))
+            else if (android)
+              FilledButton(
+                onPressed: _galleria.apriImpostazioni,
+                child: Text(t.apriImpostazioni),
+              )
             else
               FilledButton(
                 onPressed: _dalTelefono,
@@ -239,31 +401,147 @@ class _SceltaFotoState extends ConsumerState<SceltaFoto>
     );
   }
 
-  Widget _griglia(Testi t) {
-    return GridView.builder(
-      controller: _scorri,
-      padding: const EdgeInsets.all(2),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: 2,
-        crossAxisSpacing: 2,
+  /// Cartella a sinistra (apre l'elenco), ordine per data a destra (un tocco lo inverte).
+  Widget _barra(Testi t) {
+    final nome = nomeCartella(t, _elenco.cartella);
+    final recenti = _elenco.recentiPrima;
+    final ordine = recenti ? t.ordinePiuRecenti : t.ordineMenoRecenti;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: MisureScrl.spazioPiccolo),
+      child: Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Semantics(
+                button: true,
+                label: t.cartellaGalleria(nome),
+                excludeSemantics: true,
+                onTap: _cambiaCartella,
+                child: TextButton(
+                  key: const ValueKey('scelta-cartella'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: ColoriScrl.testo,
+                  ),
+                  onPressed: _cambiaCartella,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.folder_outlined, size: 20),
+                      const SizedBox(width: MisureScrl.spazioPiccolo),
+                      Flexible(
+                        child: Text(
+                          nome,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const Icon(Icons.arrow_drop_down_rounded),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Semantics(
+            button: true,
+            label: t.ordineGalleria(ordine),
+            excludeSemantics: true,
+            onTap: _cambiaOrdine,
+            child: TextButton.icon(
+              key: const ValueKey('scelta-ordine'),
+              onPressed: _cambiaOrdine,
+              icon: Icon(
+                recenti
+                    ? Icons.arrow_downward_rounded
+                    : Icons.arrow_upward_rounded,
+                size: 18,
+              ),
+              label: Text(ordine),
+            ),
+          ),
+        ],
       ),
-      itemCount: _elementi.length,
-      itemBuilder: (context, i) {
-        final e = _elementi[i];
-        final n = _ordine.indexOf(e.entita.id);
-        return _TesseraGalleria(
-          elemento: e,
-          numero: n < 0 ? null : n + 1,
-          onTap: () => _tocca(e),
-          etichetta: t.fotoNumero(i + 1),
+    );
+  }
+
+  Widget _griglia(Testi t) {
+    final n = _elenco.quante;
+    if (n == null) return const SizedBox.shrink();
+    if (n == 0) {
+      return Center(
+        child: Text(
+          t.cartellaVuota,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
+    }
+    final numeri = {for (final (i, id) in _scelti.keys.indexed) id: i + 1};
+    return LayoutBuilder(
+      builder: (context, misure) {
+        // Altezza di tutta la griglia: il cursore laterale serve solo se c'è parecchio da scorrere
+        double lunghezza(double larghezza) {
+          final lato = (larghezza - _distanza * (_colonne + 1)) / _colonne;
+          final righe = (n / _colonne).ceil();
+          return righe * (lato + _distanza) + _distanza;
+        }
+
+        final alta = misure.maxHeight;
+        final conCursore = lunghezza(misure.maxWidth) > alta * 2;
+        final margine = conCursore ? CursoreDate.larghezza : 0.0;
+        final griglia = GridView.builder(
+          controller: _scorri,
+          padding: EdgeInsets.fromLTRB(
+            _distanza,
+            _distanza,
+            _distanza + margine,
+            _distanza,
+          ),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: _colonne,
+            mainAxisSpacing: _distanza,
+            crossAxisSpacing: _distanza,
+          ),
+          itemCount: n,
+          itemBuilder: (context, i) {
+            _elenco.serve(i);
+            final e = _elenco[i];
+            if (e == null) return const ColoredBox(color: ColoriScrl.rilievo);
+            final id = e.entita.id;
+            return _TesseraGalleria(
+              key: ValueKey(id),
+              elemento: e,
+              miniature: _miniature,
+              numero: numeri[id],
+              onTap: () => _tocca(e),
+              etichetta: t.fotoNumero(i + 1),
+              data: e.data,
+            );
+          },
+        );
+        if (!conCursore) return griglia;
+        return Stack(
+          children: [
+            griglia,
+            Positioned.fill(
+              child: CursoreDate(
+                scorri: _scorri,
+                massimo: lunghezza(misure.maxWidth - margine) - alta,
+                dataA: (f) {
+                  final i = (f * (n - 1)).round();
+                  _elenco.serve(i);
+                  return _elenco.dataVicina(i);
+                },
+              ),
+            ),
+          ],
         );
       },
     );
   }
 
   Widget _piede(Testi t, bool conAccesso) {
-    final n = _ordine.length;
+    final n = _scelti.length;
     return SafeArea(
       top: false,
       child: Padding(
@@ -298,48 +576,80 @@ class _SceltaFotoState extends ConsumerState<SceltaFoto>
 /// Miniatura della galleria con il numero d'ordine se scelta, e il segno dei video.
 class _TesseraGalleria extends StatefulWidget {
   const _TesseraGalleria({
+    super.key,
     required this.elemento,
+    required this.miniature,
     required this.numero,
     required this.onTap,
     required this.etichetta,
+    required this.data,
   });
 
   final ElementoGalleria elemento;
+  final MiniatureGalleria miniature;
   final int? numero;
   final VoidCallback onTap;
   final String etichetta;
+
+  /// Data della foto, letta dai lettori di schermo.
+  final DateTime? data;
 
   @override
   State<_TesseraGalleria> createState() => _TesseraGalleriaState();
 }
 
 class _TesseraGalleriaState extends State<_TesseraGalleria> {
-  late final Future<Uint8List?> _dati = widget.elemento.entita
-      .thumbnailDataWithSize(const ThumbnailSize.square(240));
+  /// Chi passa e basta, mentre si corre con il cursore laterale, non chiede neanche la miniatura.
+  static const Duration _attesa = Duration(milliseconds: 60);
+
+  Uint8List? _dati;
+  Timer? _fraPoco;
+
+  String get _id => widget.elemento.entita.id;
+
+  @override
+  void initState() {
+    super.initState();
+    _dati = widget.miniature[_id];
+    if (_dati == null) {
+      _fraPoco = Timer(
+        _attesa,
+        () => widget.miniature.chiedi(widget.elemento, _pronta),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _fraPoco?.cancel();
+    widget.miniature.lascia(_id, _pronta);
+    super.dispose();
+  }
+
+  void _pronta(Uint8List dati) => setState(() => _dati = dati);
 
   @override
   Widget build(BuildContext context) {
     final scelta = widget.numero != null;
+    final dati = _dati;
+    final data = widget.data;
     return Semantics(
       button: true,
       selected: scelta,
       label: widget.etichetta,
+      value: data == null
+          ? null
+          : MaterialLocalizations.of(context).formatMediumDate(data),
       excludeSemantics: true,
       child: GestureDetector(
         onTap: widget.onTap,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            FutureBuilder<Uint8List?>(
-              future: _dati,
-              builder: (context, s) => s.data == null
-                  ? const ColoredBox(color: ColoriScrl.rilievo)
-                  : Image.memory(
-                      s.data!,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                    ),
-            ),
+            if (dati == null)
+              const ColoredBox(color: ColoriScrl.rilievo)
+            else
+              Image.memory(dati, fit: BoxFit.cover, gaplessPlayback: true),
             if (widget.elemento.video)
               const Positioned(
                 left: 4,
