@@ -6,7 +6,7 @@ from typing import Optional
 
 from PyQt6.QtCore import Qt, QMimeData, QPointF, QRectF
 from PyQt6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPixmap, QRadialGradient
-from PyQt6.QtWidgets import QApplication, QColorDialog, QDialog, QMenu
+from PyQt6.QtWidgets import QApplication, QDialog, QMenu
 
 from scrollr.canvas.caption_item import CaptionItem
 from scrollr.canvas.photo_item import PhotoItem
@@ -608,15 +608,30 @@ class InspectorMixin:
         self._schedule_commit()
 
     def _pick_photo_border_color(self):
-        item = self._get_primary_selected()
-        initial = item.border_color if item else QColor("#FFFFFF")
-        col = QColorDialog.getColor(initial, self, "Colore del bordo")
-        if col.isValid():
-            for sel in self._selected_photos():
-                sel.border_color = col
-                sel.update()
-            self.btn_border_color.setIcon(swatch_icon(col))
-            self._schedule_commit()
+        photos = self._selected_photos()
+        if not photos:
+            return
+        before = [(p, p.border_color, p.border_width, p.auto_border) for p in photos]
+        visible = min(self._visible_stroke_width(), float(self.slider_border.maximum()))
+
+        def apply(col: QColor):
+            for p in photos:
+                p.prepareGeometryChange()  # Di una foto scontornata il bordo sta fuori dalla sagoma
+                p.border_color = QColor(col)
+                if p.border_width <= 0:
+                    p.border_width = visible  # Scegliere il colore del bordo lo mostra, come per le forme
+                    p.auto_border = False
+                p.update()
+
+        def restore():
+            for p, col, width, auto in before:
+                p.prepareGeometryChange()
+                p.border_color, p.border_width, p.auto_border = col, width, auto
+                p.update()
+
+        primary = self._get_primary_selected() or photos[0]
+        if self._pick_color_live(primary.border_color, "Colore del bordo", apply, restore):
+            self._sync_inspector_from_item(primary)  # Colore del pulsante e spessore, se si è acceso
 
     def _apply_style_to_all_photos(self, scope: str = "all"):
         radius = float(self.slider_radius.value())

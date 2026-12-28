@@ -8,7 +8,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from PyQt6.QtCore import Qt, QSize, QPointF, QRect, QRectF, QTimer, pyqtSignal
 from PyQt6.QtGui import QPixmap, QColor, QIcon, QPainter, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QColorDialog,
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox,
     QButtonGroup, QDialog, QRadioButton, QListWidget, QListWidgetItem, QListView, QAbstractItemView, QLineEdit,
     QSizePolicy, QScrollArea, QGridLayout, QFrame, QToolButton, QSpinBox, QAbstractSpinBox, QFileDialog,
     QStackedWidget
@@ -1314,13 +1314,20 @@ class BackgroundDialog(QDialog):
 
     def _pick(self, which: int):
         initial = self._c1 if which == 1 else self._c2
-        col = QColorDialog.getColor(initial, self, "Colore dello sfondo")
-        if col.isValid():
+
+        def apply(col: QColor):
             if which == 1:
-                self._c1 = col
+                self._c1 = QColor(col)
             else:
-                self._c2 = col
+                self._c2 = QColor(col)
             self._apply()
+
+        self.setWindowOpacity(0.0)  # Copriva la pagina che si sta colorando; nascosta davvero, si chiuderebbe
+        try:
+            self.win._ask_color(self, initial, "Colore finale dello sfondo" if which == 2 else "Colore dello sfondo",
+                                apply, lambda: apply(initial))
+        finally:
+            self.setWindowOpacity(1.0)
 
     def _apply(self, *_):
         mode = self._mode()

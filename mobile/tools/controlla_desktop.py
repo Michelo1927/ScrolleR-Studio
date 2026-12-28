@@ -335,14 +335,17 @@ def parte_chiavi(esito: Esito, tmp: str):
 def neutralizza_finestre():
     """Nessuna finestra si apre, nessun file si scrive, niente rete. Le scelte di colore rispondono con un colore."""
     from PyQt6.QtGui import QColor, QDesktopServices
-    from PyQt6.QtWidgets import QColorDialog, QDialog, QFileDialog, QMenu, QMessageBox
+    from PyQt6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox
+    from scrollr.color_dialog import ColorDialog
     g.neutralizza_dialoghi()
     QDialog.exec = lambda self, *a: 0
     QMessageBox.exec = lambda self, *a: 0
     QMessageBox.about = staticmethod(lambda *a: None)
     QMenu.exec = lambda self, *a: None
     QDialog.show = QDialog.open = lambda self, *a: None
-    QColorDialog.getColor = staticmethod(lambda *a, **k: QColor("#FF3478AB"))
+    ColorDialog.exec = lambda self, *a: int(QDialog.DialogCode.Accepted)
+    ColorDialog.color = lambda self: QColor("#FF3478AB")
+    ColorDialog.touched = lambda self: True
     QFileDialog.getOpenFileName = QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: ("", ""))
     QFileDialog.getOpenFileNames = staticmethod(lambda *a, **k: ([], ""))
     QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: "")

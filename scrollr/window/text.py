@@ -3,7 +3,6 @@ from typing import Optional
 
 from PyQt6.QtCore import QPointF
 from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import QColorDialog
 
 from scrollr.canvas.caption_item import CaptionItem
 from scrollr.canvas.text_item import TextItem
@@ -100,21 +99,28 @@ class TextMixin:
         if not texts:
             return
         initial = {"color": texts[0].color, "box": texts[0].box_color, "outline": texts[0].outline_color}[which]
-        options = QColorDialog.ColorDialogOption.ShowAlphaChannel if which == "box" else QColorDialog.ColorDialogOption(0)
         title = {"color": "Colore del testo", "box": "Colore dell'etichetta", "outline": "Colore del contorno"}[which]
-        col = QColorDialog.getColor(initial, self, title, options)
-        if not col.isValid():
-            return
-        for t in texts:
-            if which == "color":
-                t.color = col
-            elif which == "outline":
-                t.outline_color = col
-                if t.outline <= 0:
-                    t.outline = max(2.0, round(t.font_size * 0.05))  # Scelto il colore: il contorno si vede subito
-            else:
-                t.box_color = col
-                t.box = True
-            t.relayout()
-        self._sync_inspector_from_item(None)
-        self._schedule_commit()
+        before = [(t, t.color, t.outline, t.outline_color, t.box, t.box_color, t.pos()) for t in texts]
+
+        def apply(col: QColor):
+            for t in texts:
+                if which == "color":
+                    t.color = QColor(col)
+                elif which == "outline":
+                    t.outline_color = QColor(col)
+                    if t.outline <= 0:
+                        t.outline = max(2.0, round(t.font_size * 0.05))  # Scelto il colore: il contorno si vede subito
+                else:
+                    t.box_color = QColor(col)
+                    t.box = True
+                t.relayout()
+
+        def restore():
+            for t, color, outline, outline_color, box, box_color, pos in before:
+                t.color, t.outline, t.outline_color = color, outline, outline_color
+                t.box, t.box_color = box, box_color
+                t.relayout()
+                t.setPos(pos)
+
+        if self._pick_color_live(initial, title, apply, restore, alpha=which == "box"):
+            self._sync_inspector_from_item(None)

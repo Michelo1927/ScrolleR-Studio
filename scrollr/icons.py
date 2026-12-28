@@ -2,7 +2,7 @@
 import math
 from typing import Dict, Optional
 
-from PyQt6.QtCore import Qt, QRectF, QPointF
+from PyQt6.QtCore import QRect, Qt, QRectF, QPointF
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QBrush, QPainterPath, QIcon, QPolygonF, QConicalGradient
 
 from scrollr.shapes import LINE_KINDS, shape_path
@@ -285,6 +285,17 @@ def icon_pixmap(name: str, color: str, size: int) -> QPixmap:
         poly((6.2, 7), (7.2, 20), (16.8, 20), (17.8, 7))
         line(10, 10.5, 10, 16.5)
         line(14, 10.5, 14, 16.5)
+    elif name in ("star", "star_full"):
+        pts = [QPointF(12 + r * math.sin(math.radians(36 * i)), 12.8 - r * math.cos(math.radians(36 * i)))
+               for i, r in enumerate((9.0, 3.9) * 5)]
+        if name == "star_full":
+            p.setBrush(QBrush(col))
+        p.drawPolygon(QPolygonF(pts))
+    elif name == "eyedropper":
+        poly((12.5, 8.5), (5, 16), (4, 20), (8, 19), (15.5, 11.5))
+        line(11, 7, 17, 13)
+        p.setBrush(QBrush(col))
+        p.drawPolygon(QPolygonF([QPointF(13.5, 7.8), QPointF(17, 4.2), QPointF(19.8, 7), QPointF(16.2, 10.5)]))
     elif name == "crop":
         poly((7, 3), (7, 17), (21, 17))
         poly((3, 7), (17, 7), (17, 21))
@@ -491,12 +502,24 @@ def ratio_icon(ratio: Optional[tuple], size: int = 40) -> QIcon:
     return icon
 
 
+def paint_checker(p: QPainter, rect: QRect, cell: int = 6):
+    """Scacchiera della trasparenza."""
+    p.fillRect(rect, QColor(THEME["checker_light"]))
+    dark = QColor(THEME["checker_dark"])
+    for j, y in enumerate(range(rect.top(), rect.bottom() + 1, cell)):
+        for i, x in enumerate(range(rect.left(), rect.right() + 1, cell)):
+            if (i + j) % 2:
+                p.fillRect(QRect(x, y, cell, cell).intersected(rect), dark)
+
+
 def swatch_icon(color: QColor, size: int = 16) -> QIcon:
     pm = QPixmap(size * 2, size * 2)
     pm.setDevicePixelRatio(2.0)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    if color.alpha() < 255:
+        paint_checker(p, QRect(2, 2, size - 4, size - 4), max(2, (size - 4) // 4))
     # Campione quadrato con doppio filo, come i colori di primo piano/sfondo di Photoshop
     p.setPen(QPen(QColor("#000000"), 1.0))
     p.setBrush(QBrush(color))

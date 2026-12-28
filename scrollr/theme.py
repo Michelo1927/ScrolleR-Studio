@@ -698,7 +698,7 @@ def build_stylesheet() -> str:
         }
 
         /* ---- Finestre di dialogo ---- */
-        QMessageBox, QProgressDialog, QColorDialog {
+        QMessageBox, QProgressDialog {
             background-color: @panel;
         }
         QProgressBar {

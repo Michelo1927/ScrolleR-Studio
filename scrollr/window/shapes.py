@@ -1,5 +1,5 @@
 """Forme grafiche: inserimento e proprietà (riempimento, bordo, opacità)."""
-from typing import Optional
+from typing import List, Optional
 
 from PyQt6.QtCore import QPointF
 from PyQt6.QtGui import QColor
@@ -84,10 +84,8 @@ class ShapesMixin:
     def _visible_stroke_width(self) -> float:
         return float(max(2, round(min(self.scene.frame_w, self.scene.frame_h) * 0.008)))
 
-    def _set_shape_color(self, which: str, color: QColor):
-        if self._updating_inspector:
-            return
-        shapes = self._selected_shapes()
+    def _paint_shapes(self, shapes: List[ShapeItem], which: str, color: QColor):
+        """Dà il colore alle forme, senza ricordarlo né passare da Annulla/Ripeti."""
         for sh in shapes:
             if which == "fill" and not sh.is_line:
                 sh.fill_color = QColor(color)
@@ -99,10 +97,40 @@ class ShapesMixin:
                 if sh.stroke_width <= 0 and not sh.is_line:
                     sh.stroke_width = self._visible_stroke_width()  # Scegliere il colore del bordo lo mostra
             sh.update()
+
+    def _set_shape_color(self, which: str, color: QColor):
+        if self._updating_inspector:
+            return
+        shapes = self._selected_shapes()
+        self._paint_shapes(shapes, which, color)
         if shapes:
             self._remember_shape_style(shapes[0])
             self._sync_inspector_from_item(None)
             self._schedule_commit()
+
+    def _pick_shape_color(self, which: str):
+        """«Altro colore» di riempimento o bordo: finestra dei colori con l'anteprima sulla pagina."""
+        shapes = self._selected_shapes()
+        if not shapes:
+            return
+        before = [(sh, sh.fill_color, sh.stroke_color, sh.stroke_width) for sh in shapes]
+
+        def restore():
+            for sh, fill, stroke, width in before:
+                sh.fill_color, sh.stroke_color, sh.stroke_width = fill, stroke, width
+                sh.update()
+
+        def apply(color: QColor):
+            for sh, _fill, _stroke, width in before:
+                sh.stroke_width = width  # Il bordo acceso da una prova trasparente non deve restare alle successive
+            self._paint_shapes(shapes, which, color)
+
+        title = "Colore di riempimento" if which == "fill" else \
+            "Colore della linea" if shapes[0].is_line else "Colore del bordo"
+        if self._pick_color_live(shapes[0].fill_color if which == "fill" else shapes[0].stroke_color, title,
+                                 apply, restore, alpha=True):
+            self._remember_shape_style(shapes[0])
+        self._sync_inspector_from_item(None)  # Anche se annullato: torna acceso il campione di prima
 
     def _on_shape_prop(self, prop: str, value):
         if self._updating_inspector:

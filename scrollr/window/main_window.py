@@ -4,7 +4,7 @@ from typing import List, Optional, Tuple
 
 from PyQt6.QtCore import Qt, QEvent, QPointF, QTimer
 from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import QApplication, QMainWindow, QColorDialog
+from PyQt6.QtWidgets import QApplication, QMainWindow
 
 from scrollr.canvas.page_grid import PageGridView
 from scrollr.canvas.scene import CollageScene
@@ -15,6 +15,7 @@ from scrollr.imaging import IMAGE_CACHE, image_paths_from_mime
 from scrollr.theme import build_stylesheet
 from scrollr.widgets import InputGuard
 from scrollr.window.captions import CaptionsMixin
+from scrollr.window.colors import ColorsMixin
 from scrollr.window.export import ExportMixin
 from scrollr.window.history import HistoryMixin
 from scrollr.window.inspector import InspectorMixin
@@ -33,7 +34,7 @@ from scrollr.window.video import VideoMixin
 
 class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin, TextMixin, ShapesMixin,
                  PagesMixin, HistoryMixin, ProjectMixin, MissingMixin, ExportMixin, UpdatesMixin, VideoMixin,
-                 CaptionsMixin, QMainWindow):
+                 CaptionsMixin, ColorsMixin, QMainWindow):
     """Finestra principale. Le funzioni sono divise nei mixin del pacchetto window."""
 
     ASPECT_RATIOS = {
@@ -295,14 +296,6 @@ class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin
         self._sync_page_panel()
         self.fit_canvas_in_view()
         self._schedule_commit()
-
-    def _pick_bg_color(self):
-        col = QColorDialog.getColor(self.scene.bg_color, self, "Colore di sfondo della tela")
-        if col.isValid():
-            self.scene.bg_color = col
-            self._refresh_bg_swatches()
-            self.scene.update()
-            self._schedule_commit()
 
     def _open_background_dialog(self):
         k = self._current_page()

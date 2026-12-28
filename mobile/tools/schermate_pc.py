@@ -218,6 +218,9 @@ def main() -> int:
             apri("anteprima", win.show_carousel_preview)
             apri("riordina", win.reorder_pages_dialog)
             apri("sfondo", win._open_background_dialog)
+            win._testo_prova[0].setSelected(True)
+            apri("colore", lambda: win._pick_text_color("box"))
+            win.scene.clearSelection()
             apri("ritaglia", lambda: win._crop_photo(una))
             apri("scorciatoie", win.show_shortcuts)
         for x in gruppi:

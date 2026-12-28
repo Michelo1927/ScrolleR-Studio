@@ -90,6 +90,14 @@ show it. The panel is as tall as the open tab, so it scrolls only when that tab 
 also be typed: click the number, type, press Enter. Colour sliders stay smooth while dragged (the preview is worked out
 on a small copy of the photo and redone at full quality on release). In the Colour and Style tabs, **Apply to…**
 copies the settings to the photos of the same page or to every photo in the project, colour and style separately.
+Every colour (texts, outlines, labels, shapes, photo borders, backgrounds) is chosen in the same **colour window**: a
+wheel with the hue on the ring and vividness and lightness in the square, three sliders with − and + for the smallest
+possible change (hold *Shift* while dragging to go ten times slower), an eyedropper that picks from anywhere on the
+screen with a magnifier, the hex code, red, green and blue values, and opacity where it applies. The page shows each
+colour while you try it, *Cancel* puts the old one back, and undo only records the colour you confirm. Choosing the
+colour of an outline or border that is still at zero turns it on, so you see it at once. The star saves a
+colour to your **favourites**, which stay for every project even after closing the app; below them are the quick
+colours and those already used in the project.
 A selected video gets an extra **Video** tab: a strip of its frames where you drag the edges to trim it and click
 a frame to make it the cover (the still shown before the video plays), plus audio and subtitles. The Colour tab
 works on videos too: the adjustments apply to every frame on the canvas, in playback and in the exported MP4
@@ -207,6 +215,7 @@ scrollr/
   video_timeline.py     strip of a video's frames in the Video tab: trim handles and cover frame
   widgets.py            ToggleSwitch, DropZone, library delegate, the bar that follows the selection
   dialogs.py            new project formats, carousel preview, page order, Export window, background dialog
+  color_dialog.py       colour window: wheel, eyedropper, hex code, favourites, colours used in the project
   start_dialog.py       start window at launch: recent projects with thumbnails, new project, open project
   crop_dialog.py        "Crop photo" window: crop area with handles and aspect ratios, or a hand-drawn cut-out shape
   captions.py           subtitles without Qt: phrases, splitting the text, balanced lines, .srt, pauses, auto timing
@@ -230,6 +239,7 @@ scrollr/
                         stair…), per-page settings and the Page panel
     inspector.py        editing selected items, align and distribute
     text.py, pages.py   carousel texts and pages
+    colors.py           choosing a colour with the live preview, saved favourites, colours used in the project
     shapes.py           inserting shapes and editing their fill, border and opacity
     history.py          undo / redo
     project.py          save / open, recent files and their thumbnails, start window, autosave

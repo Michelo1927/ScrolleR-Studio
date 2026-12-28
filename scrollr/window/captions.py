@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from PyQt6.QtCore import QPointF
 from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import QColorDialog, QFileDialog, QMessageBox, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFileDialog, QMessageBox, QVBoxLayout, QWidget
 
 from scrollr.canvas.caption_item import CaptionItem
 from scrollr.canvas.scene import reel_safe_polygon
@@ -217,14 +217,20 @@ class CaptionsMixin:
         caps = self._selected_captions()
         if not caps:
             return
-        col = QColorDialog.getColor(caps[0].tr_color, self, "Colore della traduzione")
-        if not col.isValid():
-            return
-        for c in caps:
-            c.tr_color = QColor(col)
-            c.update()
-        self.btn_caption_tr_color.setIcon(swatch_icon(col))
-        self._schedule_commit()
+        before = [(c, c.tr_color) for c in caps]
+
+        def apply(col: QColor):
+            for c in caps:
+                c.tr_color = QColor(col)
+                c.update()
+
+        def restore():
+            for c, col in before:
+                c.tr_color = col
+                c.update()
+
+        if self._pick_color_live(caps[0].tr_color, "Colore della traduzione", apply, restore):
+            self.btn_caption_tr_color.setIcon(swatch_icon(caps[0].tr_color))
 
     # ================= FILE .SRT =================
     def _srt_base_name(self, c: CaptionItem) -> str:
