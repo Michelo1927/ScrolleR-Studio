@@ -604,6 +604,23 @@ void main() {
       expect(b.foto(1).autoBorder, isFalse);
     });
 
+    testWidgets('scegliere il colore accende il bordo a 0; ✕ lo rispegne', (
+      tester,
+    ) async {
+      final b = _Banco(tester);
+      await b.apri();
+      await b.seleziona(1);
+      await b.apriStrumento('Cornice');
+      await b.tocca('Colore');
+      expect(b.foto(1).borderWidth, 0);
+      await tester.tap(find.bySemanticsLabel(RegExp(r'^Colore #')).at(3));
+      await tester.pump();
+      expect(b.foto(1).borderWidth, 9);
+      await b.annullaStrumento();
+      expect(b.foto(1).borderWidth, 0);
+      expect(b.passi, 1);
+    });
+
     testWidgets('«Applica a tutte» copia cornice, opacità e ombra', (
       tester,
     ) async {

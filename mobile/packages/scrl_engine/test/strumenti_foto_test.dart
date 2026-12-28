@@ -247,6 +247,19 @@ void main() {
       final q = conBordo(p.copyWith(autoBorder: true), 12);
       expect((q.borderWidth, q.autoBorder), (12.0, false));
     });
+    test('scegliere il colore accende il bordo solo se è a 0', () {
+      const rosso = 0xFFFF3B30;
+      final tela = CanvasState(frameW: 1080, frameH: 1440);
+      final q = conColoreBordo(p.copyWith(autoBorder: true), rosso, tela);
+      expect(
+        (q.borderColor, q.borderWidth, q.autoBorder),
+        (rosso, 9.0, false),
+      );
+      final largo = conColoreBordo(p.copyWith(borderWidth: 20), rosso, tela);
+      expect((largo.borderColor, largo.borderWidth), (rosso, 20.0));
+      final enorme = CanvasState(frameW: 9000, frameH: 9000);
+      expect(conColoreBordo(p, rosso, enorme).borderWidth, 40.0);
+    });
     test('opacità tra 5 e 100', () {
       expect(conOpacita(p, 0).opacity, 5);
       expect(conOpacita(p, 500).opacity, 100);

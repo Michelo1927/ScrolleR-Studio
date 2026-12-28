@@ -627,8 +627,12 @@ class PannelloCornice extends ConsumerWidget {
               ? const SizedBox.shrink()
               : SelettoreColore(
                   colore: foto.borderColor,
-                  onColore: (c) =>
-                      ctrl.modificaFotoSelezionate((p) => conColoreBordo(p, c)),
+                  onColore: (c) {
+                    final tela = ref.read(editorProvider).snapshot.canvas;
+                    ctrl.modificaFotoSelezionate(
+                      (p) => conColoreBordo(p, c, tela),
+                    );
+                  },
                 ),
         ),
       ],

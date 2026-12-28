@@ -8,8 +8,10 @@ library;
 import 'dart:math' as math;
 
 import '../color/colore.dart';
+import '../model/canvas_state.dart';
 import '../model/elements.dart';
 import '../model/snapshot.dart';
+import 'forme.dart' show spessoreVisibile;
 import 'geometria_foto.dart';
 import 'trasforma.dart';
 
@@ -275,8 +277,18 @@ PhotoItem conAngoli(PhotoItem p, int v) =>
 PhotoItem conBordo(PhotoItem p, int v) =>
     p.copyWith(borderWidth: v.toDouble(), autoBorder: false);
 
-PhotoItem conColoreBordo(PhotoItem p, int argb) =>
-    p.copyWith(borderColor: argb);
+/// `_pick_photo_border_color`: scegliere il colore accende il bordo se è a 0, così si vede subito.
+PhotoItem conColoreBordo(PhotoItem p, int argb, CanvasState c) =>
+    p.borderWidth > 0
+    ? p.copyWith(borderColor: argb)
+    : p.copyWith(
+        borderColor: argb,
+        borderWidth: math.min(
+          spessoreVisibile(c),
+          LimitiFoto.bordoMax.toDouble(),
+        ),
+        autoBorder: false,
+      );
 
 PhotoItem conOpacita(PhotoItem p, int v) =>
     p.copyWith(opacity: v.clamp(LimitiFoto.opacitaMin, LimitiFoto.opacitaMax));
