@@ -251,10 +251,7 @@ void main() {
       const rosso = 0xFFFF3B30;
       final tela = CanvasState(frameW: 1080, frameH: 1440);
       final q = conColoreBordo(p.copyWith(autoBorder: true), rosso, tela);
-      expect(
-        (q.borderColor, q.borderWidth, q.autoBorder),
-        (rosso, 9.0, false),
-      );
+      expect((q.borderColor, q.borderWidth, q.autoBorder), (rosso, 9.0, false));
       final largo = conColoreBordo(p.copyWith(borderWidth: 20), rosso, tela);
       expect((largo.borderColor, largo.borderWidth), (rosso, 20.0));
       final enorme = CanvasState(frameW: 9000, frameH: 9000);
