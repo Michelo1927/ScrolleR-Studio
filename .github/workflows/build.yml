@@ -58,6 +58,15 @@ jobs:
           Stop-Process -Id $p.Id
           Write-Host "L'app è partita"
 
+      # L'app installata fa anche da server MCP: deve rispondere su stdin/stdout
+      - name: Prova del collegamento per gli assistenti AI
+        shell: bash
+        run: |
+          app="dist/ScrolleR Studio/ScrolleR Studio.exe"
+          [ "$RUNNER_OS" = "macOS" ] && app="dist/ScrolleR Studio.app/Contents/MacOS/ScrolleR Studio"
+          echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | "$app" mcp > mcp.json
+          grep -q leggi_progetto mcp.json && echo "Il collegamento risponde"
+
       - name: Prova di avvio (Mac)
         if: runner.os == 'macOS'
         run: |

@@ -1,4 +1,4 @@
-"""Prototipo: l'assistente AI riprende lo stile di un progetto salvato, scelto dall'utente come modello."""
+"""L'assistente AI riprende lo stile di un progetto salvato, scelto dall'utente come modello."""
 import json
 import os
 from collections import Counter
@@ -104,7 +104,7 @@ class AssistantModelMixin:
     _assistant_model_path = ""
 
     def _choose_assistant_model(self, *_):
-        """File → Progetto modello per l'assistente…"""
+        """File → Assistente AI → Progetto modello…"""
         start = self._assistant_model_path or self.project_path or ""
         path, _ = QFileDialog.getOpenFileName(self, "Progetto modello per l'assistente", os.path.dirname(start),
                                               f"Progetto ScrolleR (*{PROJECT_EXT})")
@@ -117,6 +117,7 @@ class AssistantModelMixin:
             QMessageBox.warning(self, "Progetto modello per l'assistente", str(e))
             return
         self._assistant_model_path = path
+        self._refresh_assistant_guide()
         self.statusBar().showMessage(f"L'assistente può leggere «{model.name}» e riprenderne lo stile, senza cambiarlo", 8000)
 
     def _read_assistant_model(self, path: str) -> AssistantModel:
@@ -130,11 +131,11 @@ class AssistantModelMixin:
     def _assistant_model(self) -> AssistantModel:
         if not self._assistant_model_path:
             raise AssistantError("L'utente non ha scelto un modello: chiedigli di usare "
-                                 "File → Progetto modello per l'assistente…")
+                                 "File → Assistente AI → Progetto modello…")
         return self._read_assistant_model(self._assistant_model_path)
 
     # ---------- Leggi ----------
-    def _assistant_read_model(self, args: dict) -> dict:
+    def _assistant_read_model(self) -> dict:
         """Lo stile del modello, pagina per pagina, con la miniatura della prima se c'è."""
         model = self._assistant_model()
         c = model.canvas

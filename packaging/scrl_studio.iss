@@ -58,5 +58,42 @@ Root: HKA; Subkey: "Software\Classes\{#ProgId}"; ValueType: string; ValueName: "
 Root: HKA; Subkey: "Software\Classes\{#ProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\{#ProgId}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: assoc
 
+[Code]
+{ L'assistente AI tiene aperto «ScrolleR Studio.exe mcp», senza finestra: Setup non saprebbe chiuderlo e il file resterebbe
+  in uso. Qui si chiude solo quello; la finestra dell'app la fa chiudere Setup (CloseApplications), che lascia salvare. }
+procedure StopAssistantLink;
+var
+  Locator, Service, Processes, Process: Variant;
+  I: Integer;
+begin
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\cimv2');
+    Processes := Service.ExecQuery(
+      'SELECT * FROM Win32_Process WHERE Name = "{#AppExe}" AND CommandLine LIKE "% mcp"');
+    for I := 0 to Processes.Count - 1 do
+    begin
+      Process := Processes.ItemIndex(I);
+      Process.Terminate();
+    end;
+    if Processes.Count > 0 then
+      Sleep(500);
+  except
+    Log('Collegamento dell''assistente non chiuso: ' + GetExceptionMessage);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopAssistantLink;
+  Result := '';
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  StopAssistantLink;
+  Result := True;
+end;
+
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

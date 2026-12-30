@@ -51,6 +51,7 @@ sono la regola del progetto (piano mobile, §1 e §3).
 | Scorciatoie, rotella, selezione a riquadro, Spazio + trascina | Sì | No | Piano, §6 |
 | Pagine in fila o a scacchiera | Sì | Una pagina alla volta e «Riordina pagine» | Piano, §6 |
 | Contatore di fps e fluidità della tela | Sì | No | Riguarda solo il disegno della tela Qt |
+| Assistente AI | In prova, dal menu File | No | Serve un assistente installato sullo stesso computer (`docs/assistente-ai.md`) |
 
 ## Come si aggiorna
 

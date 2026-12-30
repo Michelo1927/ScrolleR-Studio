@@ -408,6 +408,15 @@ def icon_pixmap(name: str, color: str, size: int) -> QPixmap:
     elif name.startswith("mosaic_"):
         for x, y, w, h, filled in MOSAIC_ICON_CELLS.get(name[len("mosaic_"):], ()):
             rr(x, y, w, h, 1.2, brush=tint if filled else None)
+    elif name == "spark":
+        # Stella a quattro punte con una più piccola accanto: l'assistente AI
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(col))
+        for x, y, r in ((10, 13.5, 8.5), (19, 5.5, 4)):
+            star = QPainterPath(QPointF(x, y - r))
+            for dx, dy in ((r, 0), (0, r), (-r, 0), (0, -r)):
+                star.quadTo(QPointF(x, y), QPointF(x + dx, y + dy))
+            p.drawPath(star)
     elif name == "logo":
         p.setPen(Qt.PenStyle.NoPen)
         faded = QColor(col)

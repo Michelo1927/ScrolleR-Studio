@@ -1,10 +1,11 @@
-"""Prototipo: un assistente AI esterno (via MCP) legge e modifica il progetto aperto. Vedi docs/prototipo-mcp.md."""
+"""Un assistente AI esterno (via MCP) legge e modifica il progetto aperto. Vedi docs/assistente-ai.md."""
 import base64
 import json
 import math
 import os
 import random
 import re
+import time
 from typing import Dict, List, Optional
 
 from PyQt6 import sip
@@ -13,6 +14,7 @@ from PyQt6.QtGui import QColor, QFontDatabase, QPixmap
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
+from scrollr.assistant_dialog import AssistantGuide
 from scrollr.canvas.photo_item import PhotoItem
 from scrollr.canvas.shape_item import ShapeItem
 from scrollr.canvas.text_item import TextItem
@@ -83,6 +85,14 @@ def _clean_text(value, key: str, limit: int, empty: bool = False) -> str:
     return value.replace("\r\n", "\n").strip("\n") if value.strip() else ""
 
 
+def _alone(args: dict, *keys: str):
+    """Rifiuta gli argomenti diversi da `keys`: insieme non si capirebbe cosa fare prima."""
+    others = [key for key, value in args.items() if key not in keys and value not in (None, [], False)]
+    if others:
+        raise AssistantError(f"«{keys[0]}» non si usa insieme a {', '.join(f'«{key}»' for key in others)}: "
+                             "fai due richieste")
+
+
 def _color(args: dict, key: str) -> Optional[QColor]:
     value = args.get(key)
     if value is None:
@@ -100,7 +110,7 @@ class AssistantMixin:
     """
 
     ASSISTANT_WHOLE_CANVAS = ("Il progetto usa «A cavallo» o «Scala» su tutta la tela: prima torna alle pagine separate "
-                              "con unisci_pagine, tutta_la_tela «no», se l'utente è d'accordo")
+                              "con gestisci_pagine, tutta_la_tela «no», se l'utente è d'accordo")
     ASSISTANT_MAX_REQUEST = 1_000_000  # Byte di una richiesta
     ASSISTANT_MAX_TEXT = 40_000        # Caratteri delle pagine in una risposta: di più, alcuni client la rifiutano
     ASSISTANT_MAX_PAGES = 6            # Immagini per richiesta: i client limitano la grandezza delle risposte
@@ -108,6 +118,8 @@ class AssistantMixin:
     ASSISTANT_MAX_IMAGES = 700_000     # Caratteri di tutte le immagini di una risposta (alcuni client si fermano a 1 MB)
     _assistant_server: Optional[QLocalServer] = None
     _assistant_busy = False            # Una richiesta è in corso
+    _assistant_last: Optional[time.struct_time] = None  # Ora dell'ultima richiesta, da quando è acceso
+    _assistant_guide: Optional[AssistantGuide] = None
     ASSISTANT_BACKGROUNDS = {"colore": "solid", "sfumatura": "gradient", "foto": "blur"}
     ASSISTANT_DIRECTIONS = {"verticale": "vertical", "orizzontale": "horizontal", "diagonale": "diagonal"}
     # Regolazioni e filtri delle foto: nome per l'assistente → chiave dell'app
@@ -140,31 +152,62 @@ class AssistantMixin:
 
     # ---------- Collegamento ----------
     def _toggle_assistant(self, on: bool):
-        """File → Collega un assistente AI (prova)."""
+        """File → Assistente AI → Accendi il collegamento."""
         if not on:
             self._stop_assistant()
             self._sync_assistant_menu()
             self.statusBar().showMessage("Assistente scollegato", 4000)
             return
-        answer = QMessageBox.question(
-            self, "Collegare un assistente AI?",
-            "Un assistente AI su questo computer (per esempio Claude) potrà leggere e modificare il progetto aperto, "
-            "finché non lo scolleghi o chiudi ScrolleR Studio.\n\n"
-            "Le foto e i testi che guarda vengono inviati al servizio dell'assistente.\n"
-            "Può prendere altre foto, esportare e leggere un progetto modello solo da dove scegli tu, dal menu File.\n"
-            + kb("Ogni sua modifica si annulla con Ctrl+Z."))
-        error = self._start_assistant() if answer == QMessageBox.StandardButton.Yes else ""
+        error = self._start_assistant() if self._confirm_assistant() else ""
         if error:
             QMessageBox.warning(self, "Assistente non collegato", error)
         elif self._assistant_server is not None:
             self.statusBar().showMessage("Pronto per l'assistente AI", 5000)
-        self.act_assistant.setChecked(self._assistant_server is not None)
         self._sync_assistant_menu()
+
+    def _confirm_assistant(self) -> bool:
+        """Il consenso dell'utente: Invio e Esc annullano, per accendere si deve scegliere."""
+        box = QMessageBox(
+            QMessageBox.Icon.Question, "Accendere il collegamento?",
+            "Un assistente AI su questo computer (per esempio Claude) potrà leggere e modificare il progetto aperto, "
+            "finché non spegni il collegamento o chiudi ScrolleR Studio.\n\n"
+            "Le foto e i testi che guarda vengono inviati al servizio dell'assistente.\n"
+            "Può prendere altre foto, esportare e leggere un progetto modello solo da dove scegli tu, dal menu File.\n"
+            + kb("Ogni sua modifica si annulla con Ctrl+Z."), parent=self)
+        turn_on = box.addButton("Accendi", QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton("Annulla", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is turn_on
 
     def _sync_assistant_menu(self):
         """Cartelle e modello si scelgono solo con l'assistente collegato: quando si scollega vengono dimenticate."""
+        on = self._assistant_server is not None
+        self.act_assistant.setChecked(on)
+        self.act_assistant.setText("Collegamento acceso" if on else "Accendi il collegamento")
+        self.btn_assistant.setVisible(on)
         for act in (self.act_assistant_photos, self.act_assistant_model, self.act_assistant_export):
-            act.setEnabled(self._assistant_server is not None)
+            act.setEnabled(on)
+        self._refresh_assistant_guide()
+
+    def show_assistant_guide(self, *_):
+        """File → Assistente AI → Come funziona…"""
+        if self._assistant_guide is None:
+            self._assistant_guide = AssistantGuide(self)
+        self._refresh_assistant_guide()
+        self._assistant_guide.show()
+        self._assistant_guide.raise_()
+        self._assistant_guide.activateWindow()
+
+    def _refresh_assistant_guide(self):
+        if self._assistant_guide is not None:
+            self._assistant_guide.refresh()
+
+    def _assistant_chosen(self) -> tuple:
+        """Nomi di ciò che l'utente ha scelto per l'assistente: (cartelle di foto, dove esportare, modello)."""
+        return tuple([os.path.basename(p) or p for p in paths if p] for paths in (
+            self._assistant_folders, [self._assistant_export_folder], [self._assistant_model_path]))
 
     def _start_assistant(self) -> str:
         """Apre il canale; ritorna il motivo se non ci riesce (vuoto = aperto)."""
@@ -184,6 +227,7 @@ class AssistantMixin:
         self._assistant_serving: List[QLocalSocket] = []  # Collegamenti con una richiesta in corso
         self._forget_assistant_folders()
         self._assistant_seen = None
+        self._assistant_last = None
         self._assistant_steps: List[dict] = []  # Passaggi della cronologia fatti dall'assistente
         self._assistant_library: Dict[str, str] = {}  # Id delle foto della libreria: {percorso: id}
         return ""
@@ -244,12 +288,11 @@ class AssistantMixin:
         reads = {"leggi": self._assistant_read, "anteprima": self._assistant_preview, "annulla": self._assistant_undo,
                  "cartella": self._assistant_list_folder, "aggiungi": self._assistant_add_photos,
                  "nuovo": self._assistant_new_project, "esporta": self._assistant_export,
-                 "guarda": self._assistant_watch, "modello": self._assistant_read_model}
+                 "guarda": self._assistant_watch}
         edits = {"disponi": self._assistant_layout, "scrivi": self._assistant_write,
-                 "sfondo": self._assistant_background, "pagine": self._assistant_arrange,
-                 "inquadra": self._assistant_frame, "ritocca": self._assistant_retouch,
-                 "forme": self._assistant_shapes, "unisci": self._assistant_join, "numeri": self._assistant_numbers,
-                 "formato": self._assistant_format, "note": self._assistant_notes, "taglia": self._assistant_trim,
+                 "sfondo": self._assistant_background, "pagine": self._assistant_manage_pages,
+                 "ritocca": self._assistant_retouch, "forme": self._assistant_shapes,
+                 "numeri": self._assistant_numbers, "note": self._assistant_notes, "taglia": self._assistant_trim,
                  "sottotitoli": self._assistant_captions, "applica": self._assistant_apply_model}
         try:
             request = json.loads(line)
@@ -260,6 +303,8 @@ class AssistantMixin:
                 raise TypeError
         except (ValueError, KeyError, TypeError):
             return {"errore": "Richiesta non valida"}
+        self._assistant_last = time.localtime()
+        self._refresh_assistant_guide()
         app = QApplication.instance()
         if (app.activeModalWidget() is not None or app.activePopupWidget() is not None or self._restoring
                 or self._loading_project or self.scene.is_exporting or self._assistant_busy
@@ -487,6 +532,9 @@ class AssistantMixin:
         return {"libreria": out, **({"libreria_continua_da": end} if end <= len(paths) else {})}
 
     def _assistant_read(self, args: dict) -> dict:
+        if _flag(args, "modello"):
+            _alone(args, "modello")
+            return self._assistant_read_model()
         wanted = args.get("pagine")
         if wanted is not None:
             if not isinstance(wanted, list) or not wanted:
@@ -816,6 +864,17 @@ class AssistantMixin:
         return self._assistant_done(set(pages), "ha cambiato lo sfondo:")
 
     # ---------- Pagine ----------
+    def _assistant_manage_pages(self, args: dict) -> dict:
+        """Ordine, unioni o formato delle pagine: una cosa per volta, perché dopo i numeri possono cambiare."""
+        for keys, action in ((("ordine", "elimina"), self._assistant_arrange),
+                             (("unisci", "separa"), self._assistant_join),
+                             (("tutta_la_tela",), self._assistant_whole_canvas),
+                             (("formato",), self._assistant_format)):
+            if any(args.get(key) for key in keys):
+                _alone(args, *keys)
+                return action(args)
+        raise AssistantError("Indica «ordine», «unisci», «separa», «tutta_la_tela» oppure «formato»")
+
     def _assistant_arrange(self, args: dict) -> dict:
         """
         Le pagine nell'ordine voluto: «ordine» elenca i numeri di adesso (ripetuto = duplicata, 0 = pagina
@@ -883,9 +942,9 @@ class AssistantMixin:
     # ---------- Inquadra ----------
     def _assistant_frame(self, args: dict) -> dict:
         """Zoom e punto della foto da portare al centro del riquadro (per quanto la foto lo permette)."""
-        entries = _dicts(args, "foto")
+        entries = _dicts(args, "inquadra")
         if not entries:
-            raise AssistantError("«foto» è vuoto")
+            raise AssistantError("«inquadra» è vuoto")
         touched = set()
         for entry in entries:
             p = self._assistant_find_photo(entry.get("id"))
@@ -915,6 +974,9 @@ class AssistantMixin:
     # ---------- Ritocca ----------
     def _assistant_retouch(self, args: dict) -> dict:
         """Filtro, regolazioni, bordi e ombra: delle foto indicate, di quelle delle pagine indicate o di tutte."""
+        if args.get("inquadra"):
+            _alone(args, "inquadra")
+            return self._assistant_frame(args)
         if args.get("foto") is not None:
             photos = []
             for photo_id in _strings(args, "foto"):
@@ -1114,9 +1176,8 @@ class AssistantMixin:
 
     # ---------- Pagine unite ----------
     def _assistant_join(self, args: dict) -> dict:
-        """Unisce o separa una pagina e la successiva; oppure «A cavallo» e «Scala» su tutta la tela."""
+        """Unisce o separa una pagina e la successiva."""
         sc = self.scene
-        whole = _choice(args, "tutta_la_tela", ("no", *self.ASSISTANT_CANVAS_MODES))
         wanted: Dict[int, bool] = {}
         for key, on in (("unisci", True), ("separa", False)):
             values = args.get(key) or []
@@ -1131,27 +1192,28 @@ class AssistantMixin:
                 if sc.page_locked(k) or sc.page_locked(k + 1):
                     raise AssistantError(f"La pagina {(k if sc.page_locked(k) else k + 1) + 1} è bloccata dall'utente")
                 wanted[k] = on
-        if whole is not None:
-            if wanted:
-                raise AssistantError("Usa «tutta_la_tela» da sola, senza «unisci» e «separa»")
-            mode = self.ASSISTANT_CANVAS_MODES.get(whole)
-            if mode == self._canvas_mode():
-                raise AssistantError("È già così: niente da cambiare")
-            if mode and not self._layout_photos():
-                raise AssistantError("Non ci sono foto da disporre")
-            if mode and sc.num_frames < 2:
-                raise AssistantError("Servono almeno 2 pagine: aggiungine con disponi_foto")
-            self._on_canvas_mode_button(mode or self._canvas_mode())
-            return self._assistant_done(set(range(sc.num_frames)), "ha cambiato la disposizione di tutta la tela",
-                                        numbers=False)
         if self._canvas_mode():
             raise AssistantError(self.ASSISTANT_WHOLE_CANVAS)
         changes = {k: on for k, on in wanted.items() if sc.joined(k) != on}
         if not changes:
-            raise AssistantError("Niente da cambiare: indica pagine da unire o separare, oppure «tutta_la_tela»")
+            raise AssistantError("Niente da cambiare: quelle pagine sono già così")
         for k, on in changes.items():
             self._set_page_joined(k, on)
         return self._assistant_done({f for k in changes for f in (k, k + 1)}, "ha unito o separato le pagine:")
+
+    def _assistant_whole_canvas(self, args: dict) -> dict:
+        """«A cavallo» o «Scala» su tutta la tela, oppure di nuovo le pagine separate."""
+        sc = self.scene
+        mode = self.ASSISTANT_CANVAS_MODES.get(_choice(args, "tutta_la_tela", ("no", *self.ASSISTANT_CANVAS_MODES)))
+        if mode == self._canvas_mode():
+            raise AssistantError("È già così: niente da cambiare")
+        if mode and not self._layout_photos():
+            raise AssistantError("Non ci sono foto da disporre")
+        if mode and sc.num_frames < 2:
+            raise AssistantError("Servono almeno 2 pagine: aggiungine con disponi_foto")
+        self._on_canvas_mode_button(mode or self._canvas_mode())
+        return self._assistant_done(set(range(sc.num_frames)), "ha cambiato la disposizione di tutta la tela",
+                                    numbers=False)
 
     # ---------- Numeri di pagina e «scorri» ----------
     # Come l'app li salva, con il valore di partenza

@@ -107,6 +107,15 @@ The library can follow a **folder**: *Folder…* next to *Add photos* links one,
 videos (not those in subfolders) in the order they arrived, and files added to the folder later appear by themselves,
 in the library only. The link is saved with the project.
 
+**AI assistant (experimental).** An AI assistant on your computer, such as Claude Desktop or Claude Code, can work inside the
+project you have open: look at the photos, choose and arrange them, write texts, change backgrounds, trim videos, add
+subtitles, copy the style of another project and export. *File → Assistente AI → Come funziona e come si collega…* is a
+short illustrated guide that connects it (once) and gives requests to copy. The link is off every time the app starts;
+you turn it on, and you choose the folders it may take photos from and export to. Each of its requests is one undo step,
+locked items stay untouched and exported files are never overwritten. The photos and texts it looks at are sent to the
+assistant's own service. It uses the Model Context Protocol over a local channel, with no network port
+([details, in Italian](docs/assistente-ai.md)).
+
 ## Download
 
 Open the [latest release](https://github.com/Michelo1927/ScrolleR-Studio/releases/latest) and, under **Assets**, download:
@@ -197,7 +206,8 @@ Do not change the `AppId` in `packaging/scrl_studio.iss`: Windows updates rely o
 ## Structure
 
 ```
-main.py                 quick launcher (F5 in VS Code)
+main.py                 quick launcher (F5 in VS Code); `main.py mcp` starts the link for AI assistants
+mcp_server.py           MCP server: passes an AI assistant's requests to the open app
 .github/workflows/      automatic Windows + Mac builds and releases
 packaging/              app build (PyInstaller; Inno Setup installer on Windows, .dmg on Mac)
 mobile/                 Flutter app for Android (and iOS): app/ (UI), packages/scrl_engine (pure-Dart engine),
@@ -216,6 +226,8 @@ scrollr/
   widgets.py            ToggleSwitch, DropZone, library delegate, the bar that follows the selection
   dialogs.py            new project formats, carousel preview, page order, Export window, background dialog
   color_dialog.py       colour window: wheel, eyedropper, hex code, favourites, colours used in the project
+  assistant_link.py     command and settings that connect Claude to the app
+  assistant_dialog.py   illustrated guide to connecting and using an AI assistant
   start_dialog.py       start window at launch: recent projects with thumbnails, new project, open project
   crop_dialog.py        "Crop photo" window: crop area with handles and aspect ratios, or a hand-drawn cut-out shape
   captions.py           subtitles without Qt: phrases, splitting the text, balanced lines, .srt, pauses, auto timing
@@ -248,6 +260,10 @@ scrollr/
     video_page.py       a page with videos drawn one frame at a time (MP4 export and preview)
     video.py            Video tab of the inspector, playback, keeping videos inside one page
     captions.py         subtitles: blocks on the canvas, their properties, the Subtitles window, .srt files
+    assistant.py        AI assistant: local channel, reading the project, layouts, texts, pages, photos, shapes
+    assistant_files.py  … new project, photos from a folder, page notes, export
+    assistant_video.py  … watching and trimming videos, subtitles
+    assistant_model.py  … copying the style of another project
     updates.py          new-version notice (checks the latest GitHub release)
 ```
 

@@ -1,4 +1,4 @@
-"""Prototipo: l'assistente AI apre progetti nuovi, prende foto ed esporta, solo nelle cartelle scelte dall'utente."""
+"""L'assistente AI apre progetti nuovi, prende foto ed esporta, solo nelle cartelle scelte dall'utente."""
 import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
@@ -28,7 +28,7 @@ class AssistantFilesMixin:
         self._assistant_model_path = ""
 
     def _choose_assistant_photos(self, *_):
-        """File → Cartella di foto per l'assistente…: si aggiunge a quelle già scelte."""
+        """File → Assistente AI → Cartella di foto…: si aggiunge a quelle già scelte."""
         start = os.path.dirname(self.loaded_library[-1]) if self.loaded_library else self.library_folder
         folder = QFileDialog.getExistingDirectory(self, "Cartella di foto per l'assistente", start)
         if not folder:
@@ -43,16 +43,18 @@ class AssistantFilesMixin:
             return
         if folder not in self._assistant_folders:
             self._assistant_folders = self._assistant_folders + [folder]
+            self._refresh_assistant_guide()
         self.statusBar().showMessage(f"L'assistente può vedere e usare le foto di «{name}» ({count}) "
                                      "finché non lo scolleghi", 8000)
 
     def _choose_assistant_export(self, *_):
-        """File → Cartella in cui l'assistente può esportare…"""
+        """File → Assistente AI → Cartella in cui esportare…"""
         folder = QFileDialog.getExistingDirectory(self, "Cartella in cui l'assistente può esportare",
                                                   self._assistant_export_folder or self._export_dir())
         if not folder:
             return
         self._assistant_export_folder = normalize_path(folder)
+        self._refresh_assistant_guide()
         name = os.path.basename(self._assistant_export_folder) or self._assistant_export_folder
         self.statusBar().showMessage(f"L'assistente può esportare in «{name}», senza sostituire i file che ci sono", 8000)
 
@@ -61,7 +63,7 @@ class AssistantFilesMixin:
         """Foto delle cartelle scelte dall'utente, in ordine di scatto (quelle senza data in fondo)."""
         if not self._assistant_folders:
             raise AssistantError("L'utente non ha scelto nessuna cartella: chiedigli di usare "
-                                 "File → Cartella di foto per l'assistente…")
+                                 "File → Assistente AI → Cartella di foto…")
         start = _number(args, "da", 1, 1_000_000, 1, whole=True)
         several = len(self._assistant_folders) > 1
         ids = {path: photo_id for photo_id, path in self._assistant_folder_ids.items()}
@@ -143,7 +145,7 @@ class AssistantFilesMixin:
         pages = _number(args, "numero_pagine", 1, 1 if kind == "reel" else self.MAX_PAGES, 1, whole=True)
         if not self.project_path and (self.loaded_library or self._all_elements() or any(self.scene.page_notes)):
             raise AssistantError("Il progetto aperto non è mai stato salvato: chiedi all'utente di salvarlo (Ctrl+S), "
-                                 "oppure lavora su questo con cambia_formato")
+                                 "oppure lavora su questo con gestisci_pagine")
         if self.project_path and self._is_dirty() and not (self._project_autosave_enabled()
                                                            and self._write_project(self.project_path, automatic=True)):
             raise AssistantError("Il progetto aperto ha modifiche non salvate: chiedi all'utente di salvarlo (Ctrl+S)")
@@ -208,7 +210,7 @@ class AssistantFilesMixin:
         folder = self._assistant_export_folder
         if not folder:
             raise AssistantError("L'utente non ha scelto dove esportare: chiedigli di usare "
-                                 "File → Cartella in cui l'assistente può esportare…")
+                                 "File → Assistente AI → Cartella in cui esportare…")
         if not os.path.isdir(folder):
             raise AssistantError("La cartella di esportazione non si trova più: chiedi all'utente di sceglierla di nuovo")
         wanted = args.get("pagine")

@@ -227,6 +227,15 @@ def build_stylesheet() -> str:
             color: @muted;
             font-size: 11px;
         }
+        #CodeBox {
+            font-family: 'Consolas', 'Menlo', monospace;
+            font-size: 11px;
+            color: @text;
+            background-color: @field;
+            border: 1px solid @line;
+            border-radius: 2px;
+            padding: 6px 8px;
+        }
         #EmptyTitle {
             font-size: 13px;
             font-weight: 600;

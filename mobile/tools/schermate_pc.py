@@ -223,6 +223,14 @@ def main() -> int:
             win.scene.clearSelection()
             apri("ritaglia", lambda: win._crop_photo(una))
             apri("scorciatoie", win.show_shortcuts)
+            win.show_assistant_guide()  # Non è modale: si fotografa passo per passo
+            guida = win._assistant_guide
+            for passo in range(len(guida.STEPS)):
+                f.prova(f"assistente-{passo + 1}", lambda n=passo: (guida.show_step(n), f.scatta(f"assistente-{n + 1}", guida)))
+            guida.show_step(1)
+            for i in (1, 2):
+                f.prova(f"assistente-2-{i + 1}", lambda n=i: (guida._show_app(n), f.scatta(f"assistente-2-{n + 1}", guida)))
+            guida.close()
         for x in gruppi:
             print(f"{x}: {len(f.fatte.get(x, []))} schermate in mobile/app/build/schermate-pc/")
             print("  " + "  ".join(f.fatte.get(x, [])))

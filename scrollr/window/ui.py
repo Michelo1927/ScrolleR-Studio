@@ -1,6 +1,5 @@
 """Costruzione dell'interfaccia: barre, strumenti, azioni e helper per i widget."""
 import os
-import sys
 from typing import Optional
 
 from PyQt6.QtCore import Qt, QPoint, QPointF, QRect, QRectF, QSize, QKeyCombination, QTimer, QUrl
@@ -679,6 +678,18 @@ class UiMixin:
         self.lbl_hint = StatusHint()
         sb.addWidget(self.lbl_hint, 1)
 
+        # Finché il collegamento è acceso un assistente può cambiare il progetto: si vede sempre (_sync_assistant_menu)
+        self.btn_assistant = QToolButton()
+        self.btn_assistant.setObjectName("SoftButton")
+        self.btn_assistant.setIcon(make_icon("spark", THEME["accent_text"], 16))
+        self.btn_assistant.setText("Assistente AI acceso")
+        self.btn_assistant.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_assistant.setToolTip("Un assistente AI può leggere e cambiare il progetto.\nClicca per aprire la guida, "
+                                      "dove si può spegnere.")
+        self.btn_assistant.clicked.connect(self.show_assistant_guide)
+        self.btn_assistant.hide()
+        sb.addPermanentWidget(self.btn_assistant)
+
         # Stato del salvataggio: «Salvato», «Modifiche non salvate», ... (vedi _update_save_status)
         self.lbl_save_status = self._label("", "StatusText")
         sb.addPermanentWidget(self.lbl_save_status)
@@ -794,14 +805,16 @@ class UiMixin:
         m_file.addSeparator()
         make("Collega una cartella alla libreria…", lambda *_: self.link_library_folder(), None, m_file)
         make("Esporta…", lambda *_: self.export(), QKeySequence("Ctrl+E"), m_file)
-        if not getattr(sys, "frozen", False):  # Prototipo: solo avviando l'app dai sorgenti, mai in una release
-            self.act_assistant = make("Collega un assistente AI (prova)", self._toggle_assistant, None, m_file)
-            self.act_assistant.setCheckable(True)
-            self.act_assistant_photos = make("Cartella di foto per l'assistente…", self._choose_assistant_photos, None, m_file)
-            self.act_assistant_model = make("Progetto modello per l'assistente…", self._choose_assistant_model, None, m_file)
-            self.act_assistant_export = make("Cartella in cui l'assistente può esportare…", self._choose_assistant_export,
-                                             None, m_file)
-            self._sync_assistant_menu()
+        m_assistant = m_file.addMenu("Assistente AI (in prova)")
+        make("Come funziona e come si collega…", self.show_assistant_guide, None, m_assistant)
+        m_assistant.addSeparator()
+        self.act_assistant = make("Accendi il collegamento", self._toggle_assistant, None, m_assistant)
+        self.act_assistant.setCheckable(True)
+        m_assistant.addSeparator()
+        self.act_assistant_photos = make("Cartella di foto…", self._choose_assistant_photos, None, m_assistant)
+        self.act_assistant_export = make("Cartella in cui esportare…", self._choose_assistant_export, None, m_assistant)
+        self.act_assistant_model = make("Progetto modello…", self._choose_assistant_model, None, m_assistant)
+        self._sync_assistant_menu()
         m_file.addSeparator()
         make("Esci", self.close, QKeySequence.StandardKey.Quit, m_file)
 
@@ -891,6 +904,7 @@ class UiMixin:
 
         m_help = menubar.addMenu("&Guida")
         make("Scorciatoie da tastiera e mouse…", self.show_shortcuts, QKeySequence("F1"), m_help)
+        make("Usare un assistente AI…", self.show_assistant_guide, None, m_help)
         m_help.addSeparator()
         make("Pagina del progetto su GitHub", lambda *_: QDesktopServices.openUrl(QUrl(REPO_URL)), None, m_help)
         make("Scarica l'ultima versione", lambda *_: QDesktopServices.openUrl(QUrl(REPO_URL + "/releases/latest")),

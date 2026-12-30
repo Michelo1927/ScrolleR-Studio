@@ -1,4 +1,4 @@
-"""Prototipo: l'assistente AI guarda e taglia i video, e ne scrive i sottotitoli."""
+"""L'assistente AI guarda e taglia i video, e ne scrive i sottotitoli."""
 import json
 import os
 import re
