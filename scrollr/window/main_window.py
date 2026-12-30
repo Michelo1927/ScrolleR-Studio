@@ -14,6 +14,10 @@ from scrollr.icons import app_icon
 from scrollr.imaging import IMAGE_CACHE, image_paths_from_mime
 from scrollr.theme import build_stylesheet
 from scrollr.widgets import InputGuard
+from scrollr.window.assistant import AssistantMixin
+from scrollr.window.assistant_files import AssistantFilesMixin
+from scrollr.window.assistant_model import AssistantModelMixin
+from scrollr.window.assistant_video import AssistantVideoMixin
 from scrollr.window.captions import CaptionsMixin
 from scrollr.window.colors import ColorsMixin
 from scrollr.window.export import ExportMixin
@@ -34,7 +38,8 @@ from scrollr.window.video import VideoMixin
 
 class MainWindow(UiMixin, PanelsMixin, LibraryMixin, LayoutMixin, InspectorMixin, TextMixin, ShapesMixin,
                  PagesMixin, HistoryMixin, ProjectMixin, MissingMixin, ExportMixin, UpdatesMixin, VideoMixin,
-                 CaptionsMixin, ColorsMixin, QMainWindow):
+                 CaptionsMixin, ColorsMixin, AssistantMixin, AssistantFilesMixin, AssistantVideoMixin,
+                 AssistantModelMixin, QMainWindow):
     """Finestra principale. Le funzioni sono divise nei mixin del pacchetto window."""
 
     ASPECT_RATIOS = {

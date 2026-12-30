@@ -1,5 +1,6 @@
 """Costruzione dell'interfaccia: barre, strumenti, azioni e helper per i widget."""
 import os
+import sys
 from typing import Optional
 
 from PyQt6.QtCore import Qt, QPoint, QPointF, QRect, QRectF, QSize, QKeyCombination, QTimer, QUrl
@@ -793,6 +794,14 @@ class UiMixin:
         m_file.addSeparator()
         make("Collega una cartella alla libreria…", lambda *_: self.link_library_folder(), None, m_file)
         make("Esporta…", lambda *_: self.export(), QKeySequence("Ctrl+E"), m_file)
+        if not getattr(sys, "frozen", False):  # Prototipo: solo avviando l'app dai sorgenti, mai in una release
+            self.act_assistant = make("Collega un assistente AI (prova)", self._toggle_assistant, None, m_file)
+            self.act_assistant.setCheckable(True)
+            self.act_assistant_photos = make("Cartella di foto per l'assistente…", self._choose_assistant_photos, None, m_file)
+            self.act_assistant_model = make("Progetto modello per l'assistente…", self._choose_assistant_model, None, m_file)
+            self.act_assistant_export = make("Cartella in cui l'assistente può esportare…", self._choose_assistant_export,
+                                             None, m_file)
+            self._sync_assistant_menu()
         m_file.addSeparator()
         make("Esci", self.close, QKeySequence.StandardKey.Quit, m_file)
 

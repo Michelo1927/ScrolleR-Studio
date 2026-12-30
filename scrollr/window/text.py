@@ -23,12 +23,11 @@ class TextMixin:
         self.scene.addItem(t)
         return t
 
-    def add_text(self, at: Optional[QPointF] = None):
-        if not isinstance(at, QPointF):
-            at = None  # Da pulsante o menu Qt passa lo stato "checked" (False), non una posizione
+    def _spawn_page_text(self, page: int) -> TextItem:
+        """Testo nuovo con i colori adatti allo sfondo della pagina, davanti a tutto; resta da metterlo al suo posto."""
         t = self._spawn_text_item()
         sc = self.scene
-        dark_bg = sc.page_is_dark(self._current_page())
+        dark_bg = sc.page_is_dark(page)
         t.color = QColor("#FFFFFF") if dark_bg else QColor("#1A1A1A")
         t.shadow = dark_bg
         # Etichetta in contrasto col testo: scura dietro il testo bianco, chiara dietro quello scuro
@@ -37,6 +36,12 @@ class TextMixin:
         t.font_size = round(sc.frame_w * 0.07)
         t.relayout(keep_center=False)
         t.setZValue(self._max_z() + 1.0)
+        return t
+
+    def add_text(self, at: Optional[QPointF] = None):
+        if not isinstance(at, QPointF):
+            at = None  # Da pulsante o menu Qt passa lo stato "checked" (False), non una posizione
+        t = self._spawn_page_text(self._current_page())
         if at is None:
             page = self._page_rect_at(self._visible_center_scene().x())
             at = page.center()

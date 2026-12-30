@@ -550,14 +550,15 @@ class PagesMixin:
         self._fill_page_layout_menu(self.menu_page_layout, self._current_page())
 
     # ---------- Anteprima carosello ----------
-    def _render_page_previews(self, max_side: int = 1200) -> List[QPixmap]:
+    def _render_page_previews(self, max_side: int = 1200, only: Optional[List[int]] = None) -> List[QPixmap]:
+        """Le pagine in piccolo, senza guide né maniglie: tutte, oppure solo quelle in `only`."""
         fw, fh = self.scene.frame_w, self.scene.frame_h
         scale = max_side / max(fw, fh)
         w, h = max(1, int(fw * scale)), max(1, int(fh * scale))
         pages = []
         self.scene.clean_render = True
         try:
-            for i in range(self.scene.num_frames):
+            for i in range(self.scene.num_frames) if only is None else only:
                 img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
                 img.fill(self.scene.bg_color)
                 painter = QPainter(img)

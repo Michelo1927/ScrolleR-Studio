@@ -5,6 +5,7 @@ import os
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from typing import Callable, Dict, Iterable, List, Optional
 
 from PyQt6.QtCore import QObject, pyqtSignal
@@ -61,6 +62,31 @@ def original_size(path: str) -> Optional[tuple]:
             return w, h
     except Exception:
         return None
+
+
+_shot_dates: Dict[tuple, str] = {}  # Date di scatto già lette: {(percorso, ultima modifica): data}
+
+
+def shot_date(path: str) -> str:
+    """Giorno e ora dello scatto, «2026-05-12 18:40», dai dati della foto o del video (vuoto = non c'è)."""
+    try:
+        key = (path, os.stat(path).st_mtime_ns)
+    except OSError:
+        return ""
+    if key not in _shot_dates:
+        date = None
+        try:
+            if is_video(path):
+                from scrollr.video import creation_date
+                date = creation_date(path)
+            else:
+                with Image.open(path) as src:
+                    raw = src.getexif().get_ifd(0x8769).get(0x9003)  # DateTimeOriginal: DateTime cambia con i ritocchi
+                date = datetime.strptime(str(raw).strip("\x00 ")[:16], "%Y:%m:%d %H:%M") if raw else None
+        except Exception:
+            pass  # File rovinato o data senza senso: come se non ci fosse
+        _shot_dates[key] = date.strftime("%Y-%m-%d %H:%M") if date is not None and date.year >= 1980 else ""
+    return _shot_dates[key]
 
 
 def _to_8bit(img: Image.Image) -> Image.Image:

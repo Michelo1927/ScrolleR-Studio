@@ -3,7 +3,7 @@ import os
 import re
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PyQt6.QtCore import QRectF, QStandardPaths, Qt, QUrl
 from PyQt6.QtGui import QDesktopServices, QImage, QPainter
@@ -558,16 +558,42 @@ class ExportMixin:
         pages = [k for k in pages if 0 <= k < self.scene.num_frames]
         if not pages:
             return
-        num_frames = len(pages)
         ext = self._export_ext()
-        # Le pagine con un video diventano MP4 (un passo della barra per fotogramma)
-        video_frames = {k: self._video_page_frames(k) for k in pages if self._page_videos(k)}
-        file_paths = [os.path.join(folder, self._page_file_name(k, ".mp4" if k in video_frames else ext))
+        file_paths = [os.path.join(folder, self._page_file_name(k, ".mp4" if self._page_videos(k) else ext))
                       for k in pages]
         if not self._confirm_replace(file_paths):
             return
 
-        scale = self._get_export_scale()
+        fw, fh, scale = self.scene.frame_w, self.scene.frame_h, self._get_export_scale()
+        out_w, out_h = int(fw * scale), int(fh * scale)
+        saved_files, failed, canceled = self._write_pages(pages, file_paths, ext, scale)
+        if canceled and not saved_files:
+            self.statusBar().showMessage("Esportazione annullata", 4000)
+            return
+        if len(saved_files) == 1:
+            msg = f"Pagina esportata ({out_w}×{out_h} px):\n{saved_files[0]}"
+        else:
+            msg = f"{len(saved_files)} pagine esportate ({out_w}×{out_h} px ciascuna) in:\n{folder}"
+        n_mp4 = sum(1 for p in saved_files if p.endswith(".mp4"))
+        if n_mp4:
+            vw, vh = output_size(fw, fh)
+            msg += ("\n\nLa pagina con video è un MP4" if n_mp4 == 1 else f"\n\nLe {n_mp4} pagine con video sono MP4") \
+                + f" ({vw}×{vh} px, {VIDEO_FPS} fps)."
+        if canceled:
+            msg += "\n\nEsportazione interrotta: le pagine successive non sono state salvate."
+        if failed:
+            self._export_done("Esportazione incompleta", msg + "\n\nNon salvate: " + ", ".join(failed), folder, True)
+        else:
+            self._export_done("Pagine esportate", msg, folder)
+
+    def _write_pages(self, pages: List[int], file_paths: List[str], ext: str,
+                     scale: int) -> Tuple[List[str], List[str], bool]:
+        """
+        Scrive le pagine nei file indicati, con la barra di avanzamento e senza domande: (file salvati, nomi di
+        quelli non riusciti, True se l'utente ha annullato). Le pagine con un video diventano MP4.
+        """
+        num_frames = len(pages)
+        video_frames = {k: self._video_page_frames(k) for k in pages if self._page_videos(k)}
         fw = self.scene.frame_w
         fh = self.scene.frame_h
         out_w = int(fw * scale)
@@ -624,22 +650,4 @@ class ExportMixin:
             originals.close()
             self._finish_progress(progress)
             self._end_export()
-
-        if canceled and not saved_files:
-            self.statusBar().showMessage("Esportazione annullata", 4000)
-            return
-        if len(saved_files) == 1:
-            msg = f"Pagina esportata ({out_w}×{out_h} px):\n{saved_files[0]}"
-        else:
-            msg = f"{len(saved_files)} pagine esportate ({out_w}×{out_h} px ciascuna) in:\n{folder}"
-        n_mp4 = sum(1 for p in saved_files if p.endswith(".mp4"))
-        if n_mp4:
-            vw, vh = output_size(fw, fh)
-            msg += ("\n\nLa pagina con video è un MP4" if n_mp4 == 1 else f"\n\nLe {n_mp4} pagine con video sono MP4") \
-                + f" ({vw}×{vh} px, {VIDEO_FPS} fps)."
-        if canceled:
-            msg += "\n\nEsportazione interrotta: le pagine successive non sono state salvate."
-        if failed:
-            self._export_done("Esportazione incompleta", msg + "\n\nNon salvate: " + ", ".join(failed), folder, True)
-        else:
-            self._export_done("Pagine esportate", msg, folder)
+        return saved_files, failed, canceled

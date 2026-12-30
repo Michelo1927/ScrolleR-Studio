@@ -5,6 +5,7 @@ Niente Qt qui: i fotogrammi escono come immagini Pillow, l'audio come PCM a 16 b
 import queue
 import threading
 from array import array
+from datetime import datetime
 from fractions import Fraction
 from typing import Dict, List, Optional, Tuple
 
@@ -88,6 +89,13 @@ def video_info(path: str) -> dict:
     with _info_lock:
         _info_cache[path] = info
     return dict(info)
+
+
+def creation_date(path: str) -> Optional[datetime]:
+    """Quando è stato girato il video, nell'ora di questo computer (nel file è scritta in UTC)."""
+    with av.open(path) as c:
+        raw = c.metadata.get("creation_time")
+    return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone() if raw else None
 
 
 def grab_frame(path: str, t: float = 0.0, max_side: Optional[int] = None) -> Image.Image:

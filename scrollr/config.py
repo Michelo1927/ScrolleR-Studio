@@ -29,6 +29,8 @@ LIBRARY_MIME = "application/x-scrollr-library-paths"
 # Foto, testi e forme copiati con Ctrl+C (negli appunti, anche tra due finestre dell'app)
 ELEMENTS_MIME = "application/x-scrollr-elements"
 PROJECT_VERSION = 1
+# Canale locale tra l'app aperta e mcp_server.py (prototipo, vedi docs/prototipo-mcp.md)
+ASSISTANT_CHANNEL = "scrollr-studio-assistente"
 
 # Pagina pubblica del progetto (menu ? → Informazioni, Scarica l'ultima versione)
 REPO_URL = "https://github.com/Michelo1927/ScrolleR-Studio"
